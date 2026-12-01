@@ -1,10 +1,11 @@
 import { Worker } from 'node:worker_threads';
-import type { FunctionSignature, Language, RunResult, RunStatus } from '../domain.ts';
+import type { ClassSignature, FunctionSignature, Language, RunResult, RunStatus } from '../domain.ts';
 import type { RunnerJob, WorkerResult } from './runner-worker.ts';
 
 export { runnerAvailability } from './runner-worker.ts';
 
-interface RunOptions {
+export interface RunOptions {
+  classSignature?: ClassSignature;
   signature?: FunctionSignature;
   executable?: string;
 }
@@ -35,8 +36,8 @@ export async function compileCpp(source: string, signature?: FunctionSignature):
 }
 
 export async function runSolution(language: Language, source: string, input: string, options: RunOptions = {}): Promise<RunResult> {
-  const { signature, executable } = options;
-  if (language !== 'cpp') return runWorker({ phase: 'run', language, source, input, signature });
+  const { signature, classSignature, executable } = options;
+  if (language !== 'cpp') return runWorker({ phase: 'run', language, source, input, signature, classSignature });
   if (executable) return runWorker({ phase: 'run', language, executable, input, signature });
 
   const compilation = await compileCpp(source, signature);

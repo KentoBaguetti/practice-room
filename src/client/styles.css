@@ -166,6 +166,12 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .case-details { display: grid; gap: .7rem; min-width: 0; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; }
 .case-details label, .case-details .quiet, .case-verdict p, .case-diagnostics p { font-size: .88rem; }
 .case-details label { font-weight: 650; }
+.class-case { overflow-x: auto; font-size: .88rem; }
+.class-case table { width: 100%; border-collapse: collapse; text-align: left; }
+.class-case th, .class-case td { padding: .4rem .55rem; border-bottom: 1px solid var(--line); vertical-align: top; }
+.class-case thead { background: var(--paper); }
+.class-case tbody th { font-weight: 500; overflow-wrap: anywhere; }
+.class-case-outcome { display: block; font-size: .8rem; }
 .case-value pre, .case-diagnostics pre { margin-top: .2rem; background: var(--paper); border-radius: 6px; padding: .45rem .55rem; max-height: 12rem; overflow: auto; }
 .case-diagnostics { margin-bottom: .7rem; }
 .io-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }

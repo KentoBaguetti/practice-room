@@ -4,6 +4,7 @@ import json
 import os
 import runpy
 import sys
+import traceback
 
 class TreeNode:
     def __init__(self, val=0, left=None, right=None):
@@ -75,38 +76,76 @@ def convert_argument(value, kind):
     return float(value) if kind == "number" else value
 
 
+def arguments(values, parameters):
+    return [convert_argument(value, parameter["type"])
+            for value, parameter in zip(values, parameters, strict=True)]
+
+
+def solution_namespace(parameters):
+    supplied_types = {"TreeNode": TreeNode, "ListNode": ListNode, "GraphNode": GraphNode, "Graph": Graph}
+    provided = {parameter["type"]: supplied_types[parameter["type"]]
+                for parameter in parameters if parameter["type"] in supplied_types}
+    return runpy.run_path("/tmp/solution.py", init_globals=provided)
+
+
+def run_function(job):
+    signature = job["signature"]
+    parameters = signature["parameters"]
+    values = arguments(json.loads(job["input"]), parameters)
+    namespace = solution_namespace(parameters)
+    entrypoint = job["entrypoint"]
+    if signature.get("style") == "solution":
+        solution_type = namespace.get("Solution")
+        if not isinstance(solution_type, type):
+            raise TypeError("Define the Solution class.")
+        function = getattr(solution_type(), entrypoint, None)
+        if not callable(function):
+            raise TypeError(f"Define the method Solution.{entrypoint}.")
+    else:
+        function = namespace.get(entrypoint)
+        if not callable(function):
+            raise TypeError(f"Define the function {entrypoint}.")
+    return function(*values)
+
+
+def run_class(job):
+    signature = job["classSignature"]
+    constructor = signature["constructorParameters"]
+    methods = {method["name"]: method["parameters"] for method in signature["methods"]}
+    parameters = constructor + [parameter for group in methods.values() for parameter in group]
+    sequence = json.loads(job["input"])
+    outputs = []
+    step = 0
+    try:
+        namespace = solution_namespace(parameters)
+        class_type = namespace.get(signature["name"])
+        if not isinstance(class_type, type):
+            raise TypeError(f"Define the {signature['name']} class.")
+        instance = class_type(*arguments(sequence["constructorArgs"], constructor))
+        for step, call in enumerate(sequence["calls"], start=1):
+            method = call["method"]
+            values = arguments(call["args"], methods[method])
+            value = getattr(instance, method)(*values)
+            # Snapshot mutable values before later calls can change them.
+            outputs.append(json.loads(json.dumps(value, allow_nan=False)))
+    except Exception:
+        traceback.print_exc()
+        return {"outputs": outputs, "failedStep": step}
+    return {"outputs": outputs}
+
+
 job = json.loads(sys.stdin.buffer.readline(262144))
 solution_file = "/tmp/solution.py"
 with open(solution_file, "w", encoding="utf-8") as source:
     source.write(job["source"])
 
-if "entrypoint" in job:
-    parameters = job["signature"]["parameters"]
-    arguments = [
-        convert_argument(value, parameter["type"])
-        for value, parameter in zip(json.loads(job["input"]), parameters, strict=True)
-    ]
-    supplied_types = {"TreeNode": TreeNode, "ListNode": ListNode, "GraphNode": GraphNode, "Graph": Graph}
-    provided = {parameter["type"]: supplied_types[parameter["type"]]
-                for parameter in parameters if parameter["type"] in supplied_types}
+if "entrypoint" in job or job.get("classSignature"):
     result_fd = os.dup(1)
     # Keep print() and native writes to stdout away from the return protocol.
     os.dup2(2, 1)
     with os.fdopen(result_fd, "w", encoding="utf-8") as output:
-        namespace = runpy.run_path(solution_file, init_globals=provided)
-        entrypoint = job["entrypoint"]
-        if job["signature"].get("style") == "solution":
-            solution_type = namespace.get("Solution")
-            if not isinstance(solution_type, type):
-                raise TypeError("Define the Solution class.")
-            function = getattr(solution_type(), entrypoint, None)
-            if not callable(function):
-                raise TypeError(f"Define the method Solution.{entrypoint}.")
-        else:
-            function = namespace.get(entrypoint)
-            if not callable(function):
-                raise TypeError(f"Define the function {entrypoint}.")
-        json.dump(function(*arguments), output, allow_nan=False)
+        result = run_class(job) if job.get("classSignature") else run_function(job)
+        json.dump(result, output, allow_nan=False)
 else:
     with open("/tmp/input", "w+", encoding="utf-8") as data:
         data.write(job["input"])

@@ -1,10 +1,18 @@
-import type { Example, FunctionSignature, Language, Problem } from '../domain.ts';
+import type { ClassSequence, Example, FunctionSignature, Language, Problem } from '../domain.ts';
 
-export interface SeedProblem extends Omit<Problem, 'progress' | 'starter' | 'format' | 'signature' | 'testCount'> {
+export interface SeedProblem extends Omit<Problem, 'progress' | 'starter' | 'format' | 'signature' | 'testCount' | 'supportedLanguages'> {
   hidden: Example[];
   testCases?: Example[];
-  starters: Record<Language, string>;
+  starters: Partial<Record<Language, string>>;
   signature?: Omit<FunctionSignature, 'name'> & { names: Record<Language, string> };
+}
+
+function stackCase(steps: [method: string, args: unknown[], expected: number | null][]): Example {
+  const sequence: ClassSequence = {
+    constructorArgs: [],
+    calls: steps.map(([method, args]) => ({ method, args })),
+  };
+  return { input: JSON.stringify(sequence), output: JSON.stringify(steps.map(([, , expected]) => expected)) };
 }
 
 export const problems: SeedProblem[] = [
@@ -123,6 +131,57 @@ export const problems: SeedProblem[] = [
         "    std::cin >> brackets;",
         "    // Print YES or NO.",
         "}",
+        '',
+      ].join('\n'),
+    },
+  },
+  {
+    id: 'min-stack',
+    title: 'Min Stack',
+    difficulty: 'Medium',
+    topics: ['Stacks', 'Class design'],
+    statement: 'Implement a stack that supports push, pop, top, and retrieving its minimum. Each operation must take O(1) time.',
+    inputFormat: 'Each case creates an empty MinStack, then calls the listed methods in order on that instance.',
+    outputFormat: 'push(val) adds a value and pop() removes the top value. Both return None. top() returns the top value and getMin() returns the smallest value currently in the stack.',
+    constraints: [
+      'Values are signed 32-bit integers.',
+      'The stack is nonempty when pop(), top(), or getMin() is called.',
+    ],
+    classSignature: {
+      name: 'MinStack',
+      constructorParameters: [],
+      methods: [
+        { name: 'push', parameters: [{ name: 'val', type: 'int' }], returnType: 'void' },
+        { name: 'pop', parameters: [], returnType: 'void' },
+        { name: 'top', parameters: [], returnType: 'int' },
+        { name: 'getMin', parameters: [], returnType: 'int' },
+      ],
+    },
+    examples: [
+      stackCase([['push', [4], null], ['push', [2], null], ['getMin', [], 2], ['pop', [], null], ['getMin', [], 4]]),
+      stackCase([['push', [1], null], ['push', [1], null], ['pop', [], null], ['getMin', [], 1], ['top', [], 1]]),
+    ],
+    hidden: [
+      stackCase([['push', [-7], null], ['push', [5], null], ['top', [], 5], ['getMin', [], -7]]),
+      stackCase([['push', [0], null], ['pop', [], null], ['push', [3], null], ['getMin', [], 3], ['top', [], 3]]),
+    ],
+    starters: {
+      python: [
+        'class MinStack:',
+        '    def __init__(self) -> None:',
+        '        pass',
+        '',
+        '    def push(self, val: int) -> None:',
+        '        pass',
+        '',
+        '    def pop(self) -> None:',
+        '        pass',
+        '',
+        '    def top(self) -> int:',
+        '        pass',
+        '',
+        '    def getMin(self) -> int:',
+        '        pass',
         '',
       ].join('\n'),
     },
