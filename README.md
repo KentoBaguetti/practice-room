@@ -112,7 +112,7 @@ Open **Fix Duplicate Notifications** from the library and choose **Start attempt
 
 A codebase starter lives under `starter-projects/<directory>/<revision>/`. Keep published revision folders stable and add a new folder when the starter changes. Practice Room copies the project files into an ignored directory for each attempt and stores the attempt record in `data/practice.sqlite`. Project files remain scoped to the attempt that owns them.
 
-**AI Assisted** means that an exercise permits using a coding agent for hints, debugging guidance, or code review. The Markdown guide for this mode is in `src/server/agent-prompts/codebase-assistant.md`. Integrated chat is planned for follow-up work.
+**AI Assisted** means that an exercise permits using a coding agent for hints, debugging guidance, or code review. The Markdown guide for this mode is in `src/server/agent-prompts/codebase-assistant.md`. Start the app with `npm run codex:compose` to use the **AI Helper** button. Each attempt has its own resumable chat. When **Share saved files and visible test output** is checked, a bounded snapshot of that attempt is sent to your selected Codex model. It includes saved files, available starter versions of changed files, and visible test output. Save your edits before asking the helper to review them. The helper has read-only context and offers guidance while you edit and run tests.
 
 ## Text interviews
 

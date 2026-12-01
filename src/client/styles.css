@@ -345,3 +345,21 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
   .codebase-editor { min-height: 32rem; }
   .codebase-test-result { max-height: min(20rem, 45svh); }
 }
+
+.codebase-helper-button[aria-expanded="true"] { background: var(--tint); }
+.codebase-helper {
+  flex: 0 1 auto;
+  max-height: min(65%, 30rem);
+  border-top: 1px solid var(--line);
+  padding-top: .2rem;
+}
+.codebase-helper:not([hidden]), .codebase-helper .interview-panel:not([hidden]) {
+  display: flex;
+  flex-direction: column;
+}
+.codebase-helper .interview-panel { flex: 1; min-height: 0; }
+.codebase-helper .interview-log { min-height: 3rem; max-height: 13rem; }
+.codebase-helper .interview-form { flex: none; }
+@media (max-width: 760px) {
+  .codebase-helper { max-height: min(30rem, 65svh); }
+}

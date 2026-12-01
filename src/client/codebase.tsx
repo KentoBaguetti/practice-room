@@ -2,6 +2,7 @@ import { lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace, RunResult } from '../domain.ts';
 import { api, errorText } from './api.ts';
+import { InterviewPanel } from './interview.tsx';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 
@@ -14,6 +15,12 @@ const testLabels: Record<RunResult['status'], string> = {
   output_limit: 'Test output limit reached',
   runner_error: 'Runner unavailable',
 };
+
+function outputForHelper(result: RunResult) {
+  const output = new TextEncoder().encode([result.message, result.stdout, result.stderr].filter(Boolean).join('\n'));
+  const limit = 16 * 1024;
+  return new TextDecoder().decode(output.length > limit ? output.slice(0, limit - 3) : output);
+}
 
 function FileTree({ files, path = '', selected, open }: {
   files: string[]; path?: string; selected: string | null; open: (file: string) => void;
@@ -49,6 +56,7 @@ export function CodebaseScreen({ data, header }: {
   const [loading, setLoading] = useState(false);
   const [action, setAction] = useState<'save' | 'run' | null>(null);
   const [testResult, setTestResult] = useState<RunResult | null>(null);
+  const [showHelper, setShowHelper] = useState(false);
   const [issue, setIssue] = useState('');
   const dirty = [...docs.values()].some(({ source, saved }) => source !== saved);
   const active = selected ? docs.get(selected) : undefined;
@@ -154,7 +162,10 @@ export function CodebaseScreen({ data, header }: {
     if (!attemptUrl || loading || action) return;
     setAction(next);
     setIssue('');
-    if (next === 'run') setTestResult(null);
+    if (next === 'run') {
+      setTestResult(null);
+      setShowHelper(false);
+    }
     try {
       for (const [path, document] of docs) {
         if (document.source === document.saved) continue;
@@ -234,6 +245,8 @@ export function CodebaseScreen({ data, header }: {
                 <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
                 {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
                   onClick={() => saveOrRun('run')}>Run tests</button>}
+                {problem.aiAssisted && <button className="codebase-helper-button" aria-expanded={showHelper} aria-controls="codebase-helper"
+                  onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
               </div>
             </div>
             {active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
@@ -242,7 +255,7 @@ export function CodebaseScreen({ data, header }: {
             </Suspense>}
             {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
           </div>
-          {testResult && <section className="results codebase-test-result" aria-label="Project test results">
+          {testResult && !showHelper && <section className="results codebase-test-result" aria-label="Project test results">
             <div className="result-bar">
               <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
               <span className="quiet">{testResult.durationMs} ms</span>
@@ -250,6 +263,12 @@ export function CodebaseScreen({ data, header }: {
             {testResult.message && <p>{testResult.message}</p>}
             {(testResult.stdout || testResult.stderr) && <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>}
           </section>}
+          {problem.aiAssisted && attemptUrl && <div id="codebase-helper" className="results codebase-helper" hidden={!showHelper}>
+            <InterviewPanel key={attempt.id} endpoint={attemptUrl + '/helper'} shown={showHelper} project={{
+              activeFile: selected ?? undefined,
+              testOutput: testResult ? outputForHelper(testResult) : undefined,
+            }} />
+          </div>}
         </div>}
       </div>
     </main>

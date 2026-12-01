@@ -639,7 +639,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   </ul> : <p className="quiet">Submit a solution to see your results here.</p>}
                 </section>
               )}
-              <InterviewPanel problemId={problem.id} language={language} source={source} shown={panel === 'interview'} />
+              <InterviewPanel endpoint={endpoint + '/interview'} code={{ language, source }} shown={panel === 'interview'} />
             </div>
           </section>
         </div>

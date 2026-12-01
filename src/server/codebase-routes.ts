@@ -6,7 +6,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { CodebaseAttempt } from '../domain.ts';
-import type { SeedProblem } from './problems.ts';
+import type { SeedProblem, StarterProject } from './problems.ts';
 import type { runPythonProject } from './runner.ts';
 import { isRelativeProjectPath, validateStarterProject } from './question-bank.ts';
 import type { openStore } from './store.ts';
@@ -34,6 +34,39 @@ function visibleFile(root: string, path: unknown) {
   if (!existsSync(file)) return;
   const metadata = lstatSync(file, { throwIfNoEntry: false });
   if (metadata?.isFile() && realpathSync(file) === file) return file;
+}
+
+function starterRoot(project: StarterProject, revision = project.revision) {
+  validateStarterProject(project);
+  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(revision)) throw new Error('Invalid revision');
+  const root = join(realpathSync(starters), project.directory, revision);
+  if (realpathSync(root) !== root) throw new Error('Linked starter directory');
+  return root;
+}
+
+function assistantSnapshot(root: string, starter: string | undefined, activeFile?: string) {
+  const totalLimit = 96 * 1024;
+  const fileLimit = 16 * 1024;
+  const paths = projectFiles(root).sort();
+  const activeIndex = activeFile ? paths.indexOf(activeFile) : -1;
+  if (activeIndex > 0) paths.unshift(...paths.splice(activeIndex, 1));
+
+  const files: { path: string; source: string; starterSource?: string }[] = [];
+  let size = 0;
+  for (const path of paths) {
+    const file = visibleFile(root, path);
+    if (!file || lstatSync(file).size > fileLimit) continue;
+    const source = readFileSync(file, 'utf8');
+    const original = starter ? visibleFile(starter, path) : undefined;
+    const starterSource = original && lstatSync(original).size <= fileLimit
+      ? readFileSync(original, 'utf8') : undefined;
+    const entry = { path, source, ...(starterSource !== source && starterSource !== undefined && { starterSource }) };
+    const bytes = Buffer.byteLength(JSON.stringify(entry));
+    if (size + bytes > totalLimit) continue;
+    size += bytes;
+    files.push(entry);
+  }
+  return { files, omittedFiles: paths.length - files.length };
 }
 
 function saveFile(root: string, file: string, source: string) {
@@ -73,10 +106,7 @@ export function registerCodebaseRoutes(
     let source: string;
     let files: string[];
     try {
-      validateStarterProject(project);
-      if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(project.revision)) throw new Error('Invalid revision');
-      source = join(realpathSync(starters), project.directory, project.revision);
-      if (realpathSync(source) !== source) throw new Error('Linked starter directory');
+      source = starterRoot(project);
       files = projectFiles(source);
     } catch {
       return reply.code(409).send({ message: 'This starter project revision is unavailable.' });
@@ -105,13 +135,19 @@ export function registerCodebaseRoutes(
     return reply.code(201).send(attempt);
   });
 
-  function findAttemptRoot(id: string, attemptId: string) {
-    if (!attemptsRoot || !findProblem(id)?.starterProject) return;
-    if (!store.codebaseAttempts(id).some(({ id }) => id === attemptId)) return;
-    if (!existsSync(attemptsRoot)) return;
+  function findAttempt(id: string, attemptId: string) {
+    const problem = findProblem(id);
+    const project = problem?.starterProject;
+    if (!attemptsRoot || !project || !existsSync(attemptsRoot)) return;
+    const attempt = store.codebaseAttempts(id).find(({ id }) => id === attemptId);
+    if (!attempt) return;
     const root = join(realpathSync(attemptsRoot), attemptId);
     if (!existsSync(root) || realpathSync(root) !== root) return;
-    return root;
+    return { root, problem, project, attempt };
+  }
+
+  function findAttemptRoot(id: string, attemptId: string) {
+    return findAttempt(id, attemptId)?.root;
   }
 
   app.get<AttemptRoute>(endpoint + '/:attempt', async ({ params }, reply) => {
@@ -163,4 +199,21 @@ export function registerCodebaseRoutes(
       return { saved: true };
     },
   });
+
+  return ({ id, attempt: attemptId }: { id: string; attempt?: string }) => {
+    const found = attemptId && findAttempt(id, attemptId);
+    if (!found || found.project.aiAssisted !== true) return;
+    return {
+      problem: found.problem,
+      snapshot(activeFile?: string) {
+        let baseline: string | undefined;
+        try {
+          baseline = starterRoot(found.project, found.attempt.revision);
+        } catch {
+          // An old attempt can still be shared when its starter is unavailable.
+        }
+        return assistantSnapshot(found.root, baseline, activeFile);
+      },
+    };
+  };
 }

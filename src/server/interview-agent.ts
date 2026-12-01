@@ -9,6 +9,11 @@ export interface InterviewTurn {
   problem?: unknown;
   message: string;
   code?: { language: string; source: string };
+  projectContext?: {
+    files: { path: string; source: string; starterSource?: string }[];
+    omittedFiles: number;
+    testOutput?: string;
+  };
 }
 
 interface InterviewReply {

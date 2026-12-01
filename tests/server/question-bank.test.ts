@@ -63,6 +63,9 @@ test('moves legacy questions to a shareable database and keeps drafts, submissio
     CREATE TABLE main.problem_companies (problem_id TEXT PRIMARY KEY, companies TEXT NOT NULL);
     INSERT INTO main.problem_companies SELECT * FROM question_bank.problem_companies;
     DROP TABLE main.codebase_attempts;
+    DROP INDEX main.interviews_by_scope;
+    ALTER TABLE main.interviews DROP COLUMN attempt_id;
+    CREATE INDEX main.interviews_by_problem ON interviews(problem_id, id DESC);
     PRAGMA main.user_version = 5;
     DETACH DATABASE question_bank;
     PRAGMA main.journal_mode = WAL;

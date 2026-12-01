@@ -24,7 +24,11 @@ export async function runInterview(request, { directory, env, options, signal })
       '--json', '--output-last-message', output,
       ...(request.sessionId ? ['resume', request.sessionId] : []), '-',
     ];
-    const candidate = { message: request.message, ...(request.code && { code: request.code }) };
+    const candidate = {
+      message: request.message,
+      ...(request.code && { code: request.code }),
+      ...(request.projectContext && { projectContext: request.projectContext }),
+    };
     const prompt = request.sessionId
       ? JSON.stringify(candidate)
       : request.instructions + '\n\nInterview material (JSON):\n' + JSON.stringify({ problem: request.problem, ...candidate });
