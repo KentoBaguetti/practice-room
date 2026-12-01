@@ -81,6 +81,11 @@ export interface ClassSignature {
   methods: ClassMethod[];
 }
 
+export function javascriptClassBinding(name: string): string {
+  // Existing imports can use these Python identifiers, which are reserved in JavaScript classes.
+  return name === 'implements' || name === 'interface' ? '_' + name : name;
+}
+
 export interface ClassSequence {
   constructorArgs: unknown[];
   calls: { method: string; args: unknown[] }[];

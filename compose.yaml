@@ -58,7 +58,7 @@ services:
 
   javascript-image:
     <<: *runner-image
-    image: practice-room-javascript:0.5
+    image: practice-room-javascript:0.6
     build:
       context: .
       dockerfile: docker/javascript.Dockerfile

@@ -2,12 +2,12 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
-import { languages } from '../domain.ts';
+import { javascriptClassBinding, languages } from '../domain.ts';
 import type { ClassSignature, FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
   python: 'practice-room-python:0.6',
-  javascript: 'practice-room-javascript:0.5',
+  javascript: 'practice-room-javascript:0.6',
   cpp: 'practice-room-cpp:0.4',
 };
 const OUTPUT_LIMIT = 64 * 1024;
@@ -107,7 +107,8 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
       return result('runner_error', '', '', 'The Docker sandbox could not be created. Check that Docker and the ' + label + ' image are ready.');
     }
 
-    const payload = compiling ? { ...job, artifactLimit: ARTIFACT_LIMIT } : { ...job, entrypoint: signature?.name };
+    const classBinding = classSignature && language === 'javascript' ? javascriptClassBinding(classSignature.name) : undefined;
+    const payload = compiling ? { ...job, artifactLimit: ARTIFACT_LIMIT } : { ...job, entrypoint: signature?.name, classBinding };
     const timeout = compiling ? COMPILE_TIMEOUT : RUN_TIMEOUT;
     const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : undefined;
     const ran = await docker(['start', '--attach', '--interactive', name], timeout, JSON.stringify(payload) + '\n', stdoutLimit);

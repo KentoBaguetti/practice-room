@@ -13,6 +13,7 @@ import type { ImportAgent } from './import-agent.ts';
 import { registerImportRoutes } from './import-routes.ts';
 import { validArguments } from './function-values.ts';
 import { classSequence } from './class-values.ts';
+import { javascriptClassStarter } from './solution-starters.ts';
 import { createJudge } from './judge.ts';
 
 interface Options {
@@ -39,7 +40,10 @@ function missing(reply: FastifyReply) {
 }
 
 function availableLanguages(problem: SeedProblem) {
-  return Object.keys(problem.starters).filter(isLanguage);
+  const available = Object.keys(problem.starters).filter(isLanguage);
+  // Class starters share a signature, including class problems saved before JavaScript support.
+  if (problem.classSignature && !available.includes('javascript')) available.push('javascript');
+  return available;
 }
 
 function unsupported(reply: FastifyReply, options = Object.keys(languages).filter(isLanguage)) {
@@ -132,7 +136,8 @@ export function createApp(options: Options) {
     if (!isLanguage(language)) return unsupported(reply);
     const supported = availableLanguages(problem);
     const selected = supported.includes(language) ? language : supported[0];
-    const starter = problem.starters[selected];
+    const starter = problem.starters[selected]
+      ?? (selected === 'javascript' && problem.classSignature ? javascriptClassStarter(problem.classSignature) : undefined);
     if (starter === undefined) return unsupported(reply, supported);
     return {
       problem: details(problem, selected, starter),

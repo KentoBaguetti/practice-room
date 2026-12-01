@@ -1,16 +1,17 @@
-import type { ClassSequence, ClassSignature, Example, RunResult } from '../domain.ts';
+import type { ClassSequence, ClassSignature, Example, Language, RunResult } from '../domain.ts';
 
 function invocation(name: string, args: unknown[]) {
   return name + '(' + args.map((value) => JSON.stringify(value)).join(', ') + ')';
 }
 
-function formatResult(value: unknown) {
-  // Class sequences use JSON null for Python methods that return None.
-  return value === null ? 'None' : JSON.stringify(value);
+function formatResult(value: unknown, language: Language) {
+  if (value === null) return language === 'python' ? 'None' : 'No return';
+  return JSON.stringify(value);
 }
 
-export function ClassCase({ signature, example, input, result }: {
+export function ClassCase({ signature, language, example, input, result }: {
   signature: ClassSignature;
+  language: Language;
   example?: Example;
   input: string;
   result?: RunResult;
@@ -41,9 +42,9 @@ export function ClassCase({ signature, example, input, result }: {
           {sequence.calls.map(({ method, args }, index) => (
             <tr key={index}>
               <th scope="row"><code>{index + 1}. {invocation(method, args)}</code></th>
-              {expected && <td><code>{formatResult(expected[index])}</code></td>}
+              {expected && <td><code>{formatResult(expected[index], language)}</code></td>}
               {showActual && <td className={failedStep === index + 1 ? 'bad' : undefined}>
-                {index < actual.length ? <code>{formatResult(actual[index])}</code> : failedStep === index + 1 ? 'Error' : '—'}
+                {index < actual.length ? <code>{formatResult(actual[index], language)}</code> : failedStep === index + 1 ? 'Error' : '—'}
                 {index < actual.length && failedStep === index + 1 &&
                   <span className="class-case-outcome">{result?.failedStep ? 'Invalid return' : 'Mismatch'}</span>}
               </td>}

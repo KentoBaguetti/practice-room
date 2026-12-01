@@ -142,7 +142,7 @@ export const problems: SeedProblem[] = [
     topics: ['Stacks', 'Class design'],
     statement: 'Implement a stack that supports push, pop, top, and retrieving its minimum. Each operation must take O(1) time.',
     inputFormat: 'Each case creates an empty MinStack, then calls the listed methods in order on that instance.',
-    outputFormat: 'push(val) adds a value and pop() removes the top value. Both return None. top() returns the top value and getMin() returns the smallest value currently in the stack.',
+    outputFormat: 'push(val) adds a value and pop() removes the top value. Neither returns a value. top() returns the top value and getMin() returns the smallest value currently in the stack.',
     constraints: [
       'Values are signed 32-bit integers.',
       'The stack is nonempty when pop(), top(), or getMin() is called.',
