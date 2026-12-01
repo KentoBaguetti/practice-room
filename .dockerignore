@@ -1,9 +1,10 @@
 **
-!Dockerfile
+!docker/
+!docker/python.Dockerfile
 !src/
 !src/server/
 !src/server/python-bootstrap.py
-!Dockerfile.javascript
+!docker/javascript.Dockerfile
 !src/server/javascript-bootstrap.mjs
-!Dockerfile.cpp
+!docker/cpp.Dockerfile
 !src/server/cpp-bootstrap.mjs

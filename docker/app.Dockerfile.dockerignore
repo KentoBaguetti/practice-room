@@ -1,5 +1,6 @@
 **
-!Dockerfile.app
+!docker/
+!docker/app.Dockerfile
 !package.json
 !package-lock.json
 !index.html
