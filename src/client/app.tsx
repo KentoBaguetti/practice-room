@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, errorText } from './api.ts';
+import { ImportScreen } from './import.tsx';
 import { isLanguage, languages } from '../domain.ts';
 import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
@@ -23,7 +24,7 @@ function Header({ onLibrary }: { onLibrary?: () => void }) {
   );
 }
 
-function Library({ open }: { open: (id: string) => void }) {
+function Library({ open, startImport }: { open: (id: string) => void; startImport: () => void }) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
   const [topic, setTopic] = useState('');
   const [progress, setProgress] = useState('');
@@ -46,7 +47,7 @@ function Library({ open }: { open: (id: string) => void }) {
     <>
       <Header />
       <main className="library page-width">
-        <div className="page-heading"><h1>Problem library</h1></div>
+        <div className="page-heading workspace-heading"><h1>Problem library</h1><button className="primary" onClick={startImport}>Import problem</button></div>
         {issue ? (
           <div className="notice" role="alert">{issue} <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button></div>
         ) : !filtered ? <p role="status">Loading problems…</p> : (
@@ -121,7 +122,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const latest = useRef(initial);
   const saved = useRef(initial);
   const writes = useRef<Promise<void>>(Promise.resolve());
-  const [example, setExample] = useState(0);
+  const [example, setExample] = useState(problem.examples.length ? 0 : -1);
   const [customInput, setCustomInput] = useState('');
   const [result, setResult] = useState<RunResult | null>(null);
   const [submissions, setSubmissions] = useState(data.submissions);
@@ -245,7 +246,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         )}
         <div className="workspace">
           <section className="prompt" aria-labelledby="statement">
-            <h2 id="statement">Problem</h2><p>{problem.statement}</p>
+            <h2 id="statement">Problem</h2><p className="problem-statement">{problem.statement}</p>
             <h3>{signature ? 'Function' : 'Input'}</h3>
             {signature && <code className="signature">{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
             <p>{problem.inputFormat}</p>
@@ -279,10 +280,11 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                 </div>
                 <div className="actions">
                   <button onClick={() => void run('run')} disabled={Boolean(navigating || job || !runner?.ready)}>{job === 'run' ? 'Running…' : 'Run'}</button>
-                  <button className="primary" onClick={() => void run('submit')} disabled={Boolean(navigating || job || !runner?.ready)}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                  <button className="primary" onClick={() => void run('submit')} disabled={Boolean(navigating || job || !runner?.ready || !problem.testCount)}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
+              {!problem.testCount && <p className="quiet">This problem has no approved tests. Use Run to try your code.</p>}
               {panel === 'tests' ? (
                 <div className="test-area">
                   <label className="test-select">Test case<select value={example} disabled={Boolean(job)} onChange={(event) => {
@@ -349,10 +351,11 @@ export function App() {
     };
   });
   function navigate(id: string | null, language: Language = route.language) {
-    const hash = language === 'python' ? id : id + '/' + language;
+    const hash = language === 'python' || id === 'import' ? id : id + '/' + language;
     window.history.replaceState(null, '', id ? '#' + hash : window.location.pathname);
     setRoute({ id, language });
   }
+  if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} /><ImportScreen openProblem={navigate} /></>;
   return route.id
     ? <WorkspaceLoader
         key={route.id + '/' + route.language}
@@ -361,5 +364,5 @@ export function App() {
         selectLanguage={(language) => navigate(route.id, language)}
         leave={() => navigate(null)}
       />
-    : <Library open={navigate} />;
+    : <Library open={navigate} startImport={() => navigate('import')} />;
 }

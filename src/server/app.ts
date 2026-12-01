@@ -4,16 +4,21 @@ import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isLanguage, languages } from '../domain.ts';
-import type { Example, FunctionSignature, FunctionValueType, Language, Problem, ProblemSummary, RunResult, RunnerAvailability, Verdict } from '../domain.ts';
-import { findProblem, problems } from './problems.ts';
+import type { Example, FunctionSignature, Language, Problem, ProblemSummary, RunResult, RunnerAvailability, Verdict } from '../domain.ts';
+import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
 import { compileCpp, runnerAvailability, runSolution } from './runner.ts';
 import { openStore } from './store.ts';
+import { createImportAgent } from './import-agent.ts';
+import type { ImportAgent } from './import-agent.ts';
+import { registerImportRoutes } from './import-routes.ts';
+import { matchesType, validArguments } from './function-values.ts';
 
 interface Options {
   databasePath: string;
   port?: number;
   staticRoot?: string;
+  importAgent?: ImportAgent | null;
   run?: typeof runSolution;
   compile?: typeof compileCpp;
   availability?: (language: Language) => Promise<RunnerAvailability>;
@@ -44,22 +49,6 @@ function invalid(reply: FastifyReply) {
   return reply.code(400).send({ message: 'Send up to 16 KiB of code and 12 KiB of input.' });
 }
 
-function matchesType(value: unknown, type: FunctionValueType, language: Language): boolean {
-  const integer = (item: unknown) => typeof item === 'number' && Number.isSafeInteger(item)
-    && (language !== 'cpp' || (item >= -2147483648 && item <= 2147483647));
-  return type === 'int' ? integer(value) : Array.isArray(value) && value.every(integer);
-}
-
-function validArguments(input: string, signature: FunctionSignature, language: Language): boolean {
-  try {
-    const values: unknown = JSON.parse(input);
-    return Array.isArray(values) && values.length === signature.parameters.length
-      && signature.parameters.every(({ type }, index) => matchesType(values[index], type, language));
-  } catch {
-    return false;
-  }
-}
-
 function asVerdict(result: RunResult, example: Example, signature?: FunctionSignature): Exclude<Verdict, 'running' | 'interrupted'> {
   if (result.status !== 'completed') return result.status;
   const matched = signature ? isDeepStrictEqual(result.returnValue, JSON.parse(example.output))
@@ -78,6 +67,14 @@ export function createApp(options: Options) {
   const compile = options.compile ?? compileCpp;
   const availability = options.availability ?? runnerAvailability;
   let busy = false;
+
+  function findProblem(id: string) {
+    return findSeedProblem(id) ?? store.getProblem(id);
+  }
+
+  function judgingCases(problem: SeedProblem) {
+    return problem.testCases ?? [...problem.examples, ...problem.hidden];
+  }
 
   function summary(problem: SeedProblem): ProblemSummary {
     const { id, title, difficulty, topics } = problem;
@@ -102,7 +99,7 @@ export function createApp(options: Options) {
     const { statement, inputFormat, outputFormat, constraints, examples, starters } = problem;
     return {
       ...summary(problem), statement, inputFormat, outputFormat, constraints, examples,
-      starter: starters[language], signature: getSignature(problem, language),
+      starter: starters[language], signature: getSignature(problem, language), testCount: judgingCases(problem).length,
     };
   }
 
@@ -121,7 +118,8 @@ export function createApp(options: Options) {
     if (!isLanguage(language)) return unsupported(reply);
     return availability(language);
   });
-  app.get('/api/problems', async () => problems.map(summary));
+  registerImportRoutes(app, store, options.importAgent === undefined ? createImportAgent() : options.importAgent);
+  app.get('/api/problems', async () => [...problems, ...store.problems()].map(summary));
   app.get<ProblemRoute>('/api/problems/:id', async (request, reply) => {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
@@ -170,10 +168,11 @@ export function createApp(options: Options) {
     if (!isLanguage(language)) return unsupported(reply);
     const source = request.body?.source;
     if (!validString(source, 16 * 1024)) return invalid(reply);
+    const cases = judgingCases(problem);
+    if (!cases.length) return reply.code(422).send({ message: 'This problem has no approved test cases. Use Run to try your code.' });
     if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
     busy = true;
     try {
-      const cases = [...problem.examples, ...problem.hidden];
       const signature = getSignature(problem, language);
       const submission = store.begin(problem.id, language, source, cases.length);
       let status: Exclude<Verdict, 'running' | 'interrupted'> = 'accepted';

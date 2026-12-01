@@ -46,6 +46,7 @@ export interface Problem extends ProblemSummary {
   constraints: string[];
   examples: Example[];
   starter: string;
+  testCount: number;
   signature?: FunctionSignature;
 }
 

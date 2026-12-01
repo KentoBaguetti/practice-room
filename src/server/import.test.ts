@@ -1,0 +1,159 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { test } from 'node:test';
+import { MAX_IMPORT_BYTES } from '../import-domain.ts';
+import type { ProblemDraft } from '../import-domain.ts';
+import { createApp } from './app.ts';
+
+const host = '127.0.0.1:4174';
+const headers = { host, origin: 'http://' + host };
+const definition = {
+  title: 'Double a number',
+  statement: 'Return twice the given integer.',
+  inputFormat: 'One integer.',
+  outputFormat: 'The doubled integer.',
+  difficulty: 'Easy',
+  format: 'function',
+  signature: { name: 'doubleIt', parameters: [{ name: 'value', type: 'int' }], returnType: 'int' },
+  topics: ['Arithmetic'],
+  constraints: [],
+  examples: [{ input: '[2]', output: '4' }],
+};
+const source = { kind: 'file', name: 'double.md', content: '# Double a number\nWhen the input is 2, return 4.' };
+
+test('retains source examples and generates unchecked tests only on explicit request', async (t) => {
+  const calls: Array<{ instructions: string; input: unknown }> = [];
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: {
+      provider: 'model.local',
+      async complete(instructions, input) {
+        calls.push({ instructions, input });
+        if (instructions.startsWith('Generate')) return {
+          cases: [{ input: '[0]', output: '0', approved: true, visibility: 'sample' }],
+        };
+        return { ...definition, examples: [{ ...definition.examples[0], approved: true }] };
+      },
+    },
+    run: async (_language, _code, input) => {
+      const [value] = JSON.parse(input);
+      return { status: 'completed', stdout: '', stderr: '', durationMs: 1, returnValue: value * 2 };
+    },
+  });
+  t.after(() => app.close());
+  const preview = await app.inject({ method: 'POST', url: '/api/import/preview', headers, payload: { source } });
+  assert.equal(preview.statusCode, 200, preview.body);
+  const draft = preview.json<ProblemDraft>();
+  assert.deepEqual(draft.cases, [{ input: '[2]', output: '4', origin: 'source', visibility: 'sample', approved: false }]);
+  assert.equal(calls.length, 1);
+  assert.deepEqual(calls[0].input, source);
+
+  const noTests = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload: draft });
+  assert.equal(noTests.statusCode, 201);
+  const workspaceUrl = '/api/problems/' + noTests.json().id;
+  const workspace = (await app.inject({ url: workspaceUrl, headers })).json();
+  assert.equal(workspace.problem.testCount, 0);
+  assert.deepEqual(workspace.problem.examples, definition.examples);
+  const run = await app.inject({ method: 'POST', url: workspaceUrl + '/run', headers, payload: { source: '', input: '[6]' } });
+  assert.equal(run.json().returnValue, 12);
+  const submit = await app.inject({ method: 'POST', url: workspaceUrl + '/submit', headers, payload: { source: '' } });
+  assert.equal(submit.statusCode, 422);
+  assert.equal(calls.length, 1);
+
+  const generated = await app.inject({ method: 'POST', url: '/api/import/tests', headers, payload: draft });
+  assert.equal(generated.statusCode, 200, generated.body);
+  assert.deepEqual(generated.json().cases, [{ input: '[0]', output: '0', origin: 'generated', visibility: 'hidden', approved: false }]);
+  assert.equal(calls.length, 2);
+
+  draft.cases.push({ ...generated.json().cases[0], approved: true });
+  const saved = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload: draft });
+  const savedUrl = '/api/problems/' + saved.json().id;
+  const savedWorkspace = (await app.inject({ url: savedUrl, headers })).json();
+  assert.equal(savedWorkspace.problem.testCount, 1);
+  assert.deepEqual(savedWorkspace.problem.examples, definition.examples);
+  assert.equal(savedWorkspace.problem.testCases, undefined);
+  assert.equal(savedWorkspace.problem.hidden, undefined);
+  const judged = await app.inject({ method: 'POST', url: savedUrl + '/submit', headers, payload: { source: '' } });
+  assert.equal(judged.json().status, 'accepted');
+  assert.equal(judged.json().passed, 1);
+});
+
+test('retries a malformed prompt draft without publishing suggested examples', async (t) => {
+  let attempts = 0;
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: {
+      provider: 'model.local',
+      async complete() { return ++attempts === 1 ? { invalid: true } : definition; },
+    },
+  });
+  t.after(() => app.close());
+  const result = await app.inject({
+    method: 'POST', url: '/api/import/preview', headers, payload: { source: { kind: 'prompt', content: 'Write a problem.' } },
+  });
+  assert.equal(result.statusCode, 200);
+  assert.equal(attempts, 2);
+  assert.deepEqual(result.json().cases, []);
+});
+
+test('supports manual import without a provider and validates files and return values', async (t) => {
+  const { app } = createApp({ databasePath: ':memory:', importAgent: null });
+  t.after(() => app.close());
+  const request = { method: 'POST' as const, url: '/api/import/preview', headers };
+  assert.equal((await app.inject({ ...request, payload: { source } })).statusCode, 503);
+  const manual = await app.inject({ ...request, payload: { source, manual: true } });
+  assert.equal(manual.statusCode, 200);
+  assert.equal(manual.json().title, 'double');
+  assert.match(manual.json().statement, /When the input is 2, return 4/);
+  for (const file of [{ ...source, name: 'double.pdf' }, { ...source, content: 'x'.repeat(MAX_IMPORT_BYTES + 1) }]) {
+    assert.equal((await app.inject({ ...request, payload: { source: file, manual: true } })).statusCode, 400);
+  }
+  const invalid = await app.inject({
+    method: 'POST', url: '/api/import/problems', headers,
+    payload: { ...definition, cases: [{ input: '[2]', output: '[4]', origin: 'manual', visibility: 'sample', approved: true }] },
+  });
+  assert.equal(invalid.statusCode, 400);
+  assert.match(invalid.json().message, /expected return value of type int/);
+});
+
+test('imports persist after restart and a v1 database retains its existing draft', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'practice-import-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const databasePath = join(dir, 'practice.sqlite');
+  const legacy = new DatabaseSync(databasePath);
+  legacy.exec(`
+    CREATE TABLE drafts (problem_id TEXT, language TEXT, source TEXT, updated_at TEXT, PRIMARY KEY (problem_id, language));
+    CREATE TABLE submissions (
+      id INTEGER PRIMARY KEY, problem_id TEXT, language TEXT, source TEXT, status TEXT,
+      passed INTEGER DEFAULT 0, total INTEGER, created_at TEXT, duration_ms INTEGER
+    );
+    INSERT INTO drafts VALUES ('pair-sum', 'python', '# existing draft', '2026-11-30T00:00:00Z');
+    PRAGMA user_version = 1;
+  `);
+  legacy.close();
+  const { app } = createApp({ databasePath, importAgent: null });
+  let id = '';
+  try {
+    const saved = await app.inject({
+      method: 'POST', url: '/api/import/problems', headers, payload: { ...definition, cases: [] },
+    });
+    assert.equal(saved.statusCode, 201, saved.body);
+    assert.equal((await app.inject({ url: '/api/problems/pair-sum', headers })).json().draft, '# existing draft');
+    id = saved.json().id;
+  } finally {
+    await app.close();
+  }
+  const reopened = createApp({ databasePath, importAgent: null }).app;
+  try {
+    const all = await reopened.inject({ url: '/api/problems', headers });
+    assert(all.json().some((problem: { id: string }) => problem.id === id));
+    const cpp = (await reopened.inject({ url: '/api/problems/' + id + '?language=cpp', headers })).json();
+    assert.equal(cpp.problem.title, definition.title);
+    assert.match(cpp.problem.starter, /int doubleIt\(int value\)/);
+  } finally {
+    await reopened.close();
+  }
+});

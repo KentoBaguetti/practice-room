@@ -42,6 +42,20 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 C++ uses GCC in C++20 mode. Run compiles once for the selected input. Submit compiles once and runs the executable in a fresh sandbox for each case. The workspace shows compiler errors before any case runs.
 
+## Import problems
+
+From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Review and edit the statement, format, and source examples before saving.
+
+Choose **Generate test cases** to request additional cases. Source examples and generated suggestions count toward a submission once you approve them. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
+
+To enable model drafting and test generation, set `PRACTICE_ROOM_MODEL` to a chat model that supports JSON output. Use one of these configurations:
+
+- **OpenAI:** Set `OPENAI_API_KEY` and `PRACTICE_ROOM_MODEL`.
+- **Ollama on your Mac:** Start Ollama, set `PRACTICE_ROOM_MODEL` to an installed model, and set `PRACTICE_ROOM_MODEL_BASE_URL=http://host.docker.internal:11434/v1` for OrbStack. Use `http://127.0.0.1:11434/v1` when running the API directly on your Mac.
+- **Another compatible endpoint:** Set `PRACTICE_ROOM_MODEL_BASE_URL` to its API base URL and `PRACTICE_ROOM_MODEL_API_KEY` if it needs authentication.
+
+For Compose, put those values in the checkout's Git-ignored `.env` and run `docker compose up --build`. For a direct run, export them, then start the server. Model actions send the source or draft to the configured provider. **Start manual draft** and **Add case** work locally without model configuration.
+
 ## Development checks
 
 ```sh
@@ -55,5 +69,4 @@ The API tests cover draft persistence and migration, runtime selection, function
 ## Planned milestones
 
 - More function-signature exercises. TypeScript is on hold.
-- File and prompt imports with optional test generation and per-case approval.
 - Save an input as a test, queue a redo, and practice with a timed text interviewer.
