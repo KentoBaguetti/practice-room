@@ -1,9 +1,10 @@
 import { mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { RunResult } from '../domain.ts';
+import type { Language, RunResult } from '../domain.ts';
 import { createApp } from './app.ts';
 
 const host = '127.0.0.1:4174';
@@ -15,7 +16,7 @@ test('shows examples, accepts correct solutions, and persists drafts and submiss
   const dir = mkdtempSync(join(tmpdir(), 'practice-test-'));
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const databasePath = join(dir, 'practice.sqlite');
-  const run = async (_source: string, input: string) => {
+  const run = async (_language: Language, _source: string, input: string) => {
     const [header, row] = input.trim().split('\n');
     const [, target] = header.split(' ').map(Number);
     const numbers = row.split(' ').map(Number);
@@ -57,7 +58,7 @@ test('rejects cross-origin mutations and stops judging on the first mismatch', a
   const calls: string[] = [];
   const { app } = createApp({
     databasePath: ':memory:',
-    run: async (_source, input) => {
+    run: async (_language, _source, input) => {
       calls.push(input);
       return completed('0 1 \n');
     },
@@ -101,4 +102,97 @@ test('blocks concurrent execution and recovers when the running job completes', 
   }
   assert.equal((await first).json().stdout, 'hello\n');
   assert.equal((await app.inject(request)).statusCode, 200);
+});
+
+test('migrates existing drafts and submissions to Python and keeps JavaScript records separate', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'practice-migration-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const databasePath = join(dir, 'practice.sqlite');
+  const legacy = new DatabaseSync(databasePath);
+  legacy.exec(`
+    CREATE TABLE drafts (problem_id TEXT PRIMARY KEY, source TEXT NOT NULL, updated_at TEXT NOT NULL);
+    CREATE TABLE submissions (
+      id INTEGER PRIMARY KEY, problem_id TEXT NOT NULL, source TEXT NOT NULL, status TEXT NOT NULL,
+      passed INTEGER NOT NULL DEFAULT 0, total INTEGER NOT NULL, created_at TEXT NOT NULL, duration_ms INTEGER
+    );
+    CREATE INDEX submissions_by_problem ON submissions(problem_id, id DESC);
+    INSERT INTO drafts VALUES ('pair-sum', 'old Python draft', '2026-11-30T00:00:00Z');
+    INSERT INTO submissions VALUES (7, 'pair-sum', 'old Python solution', 'accepted', 5, 5, '2026-11-30T00:00:00Z', 97);
+  `);
+  legacy.close();
+
+  const query = '?language=javascript';
+  const { app } = createApp({ databasePath, run: async () => completed('99 99\n') });
+  try {
+    const workspace = (await app.inject({ url: id, headers: { host } })).json();
+    assert.equal(workspace.draft, 'old Python draft');
+    assert.equal(workspace.problem.progress, 'Solved');
+    assert.deepEqual(workspace.submissions, [{
+      id: 7, language: 'python', status: 'accepted', passed: 5, total: 5,
+      createdAt: '2026-11-30T00:00:00Z', durationMs: 97,
+    }]);
+
+    const js = (await app.inject({ url: id + query, headers: { host } })).json();
+    assert.equal(js.draft, null);
+    assert.deepEqual(js.submissions, []);
+    assert.match(js.problem.starter, /require\('node:fs'\)/);
+
+    const payload = { source: 'console.log("99 99");' };
+    const saved = await app.inject({ method: 'PUT', url: id + '/draft' + query, headers: localHeaders, payload });
+    assert.equal(saved.statusCode, 200);
+    const submitted = await app.inject({ method: 'POST', url: id + '/submit' + query, headers: localHeaders, payload });
+    assert.equal(submitted.json().language, 'javascript');
+    assert.equal(submitted.json().status, 'wrong_answer');
+  } finally {
+    await app.close();
+  }
+
+  const reopened = createApp({ databasePath }).app;
+  try {
+    const python = (await reopened.inject({ url: id + '?language=python', headers: { host } })).json();
+    const js = (await reopened.inject({ url: id + query, headers: { host } })).json();
+    assert.equal(python.draft, 'old Python draft');
+    assert.deepEqual(python.submissions.map((item: { id: number }) => item.id), [7]);
+    assert.equal(js.draft, 'console.log("99 99");');
+    assert.deepEqual(js.submissions.map((item: { language: string }) => item.language), ['javascript']);
+  } finally {
+    await reopened.close();
+  }
+
+  const disk = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    const old = disk.prepare('SELECT source, language FROM submissions WHERE id = 7').get();
+    assert.equal(old?.source, 'old Python solution');
+    assert.equal(old?.language, 'python');
+  } finally {
+    disk.close();
+  }
+});
+
+test('selects the requested runtime and rejects unsupported languages before running', async (t) => {
+  const seen: Language[] = [];
+  const { app } = createApp({
+    databasePath: ':memory:',
+    availability: async (language) => ({ ready: true, message: language }),
+    run: async (language, _source, input) => {
+      seen.push(language);
+      return completed(input);
+    },
+  });
+  t.after(() => app.close());
+  const health = await app.inject({ url: '/api/health?language=javascript', headers: { host } });
+  assert.equal(health.json().message, 'javascript');
+
+  const request = {
+    method: 'POST' as const, headers: localHeaders,
+    payload: { source: '', input: 'hello\n' },
+  };
+  const unsupported = await app.inject({ ...request, url: id + '/run?language=typescript' });
+  assert.equal(unsupported.statusCode, 400);
+  assert.deepEqual(seen, []);
+
+  const js = await app.inject({ ...request, url: id + '/run?language=javascript' });
+  assert.equal(js.json().stdout, 'hello\n');
+  await app.inject({ ...request, url: id + '/run' });
+  assert.deepEqual(seen, ['javascript', 'python']);
 });

@@ -1,68 +1,117 @@
 import { DatabaseSync } from 'node:sqlite';
-import type { ProblemProgress, Submission, Verdict } from '../domain.ts';
+import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
+
+function migrate(db: DatabaseSync) {
+  db.exec('BEGIN IMMEDIATE');
+  try {
+    const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
+    if (schema > 1) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema === 0) {
+      db.exec(`
+        CREATE TABLE IF NOT EXISTS drafts (
+          problem_id TEXT NOT NULL,
+          language TEXT NOT NULL,
+          source TEXT NOT NULL,
+          updated_at TEXT NOT NULL,
+          PRIMARY KEY (problem_id, language)
+        );
+        CREATE TABLE IF NOT EXISTS submissions (
+          id INTEGER PRIMARY KEY,
+          problem_id TEXT NOT NULL,
+          language TEXT NOT NULL DEFAULT 'python',
+          source TEXT NOT NULL,
+          status TEXT NOT NULL,
+          passed INTEGER NOT NULL DEFAULT 0,
+          total INTEGER NOT NULL,
+          created_at TEXT NOT NULL,
+          duration_ms INTEGER
+        );
+      `);
+
+      if (!db.prepare('PRAGMA table_info(drafts)').all().some((column) => column.name === 'language')) {
+        db.exec(`
+          ALTER TABLE drafts RENAME TO legacy_drafts;
+          CREATE TABLE drafts (
+            problem_id TEXT NOT NULL,
+            language TEXT NOT NULL,
+            source TEXT NOT NULL,
+            updated_at TEXT NOT NULL,
+            PRIMARY KEY (problem_id, language)
+          );
+          INSERT INTO drafts (problem_id, language, source, updated_at)
+            SELECT problem_id, 'python', source, updated_at FROM legacy_drafts;
+          DROP TABLE legacy_drafts;
+        `);
+      }
+
+      if (!db.prepare('PRAGMA table_info(submissions)').all().some((column) => column.name === 'language')) {
+        db.exec("ALTER TABLE submissions ADD COLUMN language TEXT NOT NULL DEFAULT 'python'");
+      }
+
+      db.exec(`
+        CREATE INDEX IF NOT EXISTS submissions_by_language ON submissions(problem_id, language, id DESC);
+        PRAGMA user_version = 1;
+      `);
+    }
+    db.exec('COMMIT');
+  } catch (error) {
+    db.exec('ROLLBACK');
+    throw error;
+  }
+}
 
 export function openStore(path: string) {
   const db = new DatabaseSync(path, { timeout: 5000 });
-  db.exec(`
-    PRAGMA journal_mode = WAL;
-    CREATE TABLE IF NOT EXISTS drafts (
-      problem_id TEXT PRIMARY KEY,
-      source TEXT NOT NULL,
-      updated_at TEXT NOT NULL
-    );
-    CREATE TABLE IF NOT EXISTS submissions (
-      id INTEGER PRIMARY KEY,
-      problem_id TEXT NOT NULL,
-      source TEXT NOT NULL,
-      status TEXT NOT NULL,
-      passed INTEGER NOT NULL DEFAULT 0,
-      total INTEGER NOT NULL,
-      created_at TEXT NOT NULL,
-      duration_ms INTEGER
-    );
-    CREATE INDEX IF NOT EXISTS submissions_by_problem ON submissions(problem_id, id DESC);
-  `);
+  try {
+    db.exec('PRAGMA journal_mode = WAL');
+    migrate(db);
+  } catch (error) {
+    db.close();
+    throw error;
+  }
 
   const now = () => new Date().toISOString();
-  const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ?');
+  const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
+  const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
+  const hasDraft = db.prepare('SELECT 1 FROM drafts WHERE problem_id = ? LIMIT 1');
   const saveDraft = db.prepare(`
-    INSERT INTO drafts (problem_id, source, updated_at) VALUES (?, ?, ?)
-    ON CONFLICT(problem_id) DO UPDATE SET source = excluded.source, updated_at = excluded.updated_at
+    INSERT INTO drafts (problem_id, language, source, updated_at) VALUES (?, ?, ?, ?)
+    ON CONFLICT(problem_id, language) DO UPDATE SET source = excluded.source, updated_at = excluded.updated_at
   `);
   const listSubmissions = db.prepare(`
-    SELECT id, status, passed, total, created_at AS createdAt, duration_ms AS durationMs
-    FROM submissions WHERE problem_id = ? ORDER BY id DESC LIMIT 25
+    SELECT ${submissionFields}
+    FROM submissions WHERE problem_id = ? AND language = ? ORDER BY id DESC LIMIT 25
   `);
   const insertSubmission = db.prepare(`
-    INSERT INTO submissions (problem_id, source, status, total, created_at)
-    VALUES (?, ?, 'running', ?, ?) RETURNING id, status, passed, total, created_at AS createdAt, duration_ms AS durationMs
+    INSERT INTO submissions (problem_id, language, source, status, total, created_at)
+    VALUES (?, ?, ?, 'running', ?, ?) RETURNING ${submissionFields}
   `);
   const finishSubmission = db.prepare(`
     UPDATE submissions SET status = ?, passed = ?, duration_ms = ?
     WHERE id = ? AND status = 'running'
-    RETURNING id, status, passed, total, created_at AS createdAt, duration_ms AS durationMs
+    RETURNING ${submissionFields}
   `);
   const accepted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status = 'accepted' LIMIT 1");
   const attempted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status IN ('wrong_answer', 'runtime_error', 'timeout', 'output_limit') LIMIT 1");
 
   return {
-    getDraft(id: string): string | null {
-      const row = findDraft.get(id);
+    getDraft(id: string, language: Language): string | null {
+      const row = findDraft.get(id, language);
       return row ? String(row.source) : null;
     },
-    saveDraft(id: string, source: string) {
-      saveDraft.run(id, source, now());
+    saveDraft(id: string, language: Language, source: string) {
+      saveDraft.run(id, language, source, now());
     },
     progress(id: string): ProblemProgress {
       if (accepted.get(id)) return 'Solved';
-      if (findDraft.get(id) || attempted.get(id)) return 'In progress';
+      if (hasDraft.get(id) || attempted.get(id)) return 'In progress';
       return 'Unattempted';
     },
-    submissions(id: string): Submission[] {
-      return listSubmissions.all(id) as unknown as Submission[];
+    submissions(id: string, language: Language): Submission[] {
+      return listSubmissions.all(id, language) as unknown as Submission[];
     },
-    begin(id: string, source: string, total: number): Submission {
-      return insertSubmission.get(id, source, total, now()) as unknown as Submission;
+    begin(id: string, language: Language, source: string, total: number): Submission {
+      return insertSubmission.get(id, language, source, total, now()) as unknown as Submission;
     },
     finish(id: number, status: Exclude<Verdict, 'running' | 'interrupted'>, passed: number, durationMs: number): Submission {
       const row = finishSubmission.get(status, passed, durationMs, id);

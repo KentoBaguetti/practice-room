@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, errorText } from './api.ts';
-import type { ProblemProgress, ProblemSummary, ProblemWorkspace, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import { isLanguage, languages } from '../domain.ts';
+import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const verdicts = {
@@ -8,6 +9,7 @@ const verdicts = {
   runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
   runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
 } as const;
+const languageOptions = Object.keys(languages).filter(isLanguage);
 const progressOptions: ProblemProgress[] = ['Unattempted', 'In progress', 'Solved'];
 
 function Header({ onLibrary }: { onLibrary?: () => void }) {
@@ -78,28 +80,37 @@ function Library({ open }: { open: (id: string) => void }) {
   );
 }
 
-function WorkspaceLoader({ id, leave }: { id: string; leave: () => void }) {
+interface WorkspaceNavigation {
+  language: Language;
+  selectLanguage: (language: Language) => void;
+  leave: () => void;
+}
+
+function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: string }) {
+  const { language, leave } = navigation;
   const [workspace, setWorkspace] = useState<ProblemWorkspace | null>(null);
   const [issue, setIssue] = useState('');
   useEffect(() => {
     let active = true;
-    api<ProblemWorkspace>('/problems/' + encodeURIComponent(id)).then(
+    api<ProblemWorkspace>('/problems/' + encodeURIComponent(id) + '?language=' + language).then(
       (data) => { if (active) setWorkspace(data); },
       (error) => { if (active) setIssue(errorText(error)); },
     );
     return () => { active = false; };
-  }, [id]);
+  }, [id, language]);
 
-  return workspace ? <Workspace data={workspace} leave={leave} /> : (
+  return workspace ? <Workspace data={workspace} {...navigation} /> : (
     <><Header onLibrary={leave} /><main className="library page-width">
       {issue ? <p role="alert">{issue}</p> : <p role="status">Opening workspace…</p>}
     </main></>
   );
 }
 
-function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void }) {
+function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
   const endpoint = '/problems/' + encodeURIComponent(problem.id);
+  const languageQuery = '?language=' + language;
+  const languageName = languages[language].label;
   const initial = data.draft ?? problem.starter;
   const [source, setSource] = useState(initial);
   const [saveStatus, setSaveStatus] = useState('Draft ready');
@@ -117,6 +128,7 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
   const [issue, setIssue] = useState('');
   const [runner, setRunner] = useState<RunnerAvailability | null>(null);
   const [checking, setChecking] = useState(true);
+  const [navigating, setNavigating] = useState(false);
 
   function persist(snapshot: string) {
     const request = writes.current.catch(() => {}).then(async () => {
@@ -129,7 +141,7 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
       }
       setSaveStatus('Saving draft…');
       try {
-        await api(endpoint + '/draft', { method: 'PUT', body: JSON.stringify({ source: snapshot }) });
+        await api(endpoint + '/draft' + languageQuery, { method: 'PUT', body: JSON.stringify({ source: snapshot }) });
         saved.current = snapshot;
         if (latest.current === snapshot) {
           setSaveFailed(false);
@@ -163,7 +175,7 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
   async function checkRunner() {
     setChecking(true);
     try {
-      setRunner(await api<RunnerAvailability>('/health'));
+      setRunner(await api<RunnerAvailability>('/health' + languageQuery));
     } catch (error) {
       setRunner({ ready: false, message: errorText(error) });
     } finally {
@@ -187,12 +199,12 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
       if (action === 'run') {
         setPanel('tests');
         setNewSubmission(null);
-        setResult(await api<RunResult>(endpoint + '/run', {
+        setResult(await api<RunResult>(endpoint + '/run' + languageQuery, {
           method: 'POST',
           body: JSON.stringify({ source, input: example < 0 ? customInput : problem.examples[example].input }),
         }));
       } else {
-        const submission = await api<Submission>(endpoint + '/submit', {
+        const submission = await api<Submission>(endpoint + '/submit' + languageQuery, {
           method: 'POST', body: JSON.stringify({ source }),
         });
         setSubmissions((items) => [submission, ...items].slice(0, 25));
@@ -207,16 +219,19 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
   }
 
   const chosen = example < 0 ? null : problem.examples[example];
-  async function backToLibrary() {
+  async function afterSave(action: () => void) {
+    if (navigating) return;
+    setNavigating(true);
     try {
       await persist(latest.current);
-      if (latest.current === saved.current) leave();
+      if (latest.current === saved.current) action();
     } catch { /* The save error stays visible beside the editor. */ }
+    finally { setNavigating(false); }
   }
 
   return (
     <>
-      <Header onLibrary={() => void backToLibrary()} />
+      <Header onLibrary={() => void afterSave(leave)} />
       <main className="page-width">
         <div className="page-heading workspace-heading">
           <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · Standard input and output</p></div>
@@ -235,12 +250,20 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
           <section className="workbench" aria-label="Editor and test results">
             <div className="editor-shell">
               <div className="editor-bar">
-                <span><strong>Python</strong><code>solution.py</code></span>
+                <div className="editor-language">
+                  <select aria-label="Language" value={language} disabled={Boolean(job) || navigating} onChange={(event) => {
+                    const next = event.target.value;
+                    if (isLanguage(next)) void afterSave(() => selectLanguage(next));
+                  }}>
+                    {languageOptions.map((option) => <option key={option} value={option}>{languages[option].label}</option>)}
+                  </select>
+                  <code>{languages[language].filename}</code>
+                </div>
                 <span className="save-state" role="status">{saveStatus}</span>
                 {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
               </div>
               <Suspense fallback={<div className="code-editor editor-loading">Loading editor…</div>}>
-                <Editor initialValue={initial} onChange={changeDraft} />
+                <Editor initialValue={initial} language={language} onChange={changeDraft} />
               </Suspense>
             </div>
             <div className="results">
@@ -250,8 +273,8 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
                 </div>
                 <div className="actions">
-                  <button onClick={() => void run('run')} disabled={Boolean(job || !runner?.ready)}>{job === 'run' ? 'Running…' : 'Run'}</button>
-                  <button className="primary" onClick={() => void run('submit')} disabled={Boolean(job || !runner?.ready)}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                  <button onClick={() => void run('run')} disabled={Boolean(navigating || job || !runner?.ready)}>{job === 'run' ? 'Running…' : 'Run'}</button>
+                  <button className="primary" onClick={() => void run('submit')} disabled={Boolean(navigating || job || !runner?.ready)}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
@@ -282,7 +305,7 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
                   )}
                 </div>
               ) : (
-                <section className="history" aria-label="Submission history">
+                <section className="history" aria-label={languageName + ' submission history'}>
                   {newSubmission && <p className={newSubmission.status === 'accepted' ? 'good' : 'bad'} role="status">
                     {verdicts[newSubmission.status]} · {newSubmission.passed}/{newSubmission.total} cases passed
                   </p>}
@@ -304,15 +327,25 @@ function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void 
 }
 
 export function App() {
-  const [selected, setSelected] = useState(() => {
-    const hash = window.location.hash.slice(1);
-    return /^[a-z0-9-]+$/.test(hash) ? hash : null;
+  const [route, setRoute] = useState(() => {
+    const [id, language] = window.location.hash.slice(1).split('/');
+    return {
+      id: /^[a-z0-9-]+$/.test(id) ? id : null,
+      language: isLanguage(language) ? language : 'python' as const,
+    };
   });
-  function navigate(id: string | null) {
-    window.history.replaceState(null, '', id ? '#' + id : window.location.pathname);
-    setSelected(id);
+  function navigate(id: string | null, language: Language = route.language) {
+    const hash = language === 'python' ? id : id + '/' + language;
+    window.history.replaceState(null, '', id ? '#' + hash : window.location.pathname);
+    setRoute({ id, language });
   }
-  return selected
-    ? <WorkspaceLoader key={selected} id={selected} leave={() => navigate(null)} />
+  return route.id
+    ? <WorkspaceLoader
+        key={route.id + '/' + route.language}
+        id={route.id}
+        language={route.language}
+        selectLanguage={(language) => navigate(route.id, language)}
+        leave={() => navigate(null)}
+      />
     : <Library open={navigate} />;
 }

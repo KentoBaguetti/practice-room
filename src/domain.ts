@@ -1,3 +1,14 @@
+export const languages = {
+  python: { label: 'Python', filename: 'solution.py' },
+  javascript: { label: 'JavaScript', filename: 'solution.cjs' },
+} as const;
+
+export type Language = keyof typeof languages;
+
+export function isLanguage(value: unknown): value is Language {
+  return typeof value === 'string' && Object.hasOwn(languages, value);
+}
+
 export type ProblemProgress = 'Unattempted' | 'In progress' | 'Solved';
 
 export interface Example {
@@ -38,6 +49,7 @@ export type Verdict =
 
 export interface Submission {
   id: number;
+  language: Language;
   status: Verdict;
   passed: number;
   total: number;

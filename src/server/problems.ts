@@ -1,7 +1,8 @@
-import type { Example, Problem } from '../domain.ts';
+import type { Example, Language, Problem } from '../domain.ts';
 
-export interface SeedProblem extends Omit<Problem, 'progress'> {
+export interface SeedProblem extends Omit<Problem, 'progress' | 'starter'> {
   hidden: Example[];
+  starters: Record<Language, string>;
 }
 
 export const problems: SeedProblem[] = [
@@ -23,7 +24,16 @@ export const problems: SeedProblem[] = [
       { input: '5 -10\n-20 -3 -7 2 7\n', output: '1 2\n' },
       { input: '4 11\n10 2 3 1\n', output: '0 3\n' },
     ],
-    starter: 'def solve():\n    n, target = map(int, input().split())\n    nums = list(map(int, input().split()))\n    # Find the two indices.\n\n\nif __name__ == "__main__":\n    solve()\n',
+    starters: {
+      python: 'def solve():\n    n, target = map(int, input().split())\n    nums = list(map(int, input().split()))\n    # Find the two indices.\n\n\nif __name__ == "__main__":\n    solve()\n',
+      javascript: [
+        "const fs = require('node:fs');",
+        "",
+        "const [n, target, ...nums] = fs.readFileSync(0, 'utf8').trim().split(/\\s+/).map(Number);",
+        "// Find the two indices.",
+        '',
+      ].join('\n'),
+    },
   },
   {
     id: 'balanced-brackets',
@@ -43,7 +53,16 @@ export const problems: SeedProblem[] = [
       { input: '{{[()]}}\n', output: 'YES\n' },
       { input: '(()\n', output: 'NO\n' },
     ],
-    starter: 'def solve():\n    brackets = input().strip()\n    # Print YES or NO.\n\n\nif __name__ == "__main__":\n    solve()\n',
+    starters: {
+      python: 'def solve():\n    brackets = input().strip()\n    # Print YES or NO.\n\n\nif __name__ == "__main__":\n    solve()\n',
+      javascript: [
+        "const fs = require('node:fs');",
+        "",
+        "const brackets = fs.readFileSync(0, 'utf8').trim();",
+        "// Print YES or NO.",
+        '',
+      ].join('\n'),
+    },
   },
   {
     id: 'shortest-route',
@@ -62,7 +81,22 @@ export const problems: SeedProblem[] = [
       { input: '1 0\n', output: '0\n' },
       { input: '4 4\n1 2\n2 3\n3 1\n3 4\n', output: '2\n' },
     ],
-    starter: 'from collections import deque\n\n\ndef solve():\n    n, m = map(int, input().split())\n    graph = [[] for _ in range(n + 1)]\n    for _ in range(m):\n        a, b = map(int, input().split())\n        graph[a].append(b)\n        graph[b].append(a)\n    # Find the shortest route.\n\n\nif __name__ == "__main__":\n    solve()\n',
+    starters: {
+      python: 'from collections import deque\n\n\ndef solve():\n    n, m = map(int, input().split())\n    graph = [[] for _ in range(n + 1)]\n    for _ in range(m):\n        a, b = map(int, input().split())\n        graph[a].append(b)\n        graph[b].append(a)\n    # Find the shortest route.\n\n\nif __name__ == "__main__":\n    solve()\n',
+      javascript: [
+        "const fs = require('node:fs');",
+        "",
+        "const [n, m, ...edges] = fs.readFileSync(0, 'utf8').trim().split(/\\s+/).map(Number);",
+        "const graph = Array.from({ length: n + 1 }, () => []);",
+        "for (let i = 0; i < m; i++) {",
+        "  const [a, b] = edges.slice(i * 2, i * 2 + 2);",
+        "  graph[a].push(b);",
+        "  graph[b].push(a);",
+        "}",
+        "// Find the shortest route.",
+        '',
+      ].join('\n'),
+    },
   },
 ];
 
