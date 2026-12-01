@@ -92,12 +92,29 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .result-bar, .actions, .segmented { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
 .result-bar { justify-content: space-between; gap: .5rem 1rem; border-bottom: 1px solid var(--line); padding-bottom: .6rem; }
 .result-bar button { font-size: .88rem; }
+.code-action { padding-inline: .8rem; }
+.code-action.action-run { color: #24428f; border-color: #c4d1f2; background: #e9efff; }
+.code-action.action-batch { color: #fff; border-color: #593d91; background: #593d91; }
+.code-action.action-submit { color: #fff; border-color: #14674f; background: #14674f; }
+.code-action.action-run:hover:not(:disabled) { background: #dce6ff; }
+.code-action.action-batch:hover:not(:disabled) { background: #492f7e; }
+.code-action.action-submit:hover:not(:disabled) { background: #10533f; }
 .segmented button { border-color: transparent; }
 .segmented button[aria-pressed="true"] { color: var(--accent); background: var(--tint); }
 .test-area, .history, .test-approval { padding-top: .7rem; }
-.batch-summary { margin-bottom: .65rem; font-weight: 600; }
-.test-select { display: flex; align-items: center; gap: .6rem; font-size: .88rem; margin-bottom: .65rem; }
-.test-select select { font-size: .88rem; padding-block: .28rem; }
+.case-header, .case-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
+.case-header { justify-content: space-between; gap: .55rem 1rem; margin-bottom: .7rem; }
+.case-tabs button {
+  display: inline-flex; align-items: center; gap: .3rem; font-size: .84rem; padding: .36rem .65rem;
+}
+.case-tabs button[aria-selected="true"] { color: var(--accent); border-color: #aab9e3; background: var(--tint); }
+.case-outcome { font-size: .95rem; font-weight: 750; line-height: 1; }
+.batch-summary { font-size: .86rem; font-weight: 700; white-space: nowrap; }
+.case-details { display: grid; gap: .7rem; min-width: 0; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; }
+.case-details label, .case-details .quiet, .case-verdict p, .case-diagnostics p { font-size: .88rem; }
+.case-details label { font-weight: 650; }
+.case-value pre, .case-diagnostics pre { margin-top: .2rem; background: var(--paper); border-radius: 6px; padding: .45rem .55rem; max-height: 12rem; overflow: auto; }
+.case-diagnostics { margin-bottom: .7rem; }
 .io-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
 .io-grid pre, .compiler-output { background: var(--paper); border-radius: 6px; padding: .45rem .55rem; max-height: 12rem; overflow: auto; }
 .io-grid h3 { margin-bottom: .18rem; }

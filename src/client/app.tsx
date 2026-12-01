@@ -1,4 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ImportScreen } from './import.tsx';
 import { isLanguage, languages } from '../domain.ts';
@@ -133,11 +134,11 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const writes = useRef<Promise<void>>(Promise.resolve());
   const [example, setExample] = useState(problem.examples.length ? 0 : -1);
   const [customInput, setCustomInput] = useState('');
-  const [singleResult, setSingleResult] = useState<RunResult | null>(null);
+  const [singleRun, setSingleRun] = useState<{ example: number; result: RunResult } | null>(null);
   const [batch, setBatch] = useState<RunBatchResult | null>(null);
   const [testCount, setTestCount] = useState(problem.testCount);
   const selectedResult = batch?.cases[example];
-  const result = singleResult ?? batch?.compileError ?? selectedResult?.result;
+  const result = (singleRun?.example === example ? singleRun.result : undefined) ?? selectedResult?.result;
   const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
   const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
@@ -220,18 +221,22 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
       } else if (action === 'run' || action === 'run-all') {
         setPanel('tests');
         setNewSubmission(null);
-        setSingleResult(null);
+        setSingleRun(null);
         setBatch(null);
         if (action === 'run-all') {
           if (example < 0) setExample(0);
-          setBatch(await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
+          const results = await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
             method: 'POST', body: JSON.stringify({ source }),
-          }));
+          });
+          setBatch(results);
+          const firstFailure = results.cases.findIndex(({ passed }) => !passed);
+          if (firstFailure >= 0) setExample(firstFailure);
         } else {
           const input = example < 0 ? customInput : problem.examples[example].input;
-          setSingleResult(await api<RunResult>(endpoint + '/run' + languageQuery, {
+          const result = await api<RunResult>(endpoint + '/run' + languageQuery, {
             method: 'POST', body: JSON.stringify({ source, input }),
-          }));
+          });
+          setSingleRun({ example, result });
         }
       } else {
         const submission = await api<Submission>(endpoint + '/submit' + languageQuery, {
@@ -248,7 +253,24 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     }
   }
 
-  const chosen = example < 0 ? null : problem.examples[example];
+  const chosen = problem.examples[example];
+  const testTabs = [...problem.examples.keys(), -1];
+  const outputLabel = signature ? 'return value' : 'output';
+
+  function moveBetweenCases(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + testTabs.length - 1) % testTabs.length; break;
+      case 'ArrowRight': next = (index + 1) % testTabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = testTabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setExample(testTabs[next]);
+    event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+  }
+
   const cannotRun = Boolean(navigating || job || !runner?.ready);
   async function afterSave(action: () => void) {
     if (navigating) return;
@@ -302,15 +324,18 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
             <div className="results">
               <div className="result-bar">
                 <div className="segmented" aria-label="Results view">
-                  <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Tests</button>
+                  <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Test cases</button>
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
                 </div>
-                <div className="actions">
-                  <button onClick={() => void run('run')} disabled={cannotRun}>{job === 'run' ? 'Running…' : 'Run'}</button>
-                  {problem.examples.length > 0 && <button onClick={() => void run('run-all')} disabled={cannotRun}>
+                <div className="actions" aria-label="Code actions">
+                  <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
+                    title="Run the selected case or custom input">{job === 'run' ? 'Running…' : 'Run'}</button>
+                  {problem.examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
+                    disabled={cannotRun} title="Run every visible case">
                     {job === 'run-all' ? 'Running all…' : 'Run all'}
                   </button>}
-                  <button className="primary" onClick={() => void run('submit')} disabled={cannotRun || !testCount}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                  <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
+                    title="Judge your code using approved tests">{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
@@ -324,53 +349,74 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
               </div>}
               {panel === 'tests' ? (
                 <div className="test-area">
-                  {batch && !batch.compileError && (
-                    <p className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'} role="status">
-                      {passedCount}/{batch.cases.length} examples passed
-                    </p>
-                  )}
-                  <label className="test-select">Test case<select value={example} disabled={Boolean(job)} onChange={(event) => {
-                    setExample(Number(event.target.value));
-                    setSingleResult(null);
-                  }}>
-                    {problem.examples.map((_, i) => {
-                      const outcome = batch?.cases[i];
-                      return <option key={i} value={i}>Example {i + 1}{outcome ? ' · ' + caseLabel(outcome) : ''}</option>;
-                    })}
-                    <option value={-1}>Custom input</option>
-                  </select></label>
-                  {chosen ? <div className="io-grid">
-                    <div><h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre></div>
-                    <div><h3>{signature ? 'Expected return value' : 'Expected output'}</h3><pre>{chosen.output}</pre></div>
-                  </div> : (
-                    <div>
-                      <label htmlFor="custom-input">{signature ? 'Arguments (JSON array)' : 'Custom input'}</label>
-                      {signature && <p className="quiet" id="argument-hint">
-                        Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
-                      </p>}
-                      <textarea id="custom-input" rows={3}
-                        aria-describedby={signature ? 'argument-hint' : undefined}
-                        placeholder={argumentExample} value={customInput} disabled={Boolean(job)}
-                        onChange={(event) => { setCustomInput(event.target.value); setSingleResult(null); }} />
+                  <div className="case-header">
+                    <div className="case-tabs" role="tablist" aria-label="Test cases">
+                      {testTabs.map((value, index) => {
+                        const outcome = batch?.cases[value];
+                        const label = value < 0 ? 'Custom input' : 'Case ' + (value + 1);
+                        return (
+                          <button key={value} id={'test-tab-' + index} role="tab" aria-controls="case-details"
+                            aria-selected={example === value} tabIndex={example === value ? 0 : -1} disabled={Boolean(job)}
+                            aria-label={outcome ? label + ', ' + caseLabel(outcome) : undefined}
+                            onClick={() => setExample(value)} onKeyDown={(event) => moveBetweenCases(event, index)}>
+                            {outcome && (
+                              <span className={outcome.passed ? 'case-outcome good' : 'case-outcome bad'} aria-hidden="true">
+                                {outcome.passed ? '✓' : '×'}
+                              </span>
+                            )}
+                            {label}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
-                  {result && (
-                    <div className="run-output" role="status">
-                      <h3 className={(selectedResult?.passed ?? (result.status === 'completed')) ? 'good' : 'bad'}>
-                        {selectedResult ? caseLabel(selectedResult) : verdicts[result.status]}
-                      </h3>
-                      {result.message && <p>{result.message}</p>}
-                      <div className="io-grid">
-                        {signature ? (
-                          result.status === 'completed' && <div><h3>Return value</h3><pre>{JSON.stringify(result.returnValue)}</pre></div>
-                        ) : <div><h3>Output</h3><pre>{result.stdout || 'No output'}</pre></div>}
-                        {result.stderr && <div>
-                          <h3>{result.status === 'compile_error' ? 'Compiler output' : signature ? 'Console output and errors' : 'Stderr'}</h3>
-                          <pre>{result.stderr}</pre>
-                        </div>}
+                    {batch && !batch.compileError && (
+                      <p className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'} role="status">
+                        {passedCount}/{batch.cases.length} passed
+                      </p>
+                    )}
+                  </div>
+                  {batch?.compileError && <div className="case-diagnostics" role="status">
+                    <h3 className="bad">{verdicts[batch.compileError.status]}</h3>
+                    {batch.compileError.message && <p>{batch.compileError.message}</p>}
+                    {batch.compileError.stderr && <pre>{batch.compileError.stderr}</pre>}
+                  </div>}
+                  <section className="case-details" id="case-details" role="tabpanel"
+                    aria-labelledby={'test-tab-' + testTabs.indexOf(example)}>
+                    {chosen ? (
+                      <div className="case-value">
+                        <h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre>
                       </div>
-                    </div>
-                  )}
+                    ) : (
+                      <div>
+                        <label htmlFor="custom-input">{signature ? 'Arguments (JSON array)' : 'Input'}</label>
+                        {signature && <p className="quiet" id="argument-hint">
+                          Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
+                        </p>}
+                        <textarea id="custom-input" rows={3} aria-describedby={signature ? 'argument-hint' : undefined}
+                          placeholder={argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
+                            setCustomInput(event.target.value);
+                            setSingleRun(null);
+                          }} />
+                      </div>
+                    )}
+                    {result && (
+                      <div className="case-verdict" role="status">
+                        <h3 className={(selectedResult?.passed ?? (result.status === 'completed')) ? 'good' : 'bad'}>
+                          {selectedResult ? caseLabel(selectedResult) : verdicts[result.status]}
+                        </h3>
+                        {result.message && <p>{result.message}</p>}
+                      </div>
+                    )}
+                    {(chosen || result?.status === 'completed') && <div className="io-grid">
+                      {chosen && <div><h3>Expected {outputLabel}</h3><pre>{chosen.output}</pre></div>}
+                      {result?.status === 'completed' && (
+                        <div><h3>Your {outputLabel}</h3><pre>{signature ? JSON.stringify(result.returnValue) : result.stdout || 'No output'}</pre></div>
+                      )}
+                    </div>}
+                    {result?.stderr && <div className="case-value">
+                      <h3>{result.status === 'compile_error' ? 'Compiler output' : 'Console output'}</h3><pre>{result.stderr}</pre>
+                    </div>}
+                  </section>
                 </div>
               ) : (
                 <section className="history" aria-label={languageName + ' submission history'}>
