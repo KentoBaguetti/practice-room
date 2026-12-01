@@ -325,7 +325,23 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .project-files summary { cursor: pointer; padding: .3rem .4rem; }
 .project-files button { padding: .3rem .5rem; text-align: left; width: 100%; overflow-wrap: anywhere; }
 .project-files button[aria-current="true"] { background: var(--tint); }
+.codebase-workbench {
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  min-width: 0;
+  border-inline-start: 1px solid var(--line);
+}
+.codebase-editor { flex: 1; }
+.codebase-test-result {
+  flex: 0 1 auto;
+  max-height: 38%;
+  border-top: 1px solid var(--line);
+}
+.codebase-test-result pre { margin-top: .4rem; }
 @media (max-width: 760px) {
   .codebase-layout { grid-template-columns: minmax(0, 1fr); }
+  .codebase-workbench { border-inline-start: 0; border-block-start: 1px solid var(--line); }
   .codebase-editor { min-height: 32rem; }
+  .codebase-test-result { max-height: min(20rem, 45svh); }
 }

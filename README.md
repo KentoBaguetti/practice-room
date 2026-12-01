@@ -108,11 +108,11 @@ Question definitions can carry an optional `starterProject` reference for a futu
 
 ## Codebase exercises
 
-Open **Fix Duplicate Notifications** from the library and choose **Start attempt**. Browse the project tree, switch between open files, and use **Save files** to persist your changes. Practice Room reopens the latest attempt by default. Use the **Attempt** menu to reopen an earlier one or **New attempt** to start from the original files.
+Open **Fix Duplicate Notifications** from the library and choose **Start attempt**. Browse the project tree, switch between open files, and close tabs when you finish. Use **Save files** to persist your changes or **Run tests** to save and check the project’s Python suite in Docker. The result shows whether the project tests passed and includes test output. Practice Room reopens the latest attempt by default. Use the **Attempt** menu to reopen an earlier one or **New attempt** to start from the original files.
 
 A codebase starter lives under `starter-projects/<directory>/<revision>/`. Keep published revision folders stable and add a new folder when the starter changes. Practice Room copies the project files into an ignored directory for each attempt and stores the attempt record in `data/practice.sqlite`. Project files remain scoped to the attempt that owns them.
 
-**AI Assisted** means that an exercise permits using a coding agent for hints, debugging guidance, or code review. The Markdown guide for this mode is in `src/server/agent-prompts/codebase-assistant.md`. Integrated chat and project test execution are planned for follow-up work.
+**AI Assisted** means that an exercise permits using a coding agent for hints, debugging guidance, or code review. The Markdown guide for this mode is in `src/server/agent-prompts/codebase-assistant.md`. Integrated chat is planned for follow-up work.
 
 ## Text interviews
 

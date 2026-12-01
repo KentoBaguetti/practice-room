@@ -4,12 +4,20 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { CodebaseAttempt, CodebaseWorkspace, ProblemSummary } from '../../src/domain.ts';
+import type { ProjectTestFile } from '../../src/server/runner-worker.ts';
 import { createApp } from '../../src/server/app.ts';
 
 test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
   const data = mkdtempSync(join(tmpdir(), 'practice-codebase-'));
   t.after(() => rmSync(data, { recursive: true, force: true }));
-  const options = { databasePath: join(data, 'practice.sqlite'), importAgent: null, interviewAgent: null };
+  const runs: ProjectTestFile[][] = [];
+  const options = {
+    databasePath: join(data, 'practice.sqlite'), importAgent: null, interviewAgent: null,
+    async runProject(files: ProjectTestFile[]) {
+      runs.push(files);
+      return { status: 'completed' as const, stdout: '', stderr: 'OK', durationMs: 1 };
+    },
+  };
   const app = createApp(options).app;
   const headers = { host: '127.0.0.1:4174', origin: 'http://127.0.0.1:4174' };
   const problemUrl = '/api/problems/duplicate-notifications';
@@ -27,6 +35,7 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
 
     const initial = (await app.inject({ url: problemUrl, headers })).json<CodebaseWorkspace>();
     assert.deepEqual(initial.attempts, []);
+    assert.equal(initial.problem.canRunTests, true);
 
     const created = await app.inject({ method: 'POST', url: attemptsUrl, headers });
     assert.equal(created.statusCode, 201, created.body);
@@ -57,6 +66,13 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     }
     const wrongProblem = '/api/problems/pair-sum/codebase/attempts/' + first.id;
     assert.equal((await app.inject({ url: wrongProblem + worker, headers })).statusCode, 404);
+    assert.equal((await app.inject({ method: 'POST', url: wrongProblem + '/run-tests', headers })).statusCode, 404);
+    const result = await app.inject({ method: 'POST', url: firstUrl + '/run-tests', headers });
+    assert.equal(result.statusCode, 200, result.body);
+    assert.equal(result.json().status, 'completed');
+    assert.equal(runs.length, 1);
+    assert.deepEqual(runs[0].map(({ path }) => path), files);
+    assert.equal(runs[0].find(({ path }) => path === 'notifications/worker.py')?.source, '# edited');
     assert.equal((await app.inject({ url: problemUrl + '/interview', headers })).statusCode, 404);
   } finally {
     await app.close();

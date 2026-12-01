@@ -7,6 +7,7 @@ export interface StarterProject {
   /** Optional file to open, relative to the project directory. */
   entryFile?: string;
   aiAssisted?: boolean;
+  testFramework?: 'python-unittest';
 }
 
 export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'supportedLanguages'> {
@@ -43,6 +44,7 @@ export const problems: SeedProblem[] = [
       revision: 'v1',
       entryFile: 'notifications/worker.py',
       aiAssisted: true,
+      testFramework: 'python-unittest',
     },
   },
   {

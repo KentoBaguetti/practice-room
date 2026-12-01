@@ -6,7 +6,7 @@ import { cppClassBinding, javascriptClassBinding, languages } from '../domain.ts
 import type { ClassSignature, FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
-  python: 'practice-room-python:0.6',
+  python: 'practice-room-python:0.7',
   javascript: 'practice-room-javascript:0.6',
   cpp: 'practice-room-cpp:0.5',
 };
@@ -14,6 +14,12 @@ const OUTPUT_LIMIT = 64 * 1024;
 const ARTIFACT_LIMIT = 1024 * 1024;
 const COMPILE_TIMEOUT = 15_000;
 const RUN_TIMEOUT = 3000;
+const PROJECT_TIMEOUT = 8000;
+
+export interface ProjectTestFile {
+  path: string;
+  source: string;
+}
 
 interface DockerResult {
   code: number | null;
@@ -72,6 +78,7 @@ export async function runnerAvailability(language: Language): Promise<RunnerAvai
 }
 
 export type RunnerJob = (
+  | { phase: 'project'; language: 'python'; files: ProjectTestFile[] }
   | { phase: 'compile'; language: 'cpp'; source: string }
   | { phase: 'run'; language: 'cpp'; executable: string; input: string }
   | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
@@ -84,6 +91,7 @@ export interface WorkerResult extends RunResult {
 async function runJob(job: RunnerJob): Promise<WorkerResult> {
   const { language, signature, classSignature } = job;
   const compiling = job.phase === 'compile';
+  const project = job.phase === 'project';
   const memory = compiling ? '512m' : '256m';
   const scratch = language === 'cpp' ? 'exec,nosuid,nodev,size=16m' : 'noexec,nosuid,nodev,size=16m';
   const label = languages[language].label;
@@ -110,12 +118,12 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
     const payload = compiling
       ? { ...job, artifactLimit: ARTIFACT_LIMIT, classBinding: classSignature && cppClassBinding(classSignature) }
       : { ...job, entrypoint: signature?.name, classBinding };
-    const timeout = compiling ? COMPILE_TIMEOUT : RUN_TIMEOUT;
+    const timeout = compiling ? COMPILE_TIMEOUT : project ? PROJECT_TIMEOUT : RUN_TIMEOUT;
     const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : undefined;
     const ran = await docker(['start', '--attach', '--interactive', name], timeout, JSON.stringify(payload) + '\n', stdoutLimit);
     const stdout = compiling ? '' : ran.stdout;
     if (ran.failure === 'timeout') {
-      return result('timeout', stdout, ran.stderr, compiling ? 'Compilation exceeded 15 seconds.' : 'The run exceeded 3 seconds.');
+      return result('timeout', stdout, ran.stderr, compiling ? 'Compilation exceeded 15 seconds.' : 'The run exceeded ' + timeout / 1000 + ' seconds.');
     }
     if (ran.failure === 'output_limit') {
       return result('output_limit', stdout, ran.stderr, compiling ? 'Compiler output or executable exceeded its limit.' : 'The run exceeded 64 KiB of output.');
@@ -148,7 +156,8 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
           ? 'Compilation exceeded its memory limit.'
           : 'C++ compilation failed.');
       }
-      const message = outOfMemory === 'true' ? 'The run exceeded its memory limit.' : label + ' exited with code ' + exitCode + '.';
+      const message = outOfMemory === 'true' ? 'The run exceeded its memory limit.'
+        : project ? 'The project test command did not pass.' : label + ' exited with code ' + exitCode + '.';
       return result('runtime_error', ran.stdout, ran.stderr, message);
     }
     return result('runner_error', '', '', 'Docker could not start the ' + label + ' sandbox.');

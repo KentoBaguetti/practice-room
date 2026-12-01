@@ -6,7 +6,7 @@ import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '..
 import type { FunctionSignature, Language, LibrarySettings, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
-import { compileCpp, runnerAvailability, runSolution } from './runner.ts';
+import { compileCpp, runPythonProject, runnerAvailability, runSolution } from './runner.ts';
 import { openStore } from './store.ts';
 import { createImportAgent } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
@@ -29,6 +29,7 @@ interface Options {
   importAgent?: ImportAgent | null;
   interviewAgent?: InterviewAgent | null;
   run?: typeof runSolution;
+  runProject?: typeof runPythonProject;
   compile?: typeof compileCpp;
   availability?: (language: Language) => Promise<RunnerAvailability>;
 }
@@ -152,7 +153,7 @@ export function createApp(options: Options) {
     return availability(language);
   });
   registerImportRoutes(app, store, options.importAgent === undefined ? createImportAgent() : options.importAgent);
-  registerCodebaseRoutes(app, store, findProblem, options.databasePath);
+  registerCodebaseRoutes(app, store, findProblem, options.databasePath, options.runProject ?? runPythonProject, withRunner);
   const interviewPending = registerInterviewRoutes(
     app, store.interviews, (id) => {
       const problem = findProblem(id);
@@ -168,7 +169,10 @@ export function createApp(options: Options) {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
     if (problem.starterProject) {
-      return { problem: { ...summary(problem), statement: problem.statement }, attempts: store.codebaseAttempts(problem.id) };
+      return {
+        problem: { ...summary(problem), statement: problem.statement, canRunTests: problem.starterProject.testFramework === 'python-unittest' },
+        attempts: store.codebaseAttempts(problem.id),
+      };
     }
     const language = request.query.language ?? 'python';
     if (!isLanguage(language)) return unsupported(reply);
