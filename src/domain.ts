@@ -86,6 +86,14 @@ export function javascriptClassBinding(name: string): string {
   return name === 'implements' || name === 'interface' ? '_' + name : name;
 }
 
+export function cppClassBinding({ name, methods }: ClassSignature): string {
+  const methodNames = new Set(methods.map((method) => method.name));
+  // C++ uses the class name for its constructor and reserves the harness namespace.
+  let binding = name;
+  while (binding === 'practice_room' || methodNames.has(binding)) binding += '_';
+  return binding;
+}
+
 export interface ClassSequence {
   constructorArgs: unknown[];
   calls: { method: string; args: unknown[] }[];

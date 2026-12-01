@@ -131,8 +131,8 @@ function parseCase(value: unknown, index: number, { signature, classSignature }:
     }
   }
   if (classSignature) {
-    const sequence = classSequence(input, classSignature, 'python');
-    if (!sequence) throw new InvalidImport(label + ' needs valid constructorArgs and calls matching the declared class API.');
+    const sequence = classSequence(input, classSignature, 'cpp');
+    if (!sequence) throw new InvalidImport(label + ' needs valid constructorArgs and calls matching the declared class API. Integers must fit in 32 bits.');
     let returned: unknown;
     try { returned = JSON.parse(output); } catch {
       throw new InvalidImport(label + ' needs a JSON array of expected method results.');
@@ -140,7 +140,7 @@ function parseCase(value: unknown, index: number, { signature, classSignature }:
     if (!Array.isArray(returned) || returned.length !== sequence.calls.length) {
       throw new InvalidImport(label + ' needs one expected result per method call, excluding the constructor.');
     }
-    const invalid = invalidClassReturn(sequence.calls, returned, classSignature, 'python');
+    const invalid = invalidClassReturn(sequence.calls, returned, classSignature, 'cpp');
     if (invalid >= 0) {
       const { method } = sequence.calls[invalid];
       const type = classSignature.methods.find(({ name }) => name === method)?.returnType;

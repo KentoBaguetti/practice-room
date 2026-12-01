@@ -1,4 +1,4 @@
-import type { ClassSequence, ClassSignature, Language } from '../domain.ts';
+import type { ClassSequence, ClassSignature, Example, Language } from '../domain.ts';
 import { matchesType, validParameterValues } from './function-values.ts';
 
 export function classSequence(input: string, signature: ClassSignature, language: Language): ClassSequence | undefined {
@@ -30,4 +30,16 @@ export function invalidClassReturn(calls: ClassSequence['calls'], outputs: unkno
     if (type === 'void') return outputs[index] !== null;
     return !type || !matchesType(outputs[index], type, language);
   });
+}
+
+export function fitsCppClassCase(example: Example, signature: ClassSignature): boolean {
+  const sequence = classSequence(example.input, signature, 'cpp');
+  if (!sequence) return false;
+  try {
+    const expected: unknown = JSON.parse(example.output);
+    return Array.isArray(expected) && expected.length === sequence.calls.length
+      && invalidClassReturn(sequence.calls, expected, signature, 'cpp') === -1;
+  } catch {
+    return false;
+  }
 }

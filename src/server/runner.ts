@@ -26,8 +26,8 @@ function runWorker(job: RunnerJob): Promise<WorkerResult> {
   });
 }
 
-export async function compileCpp(source: string, signature?: FunctionSignature): Promise<Compilation> {
-  const { executable, ...result } = await runWorker({ phase: 'compile', language: 'cpp', source, signature });
+export async function compileCpp(source: string, signature?: FunctionSignature, classSignature?: ClassSignature): Promise<Compilation> {
+  const { executable, ...result } = await runWorker({ phase: 'compile', language: 'cpp', source, signature, classSignature });
   if (result.status !== 'completed') return { ok: false, result: { ...result, status: result.status } };
   if (!executable) {
     return { ok: false, result: { ...result, status: 'runner_error', message: 'The compiler did not produce an executable.' } };
@@ -38,11 +38,11 @@ export async function compileCpp(source: string, signature?: FunctionSignature):
 export async function runSolution(language: Language, source: string, input: string, options: RunOptions = {}): Promise<RunResult> {
   const { signature, classSignature, executable } = options;
   if (language !== 'cpp') return runWorker({ phase: 'run', language, source, input, signature, classSignature });
-  if (executable) return runWorker({ phase: 'run', language, executable, input, signature });
+  if (executable) return runWorker({ phase: 'run', language, executable, input, signature, classSignature });
 
-  const compilation = await compileCpp(source, signature);
+  const compilation = await compileCpp(source, signature, classSignature);
   if (!compilation.ok) return compilation.result;
-  const result = await runWorker({ phase: 'run', language, executable: compilation.executable, input, signature });
+  const result = await runWorker({ phase: 'run', language, executable: compilation.executable, input, signature, classSignature });
   return {
     ...result,
     stderr: compilation.stderr + result.stderr,

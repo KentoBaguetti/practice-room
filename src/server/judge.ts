@@ -82,7 +82,7 @@ export function createJudge(run: typeof runSolution, compile: typeof compileCpp)
   }): Promise<JudgedBatch> {
     const cases: JudgedCase[] = [];
     const compilation = language === 'cpp'
-      ? await compile(source, signature).catch(() => ({ ok: false as const, result: runnerFailure() }))
+      ? await compile(source, signature, classSignature).catch(() => ({ ok: false as const, result: runnerFailure() }))
       : undefined;
     if (compilation && !compilation.ok) {
       return { cases, durationMs: compilation.result.durationMs, compileError: compilation.result };

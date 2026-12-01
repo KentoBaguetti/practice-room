@@ -2,13 +2,13 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
-import { javascriptClassBinding, languages } from '../domain.ts';
+import { cppClassBinding, javascriptClassBinding, languages } from '../domain.ts';
 import type { ClassSignature, FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
   python: 'practice-room-python:0.6',
   javascript: 'practice-room-javascript:0.6',
-  cpp: 'practice-room-cpp:0.4',
+  cpp: 'practice-room-cpp:0.5',
 };
 const OUTPUT_LIMIT = 64 * 1024;
 const ARTIFACT_LIMIT = 1024 * 1024;
@@ -74,16 +74,15 @@ export async function runnerAvailability(language: Language): Promise<RunnerAvai
 export type RunnerJob = (
   | { phase: 'compile'; language: 'cpp'; source: string }
   | { phase: 'run'; language: 'cpp'; executable: string; input: string }
-  | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string; classSignature?: ClassSignature }
-) & { signature?: FunctionSignature };
+  | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
+) & { signature?: FunctionSignature; classSignature?: ClassSignature };
 
 export interface WorkerResult extends RunResult {
   executable?: string;
 }
 
 async function runJob(job: RunnerJob): Promise<WorkerResult> {
-  const { language, signature } = job;
-  const classSignature = 'classSignature' in job ? job.classSignature : undefined;
+  const { language, signature, classSignature } = job;
   const compiling = job.phase === 'compile';
   const memory = compiling ? '512m' : '256m';
   const scratch = language === 'cpp' ? 'exec,nosuid,nodev,size=16m' : 'noexec,nosuid,nodev,size=16m';
@@ -108,7 +107,9 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
     }
 
     const classBinding = classSignature && language === 'javascript' ? javascriptClassBinding(classSignature.name) : undefined;
-    const payload = compiling ? { ...job, artifactLimit: ARTIFACT_LIMIT } : { ...job, entrypoint: signature?.name, classBinding };
+    const payload = compiling
+      ? { ...job, artifactLimit: ARTIFACT_LIMIT, classBinding: classSignature && cppClassBinding(classSignature) }
+      : { ...job, entrypoint: signature?.name, classBinding };
     const timeout = compiling ? COMPILE_TIMEOUT : RUN_TIMEOUT;
     const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : undefined;
     const ran = await docker(['start', '--attach', '--interactive', name], timeout, JSON.stringify(payload) + '\n', stdoutLimit);

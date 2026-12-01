@@ -71,7 +71,7 @@ export function ClassSignatureEditor({ signature, onChange }: {
     <fieldset className="import-signature import-class-api">
       <legend>Class API</legend>
       <label>Class name<input value={signature.name} onChange={(event) => onChange({ ...signature, name: event.target.value })} required /></label>
-      <p className="quiet">Class design problems run in Python and JavaScript.</p>
+      <p className="quiet">Class design problems run in Python, JavaScript, and C++.</p>
       <fieldset className="import-signature">
         <legend>Constructor</legend>
         <Parameters parameters={signature.constructorParameters}

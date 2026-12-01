@@ -29,7 +29,7 @@ test('validates class constructor and method arguments with the shared parameter
   }
 });
 
-test('runs visible call sequences, judges hidden cases, and limits Min Stack to Python and JavaScript', async (t) => {
+test('runs visible call sequences and judges hidden cases in Python and JavaScript', async (t) => {
   const inputs: string[] = [];
   const { app } = createApp({
     databasePath: ':memory:',
@@ -69,16 +69,12 @@ test('runs visible call sequences, judges hidden cases, and limits Min Stack to 
   assert.equal(library.json().find(({ id }: { id: string }) => id === 'min-stack').format, 'class');
   const javascript = (await app.inject({ url: url + '?language=javascript', headers })).json();
   assert.equal(javascript.language, undefined);
-  assert.deepEqual(javascript.problem.supportedLanguages, ['python', 'javascript']);
+  assert.equal(javascript.problem.supportedLanguages, undefined);
   assert.match(javascript.problem.starter, /^class MinStack \{/);
-  const opened = (await app.inject({ url: url + '?language=cpp', headers })).json();
-  assert.equal(opened.language, 'python');
-  assert.deepEqual(opened.problem.supportedLanguages, ['python', 'javascript']);
+  const opened = (await app.inject({ url, headers })).json();
+  assert.equal(opened.language, undefined);
   assert.match(opened.problem.starter, /^class MinStack:/);
   assert.equal(opened.problem.hidden, undefined);
-  const denied = await post('run-all?language=cpp', 'solution');
-  assert.equal(denied.statusCode, 400);
-  assert.match(denied.json().message, /Python, JavaScript/);
   const invalid = await post('run', 'solution', '{"constructorArgs":[],"calls":[{"method":"constructor","args":[]}]}');
   assert.equal(invalid.statusCode, 400);
   assert.deepEqual(inputs, []);
