@@ -325,6 +325,5 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .project-files button[aria-current="true"] { background: var(--tint); }
 @media (max-width: 760px) {
   .codebase-layout { grid-template-columns: minmax(0, 1fr); }
-  .codebase-layout .prompt { max-height: 45svh; }
   .codebase-editor { min-height: 32rem; }
 }
