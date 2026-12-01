@@ -4,8 +4,8 @@ import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import type { Language, RunResult } from '../domain.ts';
-import { createApp } from './app.ts';
+import type { Language, RunResult } from '../../src/domain.ts';
+import { createApp } from '../../src/server/app.ts';
 
 const host = '127.0.0.1:4174';
 const localHeaders = { host, origin: 'http://' + host };

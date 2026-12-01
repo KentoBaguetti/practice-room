@@ -81,7 +81,7 @@ npm test
 npm run build
 ```
 
-The API tests cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
+The API tests in `tests/server/` cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
 
 ## Planned milestones
 

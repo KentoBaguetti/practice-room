@@ -4,9 +4,9 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
-import { MAX_IMPORT_BYTES } from '../import-domain.ts';
-import type { ProblemDraft } from '../import-domain.ts';
-import { createApp } from './app.ts';
+import { MAX_IMPORT_BYTES } from '../../src/import-domain.ts';
+import type { ProblemDraft } from '../../src/import-domain.ts';
+import { createApp } from '../../src/server/app.ts';
 
 const host = '127.0.0.1:4174';
 const headers = { host, origin: 'http://' + host };
