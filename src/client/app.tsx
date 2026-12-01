@@ -1,0 +1,318 @@
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { api, errorText } from './api.ts';
+import type { ProblemProgress, ProblemSummary, ProblemWorkspace, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+
+const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
+const verdicts = {
+  running: 'Running', accepted: 'Accepted', wrong_answer: 'Wrong answer',
+  runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
+  runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
+} as const;
+const progressOptions: ProblemProgress[] = ['Unattempted', 'In progress', 'Solved'];
+
+function Header({ onLibrary }: { onLibrary?: () => void }) {
+  return (
+    <header className="app-bar">
+      <span className="brand"><span className="mark" aria-hidden="true">[ ]</span> Practice room</span>
+      {onLibrary && <nav aria-label="Practice room"><button className="plain" onClick={onLibrary}>Problem library</button></nav>}
+    </header>
+  );
+}
+
+function Library({ open }: { open: (id: string) => void }) {
+  const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
+  const [topic, setTopic] = useState('');
+  const [progress, setProgress] = useState('');
+  const [issue, setIssue] = useState('');
+  const [attempt, setAttempt] = useState(0);
+  useEffect(() => {
+    let active = true;
+    api<ProblemSummary[]>('/problems').then(
+      (items) => { if (active) setProblems(items); },
+      (error) => { if (active) setIssue(errorText(error)); },
+    );
+    return () => { active = false; };
+  }, [attempt]);
+  const topics = [...new Set(problems?.flatMap((problem) => problem.topics))].sort();
+  const filtered = problems?.filter((item) =>
+    (!topic || item.topics.includes(topic)) && (!progress || item.progress === progress),
+  );
+
+  return (
+    <>
+      <Header />
+      <main className="library page-width">
+        <div className="page-heading"><h1>Problem library</h1></div>
+        {issue ? (
+          <div className="notice" role="alert">{issue} <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button></div>
+        ) : !filtered ? <p role="status">Loading problems…</p> : (
+          <>
+            <div className="filters">
+              <label>Topic<select value={topic} onChange={(event) => setTopic(event.target.value)}>
+                <option value="">All topics</option>
+                {topics.map((name) => <option key={name}>{name}</option>)}
+              </select></label>
+              <label>Progress<select value={progress} onChange={(event) => setProgress(event.target.value)}>
+                <option value="">Any progress</option>
+                {progressOptions.map((state) => <option key={state}>{state}</option>)}
+              </select></label>
+            </div>
+            <div className="records">
+              <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topic</span><span>Progress</span></div>
+              {filtered.map((problem) => (
+                <div className="record" key={problem.id}>
+                  <div className="record-name">
+                    <button className="problem-link" onClick={() => open(problem.id)}>{problem.title}</button>
+                    <p>{problem.difficulty} · Standard input and output</p>
+                  </div>
+                  <div className="tags">{problem.topics.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
+                  <span className={problem.progress === 'Solved' ? 'good' : 'quiet'}>{problem.progress}</span>
+                </div>
+              ))}
+              {!filtered.length && <p className="empty">No problems match these filters.</p>}
+            </div>
+          </>
+        )}
+      </main>
+    </>
+  );
+}
+
+function WorkspaceLoader({ id, leave }: { id: string; leave: () => void }) {
+  const [workspace, setWorkspace] = useState<ProblemWorkspace | null>(null);
+  const [issue, setIssue] = useState('');
+  useEffect(() => {
+    let active = true;
+    api<ProblemWorkspace>('/problems/' + encodeURIComponent(id)).then(
+      (data) => { if (active) setWorkspace(data); },
+      (error) => { if (active) setIssue(errorText(error)); },
+    );
+    return () => { active = false; };
+  }, [id]);
+
+  return workspace ? <Workspace data={workspace} leave={leave} /> : (
+    <><Header onLibrary={leave} /><main className="library page-width">
+      {issue ? <p role="alert">{issue}</p> : <p role="status">Opening workspace…</p>}
+    </main></>
+  );
+}
+
+function Workspace({ data, leave }: { data: ProblemWorkspace; leave: () => void }) {
+  const { problem } = data;
+  const endpoint = '/problems/' + encodeURIComponent(problem.id);
+  const initial = data.draft ?? problem.starter;
+  const [source, setSource] = useState(initial);
+  const [saveStatus, setSaveStatus] = useState('Draft ready');
+  const [saveFailed, setSaveFailed] = useState(false);
+  const latest = useRef(initial);
+  const saved = useRef(initial);
+  const writes = useRef<Promise<void>>(Promise.resolve());
+  const [example, setExample] = useState(0);
+  const [customInput, setCustomInput] = useState('');
+  const [result, setResult] = useState<RunResult | null>(null);
+  const [submissions, setSubmissions] = useState(data.submissions);
+  const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
+  const [panel, setPanel] = useState<'tests' | 'history'>('tests');
+  const [job, setJob] = useState<'run' | 'submit' | null>(null);
+  const [issue, setIssue] = useState('');
+  const [runner, setRunner] = useState<RunnerAvailability | null>(null);
+  const [checking, setChecking] = useState(true);
+
+  function persist(snapshot: string) {
+    const request = writes.current.catch(() => {}).then(async () => {
+      if (saved.current === snapshot) {
+        if (latest.current === snapshot) {
+          setSaveFailed(false);
+          setSaveStatus('Draft saved');
+        }
+        return;
+      }
+      setSaveStatus('Saving draft…');
+      try {
+        await api(endpoint + '/draft', { method: 'PUT', body: JSON.stringify({ source: snapshot }) });
+        saved.current = snapshot;
+        if (latest.current === snapshot) {
+          setSaveFailed(false);
+          setSaveStatus('Draft saved');
+        }
+      } catch (error) {
+        if (latest.current === snapshot) {
+          setSaveFailed(true);
+          setSaveStatus(errorText(error));
+        }
+        throw error;
+      }
+    });
+    writes.current = request;
+    return request;
+  }
+
+  useEffect(() => {
+    const timer = window.setTimeout(() => { void persist(source).catch(() => {}); }, 450);
+    return () => window.clearTimeout(timer);
+  }, [source]);
+
+  useEffect(() => {
+    function protect(event: BeforeUnloadEvent) {
+      if (latest.current !== saved.current) event.preventDefault();
+    }
+    window.addEventListener('beforeunload', protect);
+    return () => window.removeEventListener('beforeunload', protect);
+  }, []);
+
+  async function checkRunner() {
+    setChecking(true);
+    try {
+      setRunner(await api<RunnerAvailability>('/health'));
+    } catch (error) {
+      setRunner({ ready: false, message: errorText(error) });
+    } finally {
+      setChecking(false);
+    }
+  }
+  useEffect(() => { void checkRunner(); }, []);
+
+  function changeDraft(value: string) {
+    latest.current = value;
+    setSource(value);
+    setSaveFailed(false);
+    setSaveStatus(value === saved.current ? 'Draft saved' : 'Unsaved changes');
+  }
+
+  async function run(action: 'run' | 'submit') {
+    if (job) return;
+    setJob(action);
+    setIssue('');
+    try {
+      if (action === 'run') {
+        setPanel('tests');
+        setNewSubmission(null);
+        setResult(await api<RunResult>(endpoint + '/run', {
+          method: 'POST',
+          body: JSON.stringify({ source, input: example < 0 ? customInput : problem.examples[example].input }),
+        }));
+      } else {
+        const submission = await api<Submission>(endpoint + '/submit', {
+          method: 'POST', body: JSON.stringify({ source }),
+        });
+        setSubmissions((items) => [submission, ...items].slice(0, 25));
+        setNewSubmission(submission);
+        setPanel('history');
+      }
+    } catch (error) {
+      setIssue(errorText(error));
+    } finally {
+      setJob(null);
+    }
+  }
+
+  const chosen = example < 0 ? null : problem.examples[example];
+  async function backToLibrary() {
+    try {
+      await persist(latest.current);
+      if (latest.current === saved.current) leave();
+    } catch { /* The save error stays visible beside the editor. */ }
+  }
+
+  return (
+    <>
+      <Header onLibrary={() => void backToLibrary()} />
+      <main className="page-width">
+        <div className="page-heading workspace-heading">
+          <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · Standard input and output</p></div>
+          <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+        </div>
+        {runner && !runner.ready && (
+          <div className="notice"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>Check runner</button></div>
+        )}
+        <div className="workspace">
+          <section className="prompt" aria-labelledby="statement">
+            <h2 id="statement">Problem</h2><p>{problem.statement}</p>
+            <h3>Input</h3><p>{problem.inputFormat}</p>
+            <h3>Output</h3><p>{problem.outputFormat}</p>
+            <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
+          </section>
+          <section className="workbench" aria-label="Editor and test results">
+            <div className="editor-shell">
+              <div className="editor-bar">
+                <span><strong>Python</strong><code>solution.py</code></span>
+                <span className="save-state" role="status">{saveStatus}</span>
+                {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
+              </div>
+              <Suspense fallback={<div className="code-editor editor-loading">Loading editor…</div>}>
+                <Editor initialValue={initial} onChange={changeDraft} />
+              </Suspense>
+            </div>
+            <div className="results">
+              <div className="result-bar">
+                <div className="segmented" aria-label="Results view">
+                  <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Tests</button>
+                  <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
+                </div>
+                <div className="actions">
+                  <button onClick={() => void run('run')} disabled={Boolean(job || !runner?.ready)}>{job === 'run' ? 'Running…' : 'Run'}</button>
+                  <button className="primary" onClick={() => void run('submit')} disabled={Boolean(job || !runner?.ready)}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                </div>
+              </div>
+              {issue && <p className="bad" role="alert">{issue}</p>}
+              {panel === 'tests' ? (
+                <div className="test-area">
+                  <label className="test-select">Test case<select value={example} disabled={Boolean(job)} onChange={(event) => {
+                    setExample(Number(event.target.value));
+                    setResult(null);
+                  }}>
+                    {problem.examples.map((_, i) => <option key={i} value={i}>Example {i + 1}</option>)}
+                    <option value={-1}>Custom input</option>
+                  </select></label>
+                  {chosen ? <div className="io-grid">
+                    <div><h3>Input</h3><pre>{chosen.input}</pre></div>
+                    <div><h3>Expected output</h3><pre>{chosen.output}</pre></div>
+                  </div> : (
+                    <label>Custom input<textarea rows={3} value={customInput} disabled={Boolean(job)} onChange={(event) => { setCustomInput(event.target.value); setResult(null); }} /></label>
+                  )}
+                  {result && (
+                    <div className="run-output" role="status">
+                      <h3 className={result.status === 'completed' ? 'good' : 'bad'}>{verdicts[result.status]}</h3>
+                      {result.message && <p>{result.message}</p>}
+                      <div className="io-grid">
+                        <div><h3>Output</h3><pre>{result.stdout || 'No output'}</pre></div>
+                        {result.stderr && <div><h3>Stderr</h3><pre>{result.stderr}</pre></div>}
+                      </div>
+                    </div>
+                  )}
+                </div>
+              ) : (
+                <section className="history" aria-label="Submission history">
+                  {newSubmission && <p className={newSubmission.status === 'accepted' ? 'good' : 'bad'} role="status">
+                    {verdicts[newSubmission.status]} · {newSubmission.passed}/{newSubmission.total} cases passed
+                  </p>}
+                  {submissions.length ? <ul>
+                    {submissions.map((item) => <li key={item.id}>
+                      <strong>{verdicts[item.status]}</strong>
+                      <span>{item.passed}/{item.total} passed</span>
+                      <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
+                    </li>)}
+                  </ul> : <p className="quiet">Submit a solution to see your results here.</p>}
+                </section>
+              )}
+            </div>
+          </section>
+        </div>
+      </main>
+    </>
+  );
+}
+
+export function App() {
+  const [selected, setSelected] = useState(() => {
+    const hash = window.location.hash.slice(1);
+    return /^[a-z0-9-]+$/.test(hash) ? hash : null;
+  });
+  function navigate(id: string | null) {
+    window.history.replaceState(null, '', id ? '#' + id : window.location.pathname);
+    setSelected(id);
+  }
+  return selected
+    ? <WorkspaceLoader key={selected} id={selected} leave={() => navigate(null)} />
+    : <Library open={navigate} />;
+}

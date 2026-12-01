@@ -1,0 +1,5 @@
+**
+!Dockerfile
+!src/
+!src/server/
+!src/server/python-bootstrap.py

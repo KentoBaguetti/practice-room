@@ -1,0 +1,71 @@
+import type { Example, Problem } from '../domain.ts';
+
+export interface SeedProblem extends Omit<Problem, 'progress'> {
+  hidden: Example[];
+}
+
+export const problems: SeedProblem[] = [
+  {
+    id: 'pair-sum',
+    title: 'Pair Sum',
+    difficulty: 'Easy',
+    topics: ['Arrays', 'Hash maps'],
+    statement: 'Given an array of integers and a target, print the zero-based indices of two distinct elements whose sum equals the target. Exactly one pair exists. Print the smaller index first.',
+    inputFormat: 'The first line contains n and target. The second line contains n space-separated integers.',
+    outputFormat: 'Print the two indices separated by a single space.',
+    constraints: ['2 ≤ n ≤ 100,000', 'Values and target are between −10⁹ and 10⁹.'],
+    examples: [
+      { input: '4 9\n2 7 11 15\n', output: '0 1\n' },
+      { input: '2 6\n3 3\n', output: '0 1\n' },
+    ],
+    hidden: [
+      { input: '5 0\n8 -4 3 4 9\n', output: '1 3\n' },
+      { input: '5 -10\n-20 -3 -7 2 7\n', output: '1 2\n' },
+      { input: '4 11\n10 2 3 1\n', output: '0 3\n' },
+    ],
+    starter: 'def solve():\n    n, target = map(int, input().split())\n    nums = list(map(int, input().split()))\n    # Find the two indices.\n\n\nif __name__ == "__main__":\n    solve()\n',
+  },
+  {
+    id: 'balanced-brackets',
+    title: 'Balanced Brackets',
+    difficulty: 'Easy',
+    topics: ['Stacks', 'Strings'],
+    statement: 'Check whether every opening bracket has a matching closing bracket in the correct order. A closing bracket must match the most recent unmatched opening bracket.',
+    inputFormat: 'One line of characters drawn from ()[]{}.',
+    outputFormat: 'Print YES if the brackets are balanced, or NO otherwise.',
+    constraints: ['1 ≤ length ≤ 100,000'],
+    examples: [
+      { input: '([]){}\n', output: 'YES\n' },
+      { input: '([)]\n', output: 'NO\n' },
+    ],
+    hidden: [
+      { input: '][\n', output: 'NO\n' },
+      { input: '{{[()]}}\n', output: 'YES\n' },
+      { input: '(()\n', output: 'NO\n' },
+    ],
+    starter: 'def solve():\n    brackets = input().strip()\n    # Print YES or NO.\n\n\nif __name__ == "__main__":\n    solve()\n',
+  },
+  {
+    id: 'shortest-route',
+    title: 'Shortest Route',
+    difficulty: 'Medium',
+    topics: ['Graphs', 'Breadth-first search'],
+    statement: 'Find the minimum number of edges needed to travel from vertex 1 to vertex n in an undirected graph. Some destinations may be unreachable.',
+    inputFormat: 'The first line contains n and m. Each of the next m lines contains the two endpoints of an edge.',
+    outputFormat: 'Print the minimum number of edges, or -1 if vertex n is unreachable.',
+    constraints: ['1 ≤ n ≤ 100,000', '0 ≤ m ≤ 200,000', 'Vertices are numbered from 1 to n.'],
+    examples: [
+      { input: '5 4\n1 2\n2 3\n1 4\n4 5\n', output: '2\n' },
+      { input: '3 1\n1 2\n', output: '-1\n' },
+    ],
+    hidden: [
+      { input: '1 0\n', output: '0\n' },
+      { input: '4 4\n1 2\n2 3\n3 1\n3 4\n', output: '2\n' },
+    ],
+    starter: 'from collections import deque\n\n\ndef solve():\n    n, m = map(int, input().split())\n    graph = [[] for _ in range(n + 1)]\n    for _ in range(m):\n        a, b = map(int, input().split())\n        graph[a].append(b)\n        graph[b].append(a)\n    # Find the shortest route.\n\n\nif __name__ == "__main__":\n    solve()\n',
+  },
+];
+
+export function findProblem(id: string) {
+  return problems.find((problem) => problem.id === id);
+}
