@@ -22,9 +22,9 @@ const formatLabels = { stdio: 'Standard input and output', function: 'Function s
 const languageOptions = Object.keys(languages).filter(isLanguage);
 const progressOptions: ProblemProgress[] = ['Unattempted', 'In progress', 'Solved'];
 
-function Header({ onLibrary }: { onLibrary?: () => void }) {
+function Header({ onLibrary, wide }: { onLibrary?: () => void; wide?: boolean }) {
   return (
-    <header className="app-bar">
+    <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
       <span className="brand"><span className="mark" aria-hidden="true">[ ]</span> Practice room</span>
       {onLibrary && <nav aria-label="Practice room"><button className="plain" onClick={onLibrary}>Problem library</button></nav>}
     </header>
@@ -110,7 +110,7 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
   }, [id, language]);
 
   return workspace ? <Workspace data={workspace} {...navigation} /> : (
-    <><Header onLibrary={leave} /><main className="library page-width">
+    <><Header wide onLibrary={leave} /><main className="workspace-page">
       {issue ? <p role="alert">{issue}</p> : <p role="status">Opening workspace…</p>}
     </main></>
   );
@@ -284,8 +284,8 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
 
   return (
     <>
-      <Header onLibrary={() => void afterSave(leave)} />
-      <main className="page-width">
+      <Header wide onLibrary={() => void afterSave(leave)} />
+      <main className="workspace-page">
         <div className="page-heading workspace-heading">
           <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>
           <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
