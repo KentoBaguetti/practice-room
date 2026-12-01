@@ -1,4 +1,4 @@
-import { javascriptClassBinding, suppliedTypes } from '../domain.ts';
+import { cppClassBinding, javascriptClassBinding, suppliedTypes } from '../domain.ts';
 import type { ClassSignature, FunctionParameter, FunctionSignature, Language } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
 
@@ -177,20 +177,53 @@ export function javascriptClassStarter({ name, constructorParameters, methods }:
   ].join('\n');
 }
 
+function cppParameters(parameters: FunctionParameter[]) {
+  return parameters.map(({ name, type }) => {
+    const valueType = annotation(type, 'cpp');
+    return (type.endsWith('[]') || type === 'string' || type === 'json' ? 'const ' + valueType + '&' : valueType) + ' ' + name;
+  }).join(', ');
+}
+
+function cppHeaders(parameters: FunctionParameter[], returnsArray: boolean) {
+  return [
+    ...(returnsArray || parameters.some(({ type }) => type.endsWith('[]')) ? ['#include <vector>'] : []),
+    ...(parameters.some(({ type }) => type.startsWith('string')) ? ['#include <string>'] : []),
+    ...(parameters.some(({ type }) => type === 'json') ? ['#include <nlohmann/json.hpp>'] : []),
+  ];
+}
+
+export function cppClassStarter(signature: ClassSignature): string {
+  const { constructorParameters, methods } = signature;
+  const name = cppClassBinding(signature);
+  const parameters = [...constructorParameters, ...methods.flatMap((method) => method.parameters)];
+  const includes = cppHeaders(parameters, methods.some(({ returnType }) => returnType === 'int[]'));
+  return [
+    ...documented(parameters, 'cpp'),
+    ...includes,
+    '#include <stdexcept>',
+    '',
+    'class ' + name + ' {',
+    'public:',
+    '    ' + name + '(' + cppParameters(constructorParameters) + ') {',
+    '    }',
+    ...methods.flatMap(({ name, parameters, returnType }) => [
+      '',
+      '    ' + (returnType === 'void' ? 'void' : annotation(returnType, 'cpp')) + ' ' + name + '(' + cppParameters(parameters) + ') {',
+      '        throw std::logic_error("Implement ' + name + '");',
+      '    }',
+    ]),
+    '};',
+    '',
+  ].join('\n');
+}
+
 export function solutionStarters(signature: FunctionSignature): SeedProblem['starters'] {
   const { name, parameters, returnType } = signature;
   const pyParams = pythonParameters(parameters);
   const jsParams = parameters.map((parameter) => parameter.name).join(', ');
-  const cppParams = parameters.map(({ name, type }) => {
-    const valueType = annotation(type, 'cpp');
-    return (type.endsWith('[]') || type === 'string' || type === 'json' ? 'const ' + valueType + '&' : valueType) + ' ' + name;
-  }).join(', ');
+  const cppParams = cppParameters(parameters);
   const array = returnType === 'int[]';
-  const cppIncludes = [
-    ...(array || parameters.some(({ type }) => type.endsWith('[]')) ? ['#include <vector>'] : []),
-    ...(parameters.some(({ type }) => type === 'string' || type.startsWith('string[')) ? ['#include <string>'] : []),
-    ...(parameters.some(({ type }) => type === 'json') ? ['#include <nlohmann/json.hpp>'] : []),
-  ];
+  const cppIncludes = cppHeaders(parameters, array);
 
   return {
     python: [

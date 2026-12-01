@@ -162,7 +162,7 @@ test('validates manual class drafts and persists Python workspaces with optional
   const reopened = createApp(options).app;
   t.after(() => reopened.close());
   const workspace = (await reopened.inject({ url: savedUrl + '?language=python', headers })).json();
-  assert.deepEqual(workspace.problem.supportedLanguages, ['python', 'javascript']);
+  assert.equal(workspace.problem.supportedLanguages, undefined);
   assert.equal(workspace.problem.format, 'class');
   assert.deepEqual(workspace.problem.classSignature, classSignature);
   assert.match(workspace.problem.starter, /class NumberBuffer:[\s\S]+__init__\(self, initial: list\[int\]\)[\s\S]+append\(self, value: int\) -> None/);
@@ -171,6 +171,8 @@ test('validates manual class drafts and persists Python workspaces with optional
   const javascript = (await reopened.inject({ url: savedUrl + '?language=javascript', headers })).json();
   assert.equal(javascript.language, undefined);
   assert.match(javascript.problem.starter, /class NumberBuffer \{[\s\S]+constructor\(initial\)[\s\S]+append\(value\)/);
+  const cpp = (await reopened.inject({ url: savedUrl + '?language=cpp', headers })).json();
+  assert.match(cpp.problem.starter, /class NumberBuffer \{[\s\S]+NumberBuffer\(const std::vector<int>& initial\)/);
   const submit = await reopened.inject({ method: 'POST', url: savedUrl + '/submit?language=javascript', headers, payload: { source: '' } });
   assert.equal(submit.json().language, 'javascript');
   assert.equal(submit.json().status, 'accepted');

@@ -40,18 +40,18 @@ Use the **Theme** menu in the header to choose System, Light, or Dark. Your brow
 
 - Choose Python, JavaScript, or C++ in the editor. Drafts and submission history are specific to the problem and language. The app upgrades existing records to Python in `data/practice.sqlite` on first start. JavaScript solutions use Node.js with CommonJS.
 - Open **Two Sum** to practice a function-signature problem. Implement `two_sum(nums, target)` in Python or `twoSum(nums, target)` in JavaScript or C++ and return the result array. In C++, use `std::vector<int>`. For custom arguments, use a JSON array in signature order, such as `[[2, 7, 11, 15], 9]`.
-- Open **Min Stack** to practice class design in Python or JavaScript. Implement the class in the editor. Each case calls its methods in order on a fresh instance and shows the expected and returned values by call. For custom input, use a JSON object such as `{"constructorArgs":[],"calls":[{"method":"push","args":[3]},{"method":"getMin","args":[]}]}`.
+- Open **Min Stack** to practice class design in Python, JavaScript, or C++. Implement the class in the editor. Each case calls its methods in order on a fresh instance and shows the expected and returned values by call. For custom input, use a JSON object such as `{"constructorArgs":[],"calls":[{"method":"push","args":[3]},{"method":"getMin","args":[]}]}`.
 - In JavaScript class exercises, write the named class shown in the starter. Void methods can omit a return. Test sequences represent their results as JSON `null`.
 - Use **Run** for the selected case or custom input. **Run all** checks every visible example and shows a pass count with the result for each case.
 - **Submit** checks the samples and hidden cases until the first failure. Standard input problems compare stdout with normalized line endings. Function problems compare integer or integer-array return values. The original **Pair Sum** remains available in standard input and output format.
 
 The build files live under `docker/`. `app.Dockerfile` builds the web app and API, and `python.Dockerfile`, `javascript.Dockerfile`, and `cpp.Dockerfile` build the runner images. Run the build commands from the repository root so each image can copy its source files. The runner starts a fresh container per case with no networking or host mounts, a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
 
-C++ uses GCC in C++20 mode. Run compiles once for the selected input. Submit compiles once and runs the executable in a fresh sandbox for each case. The workspace shows compiler errors before any case runs.
+C++ uses GCC in C++20 mode. Run compiles once for the selected input. Run all and Submit compile once per batch and run the executable in a fresh sandbox for each case. Class exercises use the constructor and public methods shown in the starter. The workspace shows compiler errors before any case runs.
 
 ## Import problems
 
-From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Choose **Auto-detect** or **Class design** before **Preview draft**. Review and edit the statement, API, and source examples before saving. For a class-design draft, review the constructor, methods, and any call sequences. Imported class problems run in Python and JavaScript. Use **Generate test cases** when you want additional cases, or save directly.
+From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Choose **Auto-detect** or **Class design** before **Preview draft**. Review and edit the statement, API, and source examples before saving. For a class-design draft, review the constructor, methods, and any call sequences. Imported class problems run in Python, JavaScript, and C++. Imported class cases use signed 32-bit integers so the same cases can run in all three languages. Use **Generate test cases** when you want additional cases, or save directly.
 
 Function arguments can be integers, numbers, booleans, strings, typed arrays such as `string[]` and `int[][]`, `TreeNode`, `ListNode`, `GraphNode`, `Graph`, or arbitrary JSON. The importer chooses a type from the description. Use JSON for shapes such as weighted graphs and custom records. Python receives Python values, JavaScript receives JavaScript values, and C++ receives native types or `nlohmann::json` for a JSON parameter.
 
@@ -88,8 +88,6 @@ npm run build
 The API tests in `tests/server/` cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
 
 ## Planned milestones
-
-- Class design support for C++.
 
 - More function-signature exercises. TypeScript is on hold.
 - Save an input as a test, queue a redo, and practice with a timed text interviewer.

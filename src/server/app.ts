@@ -12,8 +12,8 @@ import { createImportAgent } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
 import { registerImportRoutes } from './import-routes.ts';
 import { validArguments } from './function-values.ts';
-import { classSequence } from './class-values.ts';
-import { javascriptClassStarter } from './solution-starters.ts';
+import { classSequence, fitsCppClassCase } from './class-values.ts';
+import { cppClassStarter, javascriptClassStarter } from './solution-starters.ts';
 import { createJudge } from './judge.ts';
 
 interface Options {
@@ -41,9 +41,21 @@ function missing(reply: FastifyReply) {
 
 function availableLanguages(problem: SeedProblem) {
   const available = Object.keys(problem.starters).filter(isLanguage);
-  // Class starters share a signature, including class problems saved before JavaScript support.
-  if (problem.classSignature && !available.includes('javascript')) available.push('javascript');
+  const signature = problem.classSignature;
+  if (!signature) return available;
+
+  if (!available.includes('javascript')) available.push('javascript');
+  // Older imports may have accepted integers outside the C++ int range.
+  const cases = [...problem.examples, ...(problem.testCases ?? problem.hidden)];
+  if (!available.includes('cpp') && cases.every((example) => fitsCppClassCase(example, signature))) available.push('cpp');
   return available;
+}
+
+function classStarter(problem: SeedProblem, language: Language) {
+  const signature = problem.classSignature;
+  if (!signature) return;
+  if (language === 'javascript') return javascriptClassStarter(signature);
+  if (language === 'cpp') return cppClassStarter(signature);
 }
 
 function unsupported(reply: FastifyReply, options = Object.keys(languages).filter(isLanguage)) {
@@ -136,8 +148,7 @@ export function createApp(options: Options) {
     if (!isLanguage(language)) return unsupported(reply);
     const supported = availableLanguages(problem);
     const selected = supported.includes(language) ? language : supported[0];
-    const starter = problem.starters[selected]
-      ?? (selected === 'javascript' && problem.classSignature ? javascriptClassStarter(problem.classSignature) : undefined);
+    const starter = problem.starters[selected] ?? classStarter(problem, selected);
     if (starter === undefined) return unsupported(reply, supported);
     return {
       problem: details(problem, selected, starter),
@@ -185,7 +196,8 @@ export function createApp(options: Options) {
     }
     const classSignature = problem.classSignature;
     if (classSignature && !classSequence(input, classSignature, language)) {
-      return reply.code(400).send({ message: 'Enter a JSON object with constructorArgs and calls. Each call needs a declared method and its arguments in args.' });
+      return reply.code(400).send({ message: 'Enter a JSON object with constructorArgs and calls. Each call needs a declared method and its arguments in args.'
+        + (language === 'cpp' ? ' C++ integers must fit in 32 bits.' : '') });
     }
     return withRunner(reply, () => judge.runCase(language, source, input, { signature, classSignature }));
   });

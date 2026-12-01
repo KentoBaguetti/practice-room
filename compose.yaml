@@ -65,7 +65,7 @@ services:
 
   cpp-image:
     <<: *runner-image
-    image: practice-room-cpp:0.4
+    image: practice-room-cpp:0.5
     build:
       context: .
       dockerfile: docker/cpp.Dockerfile
