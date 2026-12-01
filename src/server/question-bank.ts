@@ -2,7 +2,7 @@ import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
 import type { StarterProject } from './problems.ts';
 
-function isRelativeProjectPath(path: string) {
+export function isRelativeProjectPath(path: string) {
   return !/[\\:\x00-\x1f\x7f]/.test(path)
     && path.split('/').every((segment) => segment.trim() && segment !== '.' && segment !== '..');
 }

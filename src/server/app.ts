@@ -20,6 +20,7 @@ import { classSequence, fitsCppClassCase } from './class-values.ts';
 import { cppClassStarter, javascriptClassStarter } from './solution-starters.ts';
 import { createJudge } from './judge.ts';
 import { storageUsage } from './storage-usage.ts';
+import { registerCodebaseRoutes } from './codebase-routes.ts';
 
 interface Options {
   databasePath: string;
@@ -46,6 +47,7 @@ function missing(reply: FastifyReply) {
 }
 
 function availableLanguages(problem: SeedProblem) {
+  if (problem.starterProject) return [];
   const available = Object.keys(problem.starters).filter(isLanguage);
   const signature = problem.classSignature;
   if (!signature) return available;
@@ -100,9 +102,12 @@ export function createApp(options: Options) {
   function summary(problem: SeedProblem): ProblemSummary {
     const { id, title, difficulty, topics } = problem;
     const supported = availableLanguages(problem);
-    const format = problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
+    const format = problem.starterProject ? 'codebase'
+      : problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
     return {
-      id, title, difficulty, topics, companies: store.companies(id), progress: store.progress(id), format,
+      id, title, difficulty, topics, companies: store.companies(id), format,
+      progress: problem.starterProject && store.codebaseAttempts(id).length ? 'In progress' : store.progress(id),
+      ...(problem.starterProject?.aiAssisted === true && { aiAssisted: true }),
       ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),
     };
   }
@@ -147,8 +152,12 @@ export function createApp(options: Options) {
     return availability(language);
   });
   registerImportRoutes(app, store, options.importAgent === undefined ? createImportAgent() : options.importAgent);
+  registerCodebaseRoutes(app, store, findProblem, options.databasePath);
   const interviewPending = registerInterviewRoutes(
-    app, store.interviews, findProblem, options.interviewAgent === undefined ? createInterviewAgent() : options.interviewAgent,
+    app, store.interviews, (id) => {
+      const problem = findProblem(id);
+      return problem?.starterProject ? undefined : problem;
+    }, options.interviewAgent === undefined ? createInterviewAgent() : options.interviewAgent,
   );
   app.get('/api/problems', async () => [...visibleSeeds(), ...store.problems()].map(summary));
   app.get('/api/settings', async (): Promise<LibrarySettings> => ({
@@ -158,6 +167,9 @@ export function createApp(options: Options) {
   app.get<ProblemRoute>('/api/problems/:id', async (request, reply) => {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
+    if (problem.starterProject) {
+      return { problem: { ...summary(problem), statement: problem.statement }, attempts: store.codebaseAttempts(problem.id) };
+    }
     const language = request.query.language ?? 'python';
     if (!isLanguage(language)) return unsupported(reply);
     const supported = availableLanguages(problem);

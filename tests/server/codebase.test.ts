@@ -1,0 +1,75 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { CodebaseAttempt, CodebaseWorkspace, ProblemSummary } from '../../src/domain.ts';
+import { createApp } from '../../src/server/app.ts';
+
+test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
+  const data = mkdtempSync(join(tmpdir(), 'practice-codebase-'));
+  t.after(() => rmSync(data, { recursive: true, force: true }));
+  const options = { databasePath: join(data, 'practice.sqlite'), importAgent: null, interviewAgent: null };
+  const app = createApp(options).app;
+  const headers = { host: '127.0.0.1:4174', origin: 'http://127.0.0.1:4174' };
+  const problemUrl = '/api/problems/duplicate-notifications';
+  const attemptsUrl = problemUrl + '/codebase/attempts';
+  const worker = '/file?path=notifications%2Fworker.py';
+  let first: CodebaseAttempt;
+  let second: CodebaseAttempt;
+
+  try {
+    const library = (await app.inject({ url: '/api/problems', headers })).json<ProblemSummary[]>();
+    const problem = library.find(({ id }) => id === 'duplicate-notifications');
+    assert.equal(problem?.format, 'codebase');
+    assert.equal(problem?.aiAssisted, true);
+    assert.equal(library.find(({ id }) => id === 'pair-sum')?.aiAssisted, undefined);
+
+    const initial = (await app.inject({ url: problemUrl, headers })).json<CodebaseWorkspace>();
+    assert.deepEqual(initial.attempts, []);
+
+    const created = await app.inject({ method: 'POST', url: attemptsUrl, headers });
+    assert.equal(created.statusCode, 201, created.body);
+    first = created.json<CodebaseAttempt>();
+    assert.equal(first.entryFile, 'notifications/worker.py');
+    const firstUrl = attemptsUrl + '/' + first.id;
+    const { files } = (await app.inject({ url: firstUrl, headers })).json();
+    assert.deepEqual(files, ['README.md', 'notifications/delivery.py', 'notifications/worker.py', 'tests/test_worker.py']);
+
+    const original = (await app.inject({ url: firstUrl + worker, headers })).json().source;
+    assert.match(original, /delivery.send/);
+    const saved = await app.inject({ method: 'PUT', url: firstUrl + worker, headers, payload: { source: '# edited' } });
+    assert.equal(saved.statusCode, 200, saved.body);
+    assert.equal((await app.inject({ url: firstUrl + worker, headers })).json().source, '# edited');
+
+    const other = await app.inject({ method: 'POST', url: attemptsUrl, headers });
+    assert.equal(other.statusCode, 201);
+    second = other.json<CodebaseAttempt>();
+    assert.notEqual(second.id, first.id);
+    const secondUrl = attemptsUrl + '/' + second.id;
+    assert.equal((await app.inject({ url: secondUrl + worker, headers })).json().source, original);
+
+    symlinkSync(options.databasePath, join(data, 'codebase-attempts', first.id, 'linked.sqlite'));
+    for (const path of ['../practice.sqlite', 'linked.sqlite']) {
+      const url = firstUrl + '/file?path=' + encodeURIComponent(path);
+      assert.equal((await app.inject({ url, headers })).statusCode, 404);
+      assert.equal((await app.inject({ method: 'PUT', url, headers, payload: { source: 'blocked' } })).statusCode, 404);
+    }
+    const wrongProblem = '/api/problems/pair-sum/codebase/attempts/' + first.id;
+    assert.equal((await app.inject({ url: wrongProblem + worker, headers })).statusCode, 404);
+    assert.equal((await app.inject({ url: problemUrl + '/interview', headers })).statusCode, 404);
+  } finally {
+    await app.close();
+  }
+
+  const reopened = createApp(options).app;
+  try {
+    const workspace = (await reopened.inject({ url: problemUrl, headers })).json<CodebaseWorkspace>();
+    assert.deepEqual(workspace.attempts, [second, first]);
+    assert.equal(workspace.problem.progress, 'In progress');
+    const file = await reopened.inject({ url: attemptsUrl + '/' + first.id + worker, headers });
+    assert.equal(file.json().source, '# edited');
+  } finally {
+    await reopened.close();
+  }
+});

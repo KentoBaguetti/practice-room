@@ -26,7 +26,7 @@ export interface ProblemDraft {
   topics: string[];
   companies?: string[];
   constraints: string[];
-  format: ProblemSummary['format'];
+  format: Exclude<ProblemSummary['format'], 'codebase'>;
   signature?: FunctionSignature;
   classSignature?: ClassSignature;
   cases: ImportCase[];

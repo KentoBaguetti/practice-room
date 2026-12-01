@@ -1,3 +1,4 @@
+import type { CodebaseAttempt } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
 import { migrateQuestionBank, questionBankPath, validateStarterProject } from './question-bank.ts';
@@ -8,7 +9,7 @@ function migrate(db: DatabaseSync) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 6) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 7) throw new Error('This database was created by a newer version of Practice room.');
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (
@@ -101,6 +102,18 @@ function migrate(db: DatabaseSync) {
       `);
     }
     migrateQuestionBank(db, schema);
+    if (schema < 7) {
+      db.exec(`
+        CREATE TABLE codebase_attempts (
+          id TEXT PRIMARY KEY,
+          problem_id TEXT NOT NULL,
+          revision TEXT NOT NULL,
+          entry_file TEXT
+        );
+        CREATE INDEX codebase_attempts_by_problem ON codebase_attempts(problem_id);
+        PRAGMA user_version = 7;
+      `);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -121,6 +134,12 @@ export function openStore(path: string) {
   }
 
   const interviews = prepareInterviews(db);
+  const listCodebaseAttempts = db.prepare(`
+    SELECT id, revision, entry_file AS entryFile FROM codebase_attempts WHERE problem_id = ? ORDER BY rowid DESC
+  `);
+  const insertCodebaseAttempt = db.prepare(
+    'INSERT INTO codebase_attempts (id, problem_id, revision, entry_file) VALUES (?, ?, ?, ?)',
+  );
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
   const addProblem = db.prepare('INSERT INTO question_bank.imported_problems (id, definition) VALUES (?, ?)');
@@ -168,6 +187,12 @@ export function openStore(path: string) {
 
   return {
     interviews,
+    codebaseAttempts(problemId: string) {
+      return listCodebaseAttempts.all(problemId) as unknown as CodebaseAttempt[];
+    },
+    addCodebaseAttempt(problemId: string, { id, revision, entryFile }: CodebaseAttempt) {
+      insertCodebaseAttempt.run(id, problemId, revision, entryFile);
+    },
     addProblem(problem: SeedProblem, companies: string[] = []) {
       if (problem.starterProject) validateStarterProject(problem.starterProject);
       db.exec('BEGIN IMMEDIATE');

@@ -106,6 +106,14 @@ Set `PRACTICE_ROOM_DATA_DIR` for the command if you run the app with a custom da
 
 Question definitions can carry an optional `starterProject` reference for a future multi-file interview. It records a directory relative to `starter-projects/`, a revision, and an optional `entryFile` relative to the project directory. The question bank and its exports contain the references. The project files belong in Git. A future change will open an isolated copy of the referenced directory for each attempt.
 
+## Codebase exercises
+
+Open **Fix Duplicate Notifications** from the library and choose **Start attempt**. Browse the project tree, switch between open files, and use **Save files** to persist your changes. Practice Room reopens the latest attempt by default. Use the **Attempt** menu to reopen an earlier one or **New attempt** to start from the original files.
+
+A codebase starter lives under `starter-projects/<directory>/<revision>/`. Keep published revision folders stable and add a new folder when the starter changes. Practice Room copies the project files into an ignored directory for each attempt and stores the attempt record in `data/practice.sqlite`. Project files remain scoped to the attempt that owns them.
+
+**AI Assisted** means that an exercise permits using a coding agent for hints, debugging guidance, or code review. The Markdown guide for this mode is in `src/server/agent-prompts/codebase-assistant.md`. Integrated chat and project test execution are planned for follow-up work.
+
 ## Text interviews
 
 Open **Interviewer** in a problem workspace. Start by describing your approach, or use **Include current code** to share an editor snapshot with your next message. Use **New interview** to start a fresh session.

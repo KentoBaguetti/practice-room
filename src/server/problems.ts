@@ -6,6 +6,7 @@ export interface StarterProject {
   revision: string;
   /** Optional file to open, relative to the project directory. */
   entryFile?: string;
+  aiAssisted?: boolean;
 }
 
 export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'supportedLanguages'> {
@@ -25,6 +26,25 @@ function stackCase(steps: [method: string, args: unknown[], expected: number | n
 }
 
 export const problems: SeedProblem[] = [
+  {
+    id: 'duplicate-notifications',
+    title: 'Fix Duplicate Notifications',
+    difficulty: 'Medium',
+    topics: ['Debugging', 'Python'],
+    statement: 'The notification queue can deliver the same job more than once. A customer should receive one notification per job ID, even when that job is retried. Different jobs for the same customer should still send separate notifications. Trace the handler and delivery service, then fix how completed jobs are tracked. Review the tests in tests/test_worker.py for the expected behavior.',
+    inputFormat: '',
+    outputFormat: '',
+    constraints: [],
+    examples: [],
+    hidden: [],
+    starters: {},
+    starterProject: {
+      directory: 'duplicate-notifications',
+      revision: 'v1',
+      entryFile: 'notifications/worker.py',
+      aiAssisted: true,
+    },
+  },
   {
     id: 'pair-sum',
     title: 'Pair Sum',

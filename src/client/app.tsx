@@ -2,13 +2,14 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ClassCase } from './class-case.tsx';
+import { CodebaseScreen } from './codebase.tsx';
 import { ImportScreen } from './import.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { SettingsScreen } from './settings.tsx';
 import { saveTheme } from './theme.ts';
 import { functionArgumentExample, isLanguage, languages, problemDifficulties, problemProgressOptions, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { Language, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import type { CodebaseWorkspace, Language, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const verdicts = {
@@ -22,7 +23,7 @@ function caseLabel(testCase: RunBatchResult['cases'][number]) {
   return verdicts[status === 'completed' ? 'wrong_answer' : status];
 }
 
-const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design' } as const;
+const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design', codebase: 'Codebase' } as const;
 
 const languageOptions = Object.keys(languages).filter(isLanguage);
 const sortOptions = {
@@ -218,6 +219,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
                     <p className="record-meta">
                       <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
                       <span>{formatLabels[problem.format]}</span>
+                      {problem.aiAssisted && <span className="tag">AI Assisted</span>}
                     </p>
                   </div>
                   <div className="tags">{problem.topics.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
@@ -252,14 +254,14 @@ interface WorkspaceNavigation {
 
 function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: string }) {
   const { language, selectLanguage, leave } = navigation;
-  const [workspace, setWorkspace] = useState<ProblemWorkspace | null>(null);
+  const [workspace, setWorkspace] = useState<ProblemWorkspace | CodebaseWorkspace | null>(null);
   const [issue, setIssue] = useState('');
   useEffect(() => {
     let active = true;
-    api<ProblemWorkspace>('/problems/' + encodeURIComponent(id) + '?language=' + language).then(
+    api<ProblemWorkspace | CodebaseWorkspace>('/problems/' + encodeURIComponent(id) + '?language=' + language).then(
       (data) => {
         if (!active) return;
-        if (data.language && data.language !== language) selectLanguage(data.language);
+        if ('language' in data && data.language && data.language !== language) selectLanguage(data.language);
         else setWorkspace(data);
       },
       (error) => { if (active) setIssue(errorText(error)); },
@@ -267,6 +269,11 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
     return () => { active = false; };
   }, [id, language, selectLanguage]);
 
+  if (workspace && 'attempts' in workspace) {
+    return <CodebaseScreen data={workspace} header={(canLeave) => <Header wide onLibrary={() => {
+      if (canLeave()) leave();
+    }} />} />;
+  }
   return workspace ? <Workspace data={workspace} {...navigation} /> : (
     <><Header wide onLibrary={leave} /><main className="workspace-page">
       {issue ? <p role="alert">{issue}</p> : <p role="status">Opening workspace…</p>}
