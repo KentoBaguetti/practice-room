@@ -196,3 +196,56 @@ test('selects the requested runtime and rejects unsupported languages before run
   await app.inject({ ...request, url: id + '/run' });
   assert.deepEqual(seen, ['javascript', 'python']);
 });
+
+test('checks function arguments and judges structured return values independently of console output', async (t) => {
+  const calls: Array<{ language: Language; entrypoint?: string }> = [];
+  const { app } = createApp({
+    databasePath: ':memory:',
+    run: async (language, source, input, entrypoint) => {
+      calls.push({ language, entrypoint });
+      const [nums, target] = JSON.parse(input) as [number[], number];
+      if (source === 'print only') return completed('[0, 1]');
+      if (source === 'wrong value') return { ...completed(''), returnValue: [1, 0] };
+      const seen = new Map<number, number>();
+      for (const [index, value] of nums.entries()) {
+        const prior = seen.get(target - value);
+        if (prior !== undefined) return { ...completed(''), stderr: 'debug output', returnValue: [prior, index] };
+        seen.set(value, index);
+      }
+      return { ...completed(''), returnValue: [] };
+    },
+  });
+  t.after(() => app.close());
+
+  const url = '/api/problems/two-sum';
+  const query = '?language=javascript';
+  const workspace = await app.inject({ url: url + query, headers: { host } });
+  assert.equal(workspace.json().problem.format, 'function');
+  assert.equal(workspace.json().problem.signature.name, 'twoSum');
+  assert.equal(workspace.json().problem.hidden, undefined);
+
+  const run = (source: string, input: string) => app.inject({
+    method: 'POST', url: url + '/run' + query, headers: localHeaders, payload: { source, input },
+  });
+  for (const input of ['bad JSON', '[[2, 7]]', '[[2, 7], "9"]', '[[2, "7"], 9]']) {
+    const invalid = await run('', input);
+    assert.equal(invalid.statusCode, 400);
+    assert.match(invalid.json().message, /nums: int\[\], target: int/);
+  }
+  assert.deepEqual([...calls], []);
+
+  const result = await run('valid code', '[[3, 2, 4], 6]');
+  assert.deepEqual(result.json().returnValue, [1, 2]);
+  assert.equal(result.json().stderr, 'debug output');
+  assert.deepEqual([...calls], [{ language: 'javascript', entrypoint: 'twoSum' }]);
+
+  const submit = (source: string) => app.inject({
+    method: 'POST', url: url + '/submit', headers: localHeaders, payload: { source },
+  });
+  const accepted = await submit('valid code');
+  assert.equal(accepted.json().status, 'accepted');
+  assert.equal(accepted.json().passed, 5);
+  assert.equal(calls.at(-1)?.entrypoint, 'two_sum');
+  assert.equal((await submit('wrong value')).json().status, 'wrong_answer');
+  assert.equal((await submit('print only')).json().status, 'runtime_error');
+});

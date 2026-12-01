@@ -6,8 +6,8 @@ import { languages } from '../domain.ts';
 import type { Language, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
-  python: 'practice-room-python:0.1',
-  javascript: 'practice-room-javascript:0.1',
+  python: 'practice-room-python:0.2',
+  javascript: 'practice-room-javascript:0.2',
 };
 const OUTPUT_LIMIT = 64 * 1024;
 
@@ -66,9 +66,9 @@ export async function runnerAvailability(language: Language): Promise<RunnerAvai
     : { ready: false, message: 'Run npm run setup:runner in the project, then check again.' };
 }
 
-interface Job { language: Language; source: string; input: string }
+interface Job { language: Language; source: string; input: string; entrypoint?: string }
 
-async function runSolution({ language, source, input }: Job): Promise<RunResult> {
+async function runSolution({ language, source, input, entrypoint }: Job): Promise<RunResult> {
   const label = languages[language].label;
   const name = 'practice-room-' + randomUUID();
   const started = performance.now();
@@ -89,10 +89,18 @@ async function runSolution({ language, source, input }: Job): Promise<RunResult>
       return result('runner_error', '', '', 'The Docker sandbox could not be created. Check that Docker and the ' + label + ' image are ready.');
     }
 
-    const ran = await docker(['start', '--attach', '--interactive', name], 3000, JSON.stringify({ source, input }) + '\n');
+    const ran = await docker(['start', '--attach', '--interactive', name], 3000, JSON.stringify({ source, input, entrypoint }) + '\n');
     if (ran.failure === 'timeout') return result('timeout', ran.stdout, ran.stderr, 'The run exceeded 3 seconds.');
     if (ran.failure === 'output_limit') return result('output_limit', ran.stdout, ran.stderr, 'The run exceeded 64 KiB of output.');
-    if (ran.code === 0 && !ran.failure) return result('completed', ran.stdout, ran.stderr);
+    if (ran.code === 0 && !ran.failure) {
+      if (!entrypoint) return result('completed', ran.stdout, ran.stderr);
+      try {
+        const returnValue: unknown = JSON.parse(ran.stdout);
+        return { ...result('completed', '', ran.stderr), returnValue };
+      } catch {
+        return result('runtime_error', '', ran.stderr, 'The function did not produce a valid JSON return value.');
+      }
+    }
 
     const state = await docker(['inspect', '--format', '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}', name], 2000);
     const [, exitCode, outOfMemory] = state.stdout.trim().split(' ');
