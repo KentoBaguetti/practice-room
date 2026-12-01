@@ -83,6 +83,12 @@ export function openStore(path: string) {
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
   const addProblem = db.prepare('INSERT INTO imported_problems (id, definition) VALUES (?, ?)');
+  const approveExamples = db.prepare(`
+    UPDATE imported_problems
+    SET definition = json_set(definition, '$.testCases', json_extract(definition, '$.examples'))
+    WHERE id = ? AND json_array_length(definition, '$.examples') > 0
+      AND json_array_length(definition, '$.testCases') = 0
+  `);
   const getProblem = db.prepare('SELECT definition FROM imported_problems WHERE id = ?');
   const listProblems = db.prepare('SELECT definition FROM imported_problems ORDER BY rowid DESC');
   const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
@@ -110,6 +116,9 @@ export function openStore(path: string) {
   return {
     addProblem(problem: SeedProblem) {
       addProblem.run(problem.id, JSON.stringify(problem));
+    },
+    approveExamples(id: string) {
+      approveExamples.run(id);
     },
     getProblem(id: string): SeedProblem | undefined {
       const row = getProblem.get(id);

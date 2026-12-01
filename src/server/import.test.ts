@@ -82,9 +82,17 @@ test('retains source examples and generates unchecked tests only on explicit req
     method: 'POST', url: '/api/import/problems', headers, payload: { ...draft, cases: [...draft.cases, generatedCase] },
   });
   assert.equal(withExample.statusCode, 201);
-  const exampleWorkspace = (await app.inject({ url: '/api/problems/' + withExample.json().id, headers })).json();
+  const exampleUrl = '/api/problems/' + withExample.json().id;
+  const exampleWorkspace = (await app.inject({ url: exampleUrl, headers })).json();
   assert.equal(exampleWorkspace.problem.testCount, 0);
   assert.deepEqual(exampleWorkspace.problem.examples, [...definition.examples, { input: '[0]', output: '0' }]);
+  const approve = { method: 'POST' as const, url: exampleUrl + '/approve-examples', headers };
+  assert.deepEqual((await app.inject(approve)).json(), { testCount: 2 });
+  assert.deepEqual((await app.inject(approve)).json(), { testCount: 2 });
+  assert.equal((await app.inject({ url: exampleUrl, headers })).json().problem.testCount, 2);
+  const approvedSubmission = await app.inject({ method: 'POST', url: exampleUrl + '/submit', headers, payload: { source: '' } });
+  assert.equal(approvedSubmission.json().status, 'accepted');
+  assert.equal(approvedSubmission.json().passed, 2);
 
   draft.cases.push({ ...generatedCase, approved: true, visibility: 'hidden' });
   const saved = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload: draft });
@@ -94,6 +102,8 @@ test('retains source examples and generates unchecked tests only on explicit req
   assert.deepEqual(savedWorkspace.problem.examples, definition.examples);
   assert.equal(savedWorkspace.problem.testCases, undefined);
   assert.equal(savedWorkspace.problem.hidden, undefined);
+  const existingApproval = await app.inject({ ...approve, url: savedUrl + '/approve-examples' });
+  assert.equal(existingApproval.json().testCount, 1);
   const judged = await app.inject({ method: 'POST', url: savedUrl + '/submit', headers, payload: { source: '' } });
   assert.equal(judged.json().status, 'accepted');
   assert.equal(judged.json().passed, 1);

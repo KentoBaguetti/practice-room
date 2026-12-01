@@ -94,7 +94,8 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .result-bar button { font-size: .88rem; }
 .segmented button { border-color: transparent; }
 .segmented button[aria-pressed="true"] { color: var(--accent); background: var(--tint); }
-.test-area, .history { padding-top: .7rem; }
+.test-area, .history, .test-approval { padding-top: .7rem; }
+.batch-summary { margin-bottom: .65rem; font-weight: 600; }
 .test-select { display: flex; align-items: center; gap: .6rem; font-size: .88rem; margin-bottom: .65rem; }
 .test-select select { font-size: .88rem; padding-block: .28rem; }
 .io-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }

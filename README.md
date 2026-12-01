@@ -35,7 +35,7 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 - Choose Python, JavaScript, or C++ in the editor. Drafts and submission history are specific to the problem and language. The app upgrades existing records to Python in `data/practice.sqlite` on first start. JavaScript solutions use Node.js with CommonJS.
 - Open **Two Sum** to practice a function-signature problem. Implement `two_sum(nums, target)` in Python or `twoSum(nums, target)` in JavaScript or C++ and return the result array. In C++, use `std::vector<int>`. For custom arguments, use a JSON array in signature order, such as `[[2, 7, 11, 15], 9]`.
-- Use **Run** to see stdout for standard input problems or the return value and console output for function problems.
+- Use **Run** for the selected case or custom input. **Run all** checks every visible example and shows a pass count with the result for each case.
 - **Submit** checks the samples and hidden cases until the first failure. Standard input problems compare stdout with normalized line endings. Function problems compare integer or integer-array return values. The original **Pair Sum** remains available in standard input and output format.
 
 `Dockerfile` builds `practice-room-python:0.2`, `Dockerfile.javascript` builds `practice-room-javascript:0.2`, and `Dockerfile.cpp` builds `practice-room-cpp:0.1`. The web app and SQLite database run on your Mac. The runner starts a fresh container per case with no networking or host mounts, a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
@@ -46,7 +46,7 @@ C++ uses GCC in C++20 mode. Run compiles once for the selected input. Submit com
 
 From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Review and edit the statement, format, and source examples before saving.
 
-Choose **Generate test cases** to request additional cases. Generated cases default to public examples that you can select in the workspace and run. To include a case in **Submit**, approve it during review. Set a case to **Hidden test** to keep its input and answer out of the workspace. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
+Choose **Generate test cases** to request additional cases. Generated cases default to public examples that you can select in the workspace and run. To include a case in **Submit**, approve it during review. If a saved problem has no approved tests, use **Use examples for Submit** in the workspace to approve its visible examples. Set a case to **Hidden test** to keep its input and answer out of the workspace. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
 
 To enable AI drafting and test generation, install a recent Codex CLI and sign in with ChatGPT using `codex login`. From the checkout on your Mac, use this in place of `docker compose up --build`:
 

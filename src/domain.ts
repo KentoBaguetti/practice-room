@@ -61,6 +61,11 @@ export interface RunResult {
   message?: string;
 }
 
+export interface RunBatchResult {
+  cases: { result: RunResult; passed: boolean }[];
+  compileError?: RunResult;
+}
+
 export type Verdict =
   | 'running' | 'accepted' | 'wrong_answer' | 'compile_error' | 'runtime_error'
   | 'timeout' | 'output_limit' | 'runner_error' | 'interrupted';

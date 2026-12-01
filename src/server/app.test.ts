@@ -250,7 +250,7 @@ test('checks function arguments and judges structured return values independentl
   assert.equal((await submit('print only')).json().status, 'runtime_error');
 });
 
-test('compiles C++ once per submission and reuses the executable for every case', async (t) => {
+test('compiles C++ once per batch and reuses the executable for every case', async (t) => {
   const compiled: Array<{ source: string; functionName?: string }> = [];
   const executed: Array<{ language: Language; executable?: string }> = [];
   const { app } = createApp({
@@ -259,9 +259,10 @@ test('compiles C++ once per submission and reuses the executable for every case'
       compiled.push({ source, functionName: signature?.name });
       return { ok: true, executable: 'compiled-binary', stderr: '', durationMs: 40 };
     },
-    run: async (language, _source, input, options) => {
+    run: async (language, source, input, options) => {
       executed.push({ language, executable: options?.executable });
       const [nums, target] = JSON.parse(input) as [number[], number];
+      if (source === 'wrong first case' && target === 9) return { ...completed(''), returnValue: [0, 2] };
       const first = nums.findIndex((value, index) => nums.includes(target - value, index + 1));
       return { ...completed(''), returnValue: [first, nums.indexOf(target - nums[first], first + 1)] };
     },
@@ -290,6 +291,19 @@ test('compiles C++ once per submission and reuses the executable for every case'
   assert.deepEqual(compiled, [{ source: 'function source', functionName: 'twoSum' }]);
   assert.deepEqual(executed, Array(5).fill({ language: 'cpp', executable: 'compiled-binary' }));
   assert.equal(result.json().executable, undefined);
+
+  compiled.length = 0;
+  executed.length = 0;
+  const batch = await app.inject({
+    method: 'POST', url: url + '/run-all' + query, headers: localHeaders,
+    payload: { source: 'wrong first case' },
+  });
+  assert.equal(batch.statusCode, 200);
+  assert.deepEqual(batch.json().cases.map((testCase: { passed: boolean }) => testCase.passed), [false, true]);
+  assert.deepEqual(compiled, [{ source: 'wrong first case', functionName: 'twoSum' }]);
+  assert.deepEqual(executed, Array(2).fill({ language: 'cpp', executable: 'compiled-binary' }));
+  const after = await app.inject({ url: url + query, headers: { host } });
+  assert.equal(after.json().submissions.length, 1);
 });
 
 test('shows C++ compiler diagnostics and skips all cases when compilation fails', async (t) => {
@@ -310,6 +324,13 @@ test('shows C++ compiler diagnostics and skips all cases when compilation fails'
   assert.equal(response.json().status, 'compile_error');
   assert.equal(response.json().passed, 0);
   assert.match(response.json().diagnostics, /error: expected ;/);
+  const batch = await app.inject({
+    method: 'POST', url: id + '/run-all?language=cpp', headers: localHeaders,
+    payload: { source: 'int main()' },
+  });
+  assert.equal(batch.statusCode, 200);
+  assert.deepEqual(batch.json().cases, []);
+  assert.equal(batch.json().compileError.status, 'compile_error');
   const history = await app.inject({ url: id + '?language=cpp', headers: { host } });
   assert.equal(history.json().submissions[0].status, 'compile_error');
 });

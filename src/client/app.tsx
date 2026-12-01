@@ -2,7 +2,7 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api, errorText } from './api.ts';
 import { ImportScreen } from './import.tsx';
 import { isLanguage, languages } from '../domain.ts';
-import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const verdicts = {
@@ -10,6 +10,12 @@ const verdicts = {
   compile_error: 'Compile error', runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
   runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
 } as const;
+function caseLabel(testCase: RunBatchResult['cases'][number]) {
+  if (testCase.passed) return 'Passed';
+  const { status } = testCase.result;
+  return verdicts[status === 'completed' ? 'wrong_answer' : status];
+}
+
 const formatLabels = { stdio: 'Standard input and output', function: 'Function signature' } as const;
 
 const languageOptions = Object.keys(languages).filter(isLanguage);
@@ -127,11 +133,16 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const writes = useRef<Promise<void>>(Promise.resolve());
   const [example, setExample] = useState(problem.examples.length ? 0 : -1);
   const [customInput, setCustomInput] = useState('');
-  const [result, setResult] = useState<RunResult | null>(null);
+  const [singleResult, setSingleResult] = useState<RunResult | null>(null);
+  const [batch, setBatch] = useState<RunBatchResult | null>(null);
+  const [testCount, setTestCount] = useState(problem.testCount);
+  const selectedResult = batch?.cases[example];
+  const result = singleResult ?? batch?.compileError ?? selectedResult?.result;
+  const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
   const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
   const [panel, setPanel] = useState<'tests' | 'history'>('tests');
-  const [job, setJob] = useState<'run' | 'submit' | null>(null);
+  const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | null>(null);
   const [issue, setIssue] = useState('');
   const [runner, setRunner] = useState<RunnerAvailability | null>(null);
   const [checking, setChecking] = useState(true);
@@ -198,18 +209,30 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     setSaveStatus(value === saved.current ? 'Draft saved' : 'Unsaved changes');
   }
 
-  async function run(action: 'run' | 'submit') {
+  async function run(action: NonNullable<typeof job>) {
     if (job) return;
     setJob(action);
     setIssue('');
     try {
-      if (action === 'run') {
+      if (action === 'approve-examples') {
+        const approved = await api<{ testCount: number }>(endpoint + '/approve-examples', { method: 'POST' });
+        setTestCount(approved.testCount);
+      } else if (action === 'run' || action === 'run-all') {
         setPanel('tests');
         setNewSubmission(null);
-        setResult(await api<RunResult>(endpoint + '/run' + languageQuery, {
-          method: 'POST',
-          body: JSON.stringify({ source, input: example < 0 ? customInput : problem.examples[example].input }),
-        }));
+        setSingleResult(null);
+        setBatch(null);
+        if (action === 'run-all') {
+          if (example < 0) setExample(0);
+          setBatch(await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
+            method: 'POST', body: JSON.stringify({ source }),
+          }));
+        } else {
+          const input = example < 0 ? customInput : problem.examples[example].input;
+          setSingleResult(await api<RunResult>(endpoint + '/run' + languageQuery, {
+            method: 'POST', body: JSON.stringify({ source, input }),
+          }));
+        }
       } else {
         const submission = await api<Submission>(endpoint + '/submit' + languageQuery, {
           method: 'POST', body: JSON.stringify({ source }),
@@ -226,6 +249,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   }
 
   const chosen = example < 0 ? null : problem.examples[example];
+  const cannotRun = Boolean(navigating || job || !runner?.ready);
   async function afterSave(action: () => void) {
     if (navigating) return;
     setNavigating(true);
@@ -282,19 +306,37 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
                 </div>
                 <div className="actions">
-                  <button onClick={() => void run('run')} disabled={Boolean(navigating || job || !runner?.ready)}>{job === 'run' ? 'Running…' : 'Run'}</button>
-                  <button className="primary" onClick={() => void run('submit')} disabled={Boolean(navigating || job || !runner?.ready || !problem.testCount)}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                  <button onClick={() => void run('run')} disabled={cannotRun}>{job === 'run' ? 'Running…' : 'Run'}</button>
+                  {problem.examples.length > 0 && <button onClick={() => void run('run-all')} disabled={cannotRun}>
+                    {job === 'run-all' ? 'Running all…' : 'Run all'}
+                  </button>}
+                  <button className="primary" onClick={() => void run('submit')} disabled={cannotRun || !testCount}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
-              {!problem.testCount && <p className="quiet">This problem has no approved tests. Use Run to try your code.</p>}
+              {!testCount && <div className="actions test-approval">
+                <p className="quiet">Submit requires approved tests.</p>
+                {problem.examples.length > 0 && (
+                  <button disabled={Boolean(navigating || job)} onClick={() => void run('approve-examples')}>
+                    {job === 'approve-examples' ? 'Approving…' : 'Use examples for Submit'}
+                  </button>
+                )}
+              </div>}
               {panel === 'tests' ? (
                 <div className="test-area">
+                  {batch && !batch.compileError && (
+                    <p className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'} role="status">
+                      {passedCount}/{batch.cases.length} examples passed
+                    </p>
+                  )}
                   <label className="test-select">Test case<select value={example} disabled={Boolean(job)} onChange={(event) => {
                     setExample(Number(event.target.value));
-                    setResult(null);
+                    setSingleResult(null);
                   }}>
-                    {problem.examples.map((_, i) => <option key={i} value={i}>Example {i + 1}</option>)}
+                    {problem.examples.map((_, i) => {
+                      const outcome = batch?.cases[i];
+                      return <option key={i} value={i}>Example {i + 1}{outcome ? ' · ' + caseLabel(outcome) : ''}</option>;
+                    })}
                     <option value={-1}>Custom input</option>
                   </select></label>
                   {chosen ? <div className="io-grid">
@@ -309,12 +351,14 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                       <textarea id="custom-input" rows={3}
                         aria-describedby={signature ? 'argument-hint' : undefined}
                         placeholder={argumentExample} value={customInput} disabled={Boolean(job)}
-                        onChange={(event) => { setCustomInput(event.target.value); setResult(null); }} />
+                        onChange={(event) => { setCustomInput(event.target.value); setSingleResult(null); }} />
                     </div>
                   )}
                   {result && (
                     <div className="run-output" role="status">
-                      <h3 className={result.status === 'completed' ? 'good' : 'bad'}>{verdicts[result.status]}</h3>
+                      <h3 className={(selectedResult?.passed ?? (result.status === 'completed')) ? 'good' : 'bad'}>
+                        {selectedResult ? caseLabel(selectedResult) : verdicts[result.status]}
+                      </h3>
                       {result.message && <p>{result.message}</p>}
                       <div className="io-grid">
                         {signature ? (

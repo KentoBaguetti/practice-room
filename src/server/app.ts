@@ -4,7 +4,7 @@ import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isLanguage, languages } from '../domain.ts';
-import type { Example, FunctionSignature, Language, Problem, ProblemSummary, RunResult, RunnerAvailability, Verdict } from '../domain.ts';
+import type { Example, FunctionSignature, Language, Problem, ProblemSummary, RunBatchResult, RunResult, RunnerAvailability, Verdict } from '../domain.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
 import { compileCpp, runnerAvailability, runSolution } from './runner.ts';
@@ -159,6 +159,40 @@ export function createApp(options: Options) {
     } finally {
       busy = false;
     }
+  });
+
+  app.post<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/run-all', async (request, reply): Promise<RunBatchResult | FastifyReply> => {
+    const problem = findProblem(request.params.id);
+    if (!problem) return missing(reply);
+    const language = request.query.language ?? 'python';
+    if (!isLanguage(language)) return unsupported(reply);
+    const source = request.body?.source;
+    if (!validString(source, 16 * 1024)) return invalid(reply);
+    if (!problem.examples.length) return reply.code(422).send({ message: 'This problem has no visible examples to run.' });
+    if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
+    busy = true;
+    try {
+      const signature = getSignature(problem, language);
+      const compilation = language === 'cpp' ? await compile(source, signature) : undefined;
+      if (compilation && !compilation.ok) return { cases: [], compileError: compilation.result };
+      const cases: RunBatchResult['cases'] = [];
+      for (const example of problem.examples) {
+        const result = await execute(language, source, example.input, signature, compilation?.executable);
+        cases.push({ result, passed: asVerdict(result, example, signature) === 'accepted' });
+      }
+      return { cases };
+    } finally {
+      busy = false;
+    }
+  });
+
+  app.post<ProblemRoute>('/api/problems/:id/approve-examples', async (request, reply) => {
+    const { id } = request.params;
+    const problem = store.getProblem(id);
+    if (!problem) return missing(reply);
+    if (!problem.examples.length) return reply.code(422).send({ message: 'This problem has no visible examples to approve.' });
+    store.approveExamples(id);
+    return { testCount: judgingCases(store.getProblem(id) ?? problem).length };
   });
 
   app.post<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/submit', async (request, reply) => {
