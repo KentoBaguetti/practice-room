@@ -353,8 +353,10 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .codebase-editor-group { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .codebase-editor { flex: 1; }
 .codebase-test-result { flex: 0 1 auto; max-height: 38%; border-top: 1px solid var(--line); }
+.codebase-test-result .result-bar { padding-top: .3rem; }
 .codebase-test-result pre { margin-top: .4rem; }
-.codebase-helper-button[aria-expanded="true"] { background: var(--tint); }
+.codebase-pane-controls { display: flex; flex-wrap: wrap; gap: .35rem; }
+.codebase-pane-controls button[aria-expanded="true"] { color: var(--accent); background: var(--tint); }
 .codebase-helper { min-width: 0; }
 .codebase-helper:not([hidden]), .codebase-helper .interview-panel:not([hidden]) { display: flex; flex-direction: column; }
 .codebase-helper .interview-panel { flex: 1; min-height: 0; }
