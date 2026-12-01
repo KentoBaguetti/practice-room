@@ -40,6 +40,7 @@ Use the **Theme** menu in the header to choose System, Light, or Dark. Your brow
 
 - Choose Python, JavaScript, or C++ in the editor. Drafts and submission history are specific to the problem and language. The app upgrades existing records to Python in `data/practice.sqlite` on first start. JavaScript solutions use Node.js with CommonJS.
 - Open **Two Sum** to practice a function-signature problem. Implement `two_sum(nums, target)` in Python or `twoSum(nums, target)` in JavaScript or C++ and return the result array. In C++, use `std::vector<int>`. For custom arguments, use a JSON array in signature order, such as `[[2, 7, 11, 15], 9]`.
+- Open **Min Stack** to practice class design in Python. Implement the class in the editor. Each case calls its methods in order on a fresh instance and shows the expected and returned values by call. For custom input, use a JSON object such as `{"constructorArgs":[],"calls":[{"method":"push","args":[3]},{"method":"getMin","args":[]}]}`.
 - Use **Run** for the selected case or custom input. **Run all** checks every visible example and shows a pass count with the result for each case.
 - **Submit** checks the samples and hidden cases until the first failure. Standard input problems compare stdout with normalized line endings. Function problems compare integer or integer-array return values. The original **Pair Sum** remains available in standard input and output format.
 
@@ -86,6 +87,9 @@ npm run build
 The API tests in `tests/server/` cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
 
 ## Planned milestones
+
+- Class design import. Add Auto-detect and Class design choices before draft preview for pasted prompts and uploaded files. Keep test generation optional and allow review of the class API and call sequences before saving.
+- Class design support for JavaScript and C++ in separate changes.
 
 - More function-signature exercises. TypeScript is on hold.
 - Save an input as a test, queue a redo, and practice with a timed text interviewer.

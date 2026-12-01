@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
 import { languages } from '../domain.ts';
-import type { FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
+import type { ClassSignature, FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
-  python: 'practice-room-python:0.5',
+  python: 'practice-room-python:0.6',
   javascript: 'practice-room-javascript:0.5',
   cpp: 'practice-room-cpp:0.4',
 };
@@ -74,7 +74,7 @@ export async function runnerAvailability(language: Language): Promise<RunnerAvai
 export type RunnerJob = (
   | { phase: 'compile'; language: 'cpp'; source: string }
   | { phase: 'run'; language: 'cpp'; executable: string; input: string }
-  | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
+  | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string; classSignature?: ClassSignature }
 ) & { signature?: FunctionSignature };
 
 export interface WorkerResult extends RunResult {
@@ -83,6 +83,7 @@ export interface WorkerResult extends RunResult {
 
 async function runJob(job: RunnerJob): Promise<WorkerResult> {
   const { language, signature } = job;
+  const classSignature = 'classSignature' in job ? job.classSignature : undefined;
   const compiling = job.phase === 'compile';
   const memory = compiling ? '512m' : '256m';
   const scratch = language === 'cpp' ? 'exec,nosuid,nodev,size=16m' : 'noexec,nosuid,nodev,size=16m';
@@ -119,12 +120,20 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
     }
     if (ran.code === 0 && !ran.failure) {
       if (compiling) return { ...result('completed', '', ran.stderr), executable: ran.stdout };
-      if (!signature) return result('completed', ran.stdout, ran.stderr);
+      if (!signature && !classSignature) return result('completed', ran.stdout, ran.stderr);
       try {
+        if (classSignature) {
+          const { outputs, failedStep } = JSON.parse(ran.stdout);
+          if (!Array.isArray(outputs)) throw new TypeError('Expected class call outputs');
+          const outcome = failedStep === undefined
+            ? result('completed', '', ran.stderr)
+            : result('runtime_error', '', ran.stderr, failedStep === 0 ? 'The constructor failed.' : 'Call ' + failedStep + ' failed.');
+          return { ...outcome, returnValue: outputs, failedStep };
+        }
         const returnValue: unknown = JSON.parse(ran.stdout);
         return { ...result('completed', '', ran.stderr), returnValue };
       } catch {
-        return result('runtime_error', '', ran.stderr, 'The function did not produce a valid JSON return value.');
+        return result('runtime_error', '', ran.stderr, classSignature ? 'The class did not produce valid call results.' : 'The function did not produce a valid JSON return value.');
       }
     }
 

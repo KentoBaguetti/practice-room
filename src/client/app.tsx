@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
+import { ClassCase } from './class-case.tsx';
 import { ImportScreen } from './import.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { saveTheme } from './theme.ts';
@@ -19,7 +20,7 @@ function caseLabel(testCase: RunBatchResult['cases'][number]) {
   return verdicts[status === 'completed' ? 'wrong_answer' : status];
 }
 
-const formatLabels = { stdio: 'Standard input and output', function: 'Function signature' } as const;
+const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design' } as const;
 
 const languageOptions = Object.keys(languages).filter(isLanguage);
 const progressOptions: ProblemProgress[] = ['Unattempted', 'In progress', 'Solved'];
@@ -161,17 +162,21 @@ interface WorkspaceNavigation {
 }
 
 function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: string }) {
-  const { language, leave } = navigation;
+  const { language, selectLanguage, leave } = navigation;
   const [workspace, setWorkspace] = useState<ProblemWorkspace | null>(null);
   const [issue, setIssue] = useState('');
   useEffect(() => {
     let active = true;
     api<ProblemWorkspace>('/problems/' + encodeURIComponent(id) + '?language=' + language).then(
-      (data) => { if (active) setWorkspace(data); },
+      (data) => {
+        if (!active) return;
+        if (data.language && data.language !== language) selectLanguage(data.language);
+        else setWorkspace(data);
+      },
       (error) => { if (active) setIssue(errorText(error)); },
     );
     return () => { active = false; };
-  }, [id, language]);
+  }, [id, language, selectLanguage]);
 
   return workspace ? <Workspace data={workspace} {...navigation} /> : (
     <><Header wide onLibrary={leave} /><main className="workspace-page">
@@ -182,7 +187,8 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
 
 function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
-  const signature = problem.signature;
+  const { signature, classSignature } = problem;
+  const classInputExample = classSignature ? problem.examples[0]?.input : undefined;
   const [problemWidth, setProblemWidth] = useState<number>();
   const [editorHeight, setEditorHeight] = useState<number>();
   const argumentExample = signature
@@ -322,6 +328,8 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
 
   const chosen = problem.examples[example];
   const testTabs = [...problem.examples.keys(), -1];
+  const classMismatch = Boolean(classSignature && chosen && result?.status === 'completed'
+    && JSON.stringify(result.returnValue) !== JSON.stringify(JSON.parse(chosen.output)));
   const outputLabel = signature ? 'return value' : 'output';
 
   function moveBetweenCases(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -363,13 +371,21 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         <div className="workspace" style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
           <section className="prompt" id="problem-pane" aria-labelledby="statement">
             <h2 id="statement">Problem</h2><p className="problem-statement">{problem.statement}</p>
-            <h3>{signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
+            <h3>{classSignature ? 'Class API' : signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
+            {classSignature && <>
+              <code className="signature">{classSignature.name}({classSignature.constructorParameters.map(({ name, type }) => name + ': ' + type).join(', ')})</code>
+              {classSignature.methods.map(({ name, parameters, returnType }) => (
+                <code className="signature" key={name}>
+                  {name}({parameters.map((parameter) => parameter.name + ': ' + parameter.type).join(', ')}) → {returnType === 'void' ? 'None' : returnType}
+                </code>
+              ))}
+            </>}
             {signature && <code className="signature">{signature.style === 'solution' ? 'Solution.' : ''}{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
             <p>{problem.inputFormat}</p>
             {supplied.map((type) => <p className="node-guide" key={type}>
               Practice Room provides <code>{type}</code> with <code>{suppliedParameterGuide[type].fields}</code>.
             </p>)}
-            <h3>{signature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
+            <h3>{signature || classSignature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>
           <PaneDivider orientation="vertical" label="Resize problem pane" controls="problem-pane"
@@ -383,7 +399,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                     const next = event.target.value;
                     if (isLanguage(next)) void afterSave(() => selectLanguage(next));
                   }}>
-                    {languageOptions.map((option) => <option key={option} value={option}>{languages[option].label}</option>)}
+                    {(problem.supportedLanguages ?? languageOptions).map((option) => <option key={option} value={option}>{languages[option].label}</option>)}
                   </select>
                   <code>{languages[language].filename}</code>
                 </div>
@@ -458,18 +474,22 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   <section className="case-details" id="case-details" role="tabpanel"
                     aria-labelledby={'test-tab-' + testTabs.indexOf(example)}>
                     {chosen ? (
-                      <div className="case-value">
+                      !classSignature && <div className="case-value">
                         <h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre>
                       </div>
                     ) : (
                       <div>
-                        <label htmlFor="custom-input">{signature ? 'Arguments (JSON array)' : 'Input'}</label>
+                        <label htmlFor="custom-input">{classSignature ? 'Call sequence (JSON)' : signature ? 'Arguments (JSON array)' : 'Input'}</label>
+                        {classSignature && <p className="quiet" id="argument-hint">
+                          Enter a JSON object with <code>constructorArgs</code> and <code>calls</code>.
+                          Each call needs a <code>method</code> and an <code>args</code> array.
+                        </p>}
                         {signature && <p className="quiet" id="argument-hint">
                           Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
                           {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
                         </p>}
-                        <textarea id="custom-input" rows={3} aria-describedby={signature ? 'argument-hint' : undefined}
-                          placeholder={argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
+                        <textarea id="custom-input" rows={3} aria-describedby={signature || classSignature ? 'argument-hint' : undefined}
+                          placeholder={classInputExample ?? argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
                             setCustomInput(event.target.value);
                             setSingleRun(null);
                           }} />
@@ -477,13 +497,16 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                     )}
                     {result && (
                       <div className="case-verdict" role="status">
-                        <h3 className={(selectedResult?.passed ?? (result.status === 'completed')) ? 'good' : 'bad'}>
-                          {selectedResult ? caseLabel(selectedResult) : verdicts[result.status]}
+                        <h3 className={(selectedResult?.passed ?? (result.status === 'completed' && !classMismatch)) ? 'good' : 'bad'}>
+                          {selectedResult ? caseLabel(selectedResult) : classMismatch ? verdicts.wrong_answer : verdicts[result.status]}
                         </h3>
                         {result.message && <p>{result.message}</p>}
                       </div>
                     )}
-                    {(chosen || result?.status === 'completed') && <div className="io-grid">
+                    {classSignature && (chosen || result) && (
+                      <ClassCase signature={classSignature} example={chosen} input={customInput} result={result} />
+                    )}
+                    {!classSignature && (chosen || result?.status === 'completed') && <div className="io-grid">
                       {chosen && <div><h3>Expected {outputLabel}</h3><pre>{chosen.output}</pre></div>}
                       {result?.status === 'completed' && (
                         <div><h3>Your {outputLabel}</h3><pre>{signature ? JSON.stringify(result.returnValue) : result.stdout || 'No output'}</pre></div>

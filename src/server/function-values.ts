@@ -1,4 +1,4 @@
-import type { FunctionSignature, FunctionValueType, Language } from '../domain.ts';
+import type { FunctionParameter, FunctionSignature, FunctionValueType, Language } from '../domain.ts';
 
 export function matchesType(value: unknown, type: FunctionValueType, language: Language): boolean {
   const integer = (item: unknown) => typeof item === 'number' && Number.isSafeInteger(item)
@@ -62,11 +62,14 @@ function matchesParameter(value: unknown, type: string, language: Language): boo
   }
 }
 
+export function validParameterValues(values: unknown, parameters: FunctionParameter[], language: Language): values is unknown[] {
+  return Array.isArray(values) && values.length === parameters.length
+    && parameters.every(({ type }, index) => matchesParameter(values[index], type, language));
+}
+
 export function validArguments(input: string, signature: FunctionSignature, language: Language): boolean {
   try {
-    const values: unknown = JSON.parse(input);
-    return Array.isArray(values) && values.length === signature.parameters.length
-      && signature.parameters.every(({ type }, index) => matchesParameter(values[index], type, language));
+    return validParameterValues(JSON.parse(input), signature.parameters, language);
   } catch {
     return false;
   }

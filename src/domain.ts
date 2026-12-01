@@ -71,6 +71,21 @@ export interface FunctionSignature {
   style?: 'solution';
 }
 
+export interface ClassMethod extends Omit<FunctionSignature, 'returnType' | 'style'> {
+  returnType: FunctionValueType | 'void';
+}
+
+export interface ClassSignature {
+  name: string;
+  constructorParameters: FunctionParameter[];
+  methods: ClassMethod[];
+}
+
+export interface ClassSequence {
+  constructorArgs: unknown[];
+  calls: { method: string; args: unknown[] }[];
+}
+
 export function suppliedTypes(signature?: FunctionSignature) {
   return suppliedParameterTypes.filter((type) => signature?.parameters.some((parameter) => parameter.type === type));
 }
@@ -81,7 +96,8 @@ export interface ProblemSummary {
   difficulty: 'Easy' | 'Medium';
   topics: string[];
   progress: ProblemProgress;
-  format: 'stdio' | 'function';
+  format: 'stdio' | 'function' | 'class';
+  supportedLanguages?: Language[];
 }
 
 export interface Problem extends ProblemSummary {
@@ -93,6 +109,7 @@ export interface Problem extends ProblemSummary {
   starter: string;
   testCount: number;
   signature?: FunctionSignature;
+  classSignature?: ClassSignature;
 }
 
 export type RunStatus = 'completed' | 'compile_error' | 'runtime_error' | 'timeout' | 'output_limit' | 'runner_error';
@@ -101,6 +118,8 @@ export interface RunResult {
   status: RunStatus;
   stdout: string;
   returnValue?: unknown;
+  /** Zero identifies the constructor. Method calls are numbered from one. */
+  failedStep?: number;
   stderr: string;
   durationMs: number;
   message?: string;
@@ -127,6 +146,7 @@ export interface Submission {
 }
 
 export interface ProblemWorkspace {
+  language?: Language;
   problem: Problem;
   draft: string | null;
   submissions: Submission[];

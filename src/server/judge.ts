@@ -1,7 +1,7 @@
 import { isDeepStrictEqual } from 'node:util';
-import type { Example, FunctionSignature, Language, RunResult, Verdict } from '../domain.ts';
+import type { ClassSequence, ClassSignature, Example, FunctionSignature, Language, RunResult, Verdict } from '../domain.ts';
 import { matchesType } from './function-values.ts';
-import type { compileCpp, runSolution } from './runner.ts';
+import type { RunOptions, compileCpp, runSolution } from './runner.ts';
 
 type JudgedVerdict = Exclude<Verdict, 'running' | 'interrupted'>;
 
@@ -20,9 +20,9 @@ function normalize(output: string): string {
   return output.replaceAll('\r\n', '\n').replace(/\n$/, '');
 }
 
-function verdict(result: RunResult, example: Example, signature?: FunctionSignature): JudgedVerdict {
+function verdict(result: RunResult, example: Example, structured: boolean): JudgedVerdict {
   if (result.status !== 'completed') return result.status;
-  const matches = signature
+  const matches = structured
     ? isDeepStrictEqual(result.returnValue, JSON.parse(example.output))
     : normalize(result.stdout) === normalize(example.output);
   return matches ? 'accepted' : 'wrong_answer';
@@ -35,11 +35,35 @@ function runnerFailure() {
   };
 }
 
+function checkClassReturns(result: RunResult, input: string, signature: ClassSignature, language: Language): RunResult {
+  const { calls } = JSON.parse(input) as ClassSequence;
+  const values = result.returnValue;
+  if (!Array.isArray(values) || values.length !== calls.length) return runnerFailure();
+
+  const methods = new Map(signature.methods.map(({ name, returnType }) => [name, returnType]));
+  const failedIndex = calls.findIndex(({ method }, index) => {
+    const expected = methods.get(method);
+    if (expected === 'void') return values[index] !== null;
+    return !expected || !matchesType(values[index], expected, language);
+  });
+  if (failedIndex === -1) return result;
+
+  const method = calls[failedIndex].method;
+  const expected = methods.get(method);
+  return {
+    ...result, status: 'runtime_error', failedStep: failedIndex + 1,
+    message: method + '() must return ' + (expected === 'void' ? 'None.' : 'a value of type ' + expected + '.'),
+  };
+}
+
 export function createJudge(run: typeof runSolution, compile: typeof compileCpp) {
-  async function runCase(language: Language, source: string, input: string, signature?: FunctionSignature, executable?: string) {
+  async function runCase(language: Language, source: string, input: string, options: RunOptions) {
     try {
-      const result = await run(language, source, input, { signature, executable });
-      if (signature && result.status === 'completed' && !matchesType(result.returnValue, signature.returnType, language)) {
+      const { signature, classSignature } = options;
+      const result = await run(language, source, input, options);
+      if (result.status !== 'completed') return result;
+      if (classSignature) return checkClassReturns(result, input, classSignature, language);
+      if (signature && !matchesType(result.returnValue, signature.returnType, language)) {
         return { ...result, status: 'runtime_error', message: 'Return a value of type ' + signature.returnType + '.' } as const;
       }
       return result;
@@ -49,11 +73,12 @@ export function createJudge(run: typeof runSolution, compile: typeof compileCpp)
   }
 
   async function evaluateCases({
-    language, source, signature, examples, stopOnFailure,
+    language, source, signature, classSignature, examples, stopOnFailure,
   }: {
     language: Language;
     source: string;
     signature?: FunctionSignature;
+    classSignature?: ClassSignature;
     examples: Example[];
     stopOnFailure: boolean;
   }): Promise<JudgedBatch> {
@@ -67,8 +92,8 @@ export function createJudge(run: typeof runSolution, compile: typeof compileCpp)
 
     let durationMs = compilation?.durationMs ?? 0;
     for (const example of examples) {
-      const result = await runCase(language, source, example.input, signature, compilation?.executable);
-      const outcome = verdict(result, example, signature);
+      const result = await runCase(language, source, example.input, { signature, classSignature, executable: compilation?.executable });
+      const outcome = verdict(result, example, Boolean(signature || classSignature));
       cases.push({ result, verdict: outcome });
       durationMs += result.durationMs;
       if (stopOnFailure && outcome !== 'accepted') break;

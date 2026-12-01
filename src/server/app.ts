@@ -12,6 +12,7 @@ import { createImportAgent } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
 import { registerImportRoutes } from './import-routes.ts';
 import { validArguments } from './function-values.ts';
+import { classSequence } from './class-values.ts';
 import { createJudge } from './judge.ts';
 
 interface Options {
@@ -37,8 +38,12 @@ function missing(reply: FastifyReply) {
   return reply.code(404).send({ message: 'Problem not found.' });
 }
 
-function unsupported(reply: FastifyReply) {
-  return reply.code(400).send({ message: 'Choose a supported language: ' + Object.values(languages).map(({ label }) => label).join(', ') + '.' });
+function availableLanguages(problem: SeedProblem) {
+  return Object.keys(problem.starters).filter(isLanguage);
+}
+
+function unsupported(reply: FastifyReply, options = Object.keys(languages).filter(isLanguage)) {
+  return reply.code(400).send({ message: 'Choose a supported language: ' + options.map((language) => languages[language].label).join(', ') + '.' });
 }
 
 function invalid(reply: FastifyReply) {
@@ -68,7 +73,12 @@ export function createApp(options: Options) {
 
   function summary(problem: SeedProblem): ProblemSummary {
     const { id, title, difficulty, topics } = problem;
-    return { id, title, difficulty, topics, progress: store.progress(id), format: problem.signature ? 'function' : 'stdio' };
+    const supported = availableLanguages(problem);
+    const format = problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
+    return {
+      id, title, difficulty, topics, progress: store.progress(id), format,
+      ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),
+    };
   }
 
   function getSignature(problem: SeedProblem, language: Language): FunctionSignature | undefined {
@@ -87,11 +97,11 @@ export function createApp(options: Options) {
     }
   }
 
-  function details(problem: SeedProblem, language: Language): Problem {
-    const { statement, inputFormat, outputFormat, constraints, examples, starters } = problem;
+  function details(problem: SeedProblem, language: Language, starter: string): Problem {
+    const { statement, inputFormat, outputFormat, constraints, examples, classSignature } = problem;
     return {
       ...summary(problem), statement, inputFormat, outputFormat, constraints, examples,
-      starter: starters[language], signature: getSignature(problem, language), testCount: judgingCases(problem).length,
+      starter, signature: getSignature(problem, language), classSignature, testCount: judgingCases(problem).length,
     };
   }
 
@@ -120,7 +130,16 @@ export function createApp(options: Options) {
     if (!problem) return missing(reply);
     const language = request.query.language ?? 'python';
     if (!isLanguage(language)) return unsupported(reply);
-    return { problem: details(problem, language), draft: store.getDraft(problem.id, language), submissions: store.submissions(problem.id, language) };
+    const supported = availableLanguages(problem);
+    const selected = supported.includes(language) ? language : supported[0];
+    const starter = problem.starters[selected];
+    if (starter === undefined) return unsupported(reply, supported);
+    return {
+      problem: details(problem, selected, starter),
+      draft: store.getDraft(problem.id, selected),
+      submissions: store.submissions(problem.id, selected),
+      ...(selected !== language && { language: selected }),
+    };
   });
 
   app.delete<ProblemRoute>('/api/problems/:id', async (request, reply) => {
@@ -135,7 +154,8 @@ export function createApp(options: Options) {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
     const language = request.query.language ?? 'python';
-    if (!isLanguage(language)) return unsupported(reply);
+    const supported = availableLanguages(problem);
+    if (!isLanguage(language) || !supported.includes(language)) return unsupported(reply, supported);
     const source = request.body?.source;
     if (!validString(source, 16 * 1024)) return invalid(reply);
     store.saveDraft(problem.id, language, source);
@@ -146,7 +166,8 @@ export function createApp(options: Options) {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
     const language = request.query.language ?? 'python';
-    if (!isLanguage(language)) return unsupported(reply);
+    const supported = availableLanguages(problem);
+    if (!isLanguage(language) || !supported.includes(language)) return unsupported(reply, supported);
     const { source, input } = request.body ?? {};
     if (!validString(source, 16 * 1024) || !validString(input, 12 * 1024)) return invalid(reply);
     const signature = getSignature(problem, language);
@@ -157,20 +178,25 @@ export function createApp(options: Options) {
       const message = ['Enter a JSON array of arguments in order (' + parameters + ').' + range, ...hints].join(' ');
       return reply.code(400).send({ message });
     }
-    return withRunner(reply, () => judge.runCase(language, source, input, signature));
+    const classSignature = problem.classSignature;
+    if (classSignature && !classSequence(input, classSignature, language)) {
+      return reply.code(400).send({ message: 'Enter a JSON object with constructorArgs and calls. Each call needs a declared method and its arguments in args.' });
+    }
+    return withRunner(reply, () => judge.runCase(language, source, input, { signature, classSignature }));
   });
 
   app.post<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/run-all', async (request, reply): Promise<RunBatchResult | FastifyReply> => {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
     const language = request.query.language ?? 'python';
-    if (!isLanguage(language)) return unsupported(reply);
+    const supported = availableLanguages(problem);
+    if (!isLanguage(language) || !supported.includes(language)) return unsupported(reply, supported);
     const source = request.body?.source;
     if (!validString(source, 16 * 1024)) return invalid(reply);
     if (!problem.examples.length) return reply.code(422).send({ message: 'This problem has no visible examples to run.' });
     return withRunner(reply, async () => {
       const signature = getSignature(problem, language);
-      const batch = await judge.evaluateCases({ language, source, signature, examples: problem.examples, stopOnFailure: false });
+      const batch = await judge.evaluateCases({ language, source, signature, classSignature: problem.classSignature, examples: problem.examples, stopOnFailure: false });
       return {
         cases: batch.cases.map(({ result, verdict }) => ({ result, passed: verdict === 'accepted' })),
         ...(batch.compileError && { compileError: batch.compileError }),
@@ -191,7 +217,8 @@ export function createApp(options: Options) {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
     const language = request.query.language ?? 'python';
-    if (!isLanguage(language)) return unsupported(reply);
+    const supported = availableLanguages(problem);
+    if (!isLanguage(language) || !supported.includes(language)) return unsupported(reply, supported);
     const source = request.body?.source;
     if (!validString(source, 16 * 1024)) return invalid(reply);
     const cases = judgingCases(problem);
@@ -201,7 +228,7 @@ export function createApp(options: Options) {
       const submission = store.begin(problem.id, language, source, cases.length);
       let batch;
       try {
-        batch = await judge.evaluateCases({ language, source, signature, examples: cases, stopOnFailure: true });
+        batch = await judge.evaluateCases({ language, source, signature, classSignature: problem.classSignature, examples: cases, stopOnFailure: true });
       } catch {
         return store.finish(submission.id, 'runner_error', 0, 0);
       }
