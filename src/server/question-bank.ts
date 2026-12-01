@@ -1,5 +1,23 @@
 import { dirname, join } from 'node:path';
 import type { DatabaseSync } from 'node:sqlite';
+import type { StarterProject } from './problems.ts';
+
+function isRelativeProjectPath(path: string) {
+  return !/[\\:\x00-\x1f\x7f]/.test(path)
+    && path.split('/').every((segment) => segment.trim() && segment !== '.' && segment !== '..');
+}
+
+export function validateStarterProject({ directory, revision, entryFile }: StarterProject) {
+  if (!isRelativeProjectPath(directory)) {
+    throw new Error('Starter project directory must be a relative path under starter-projects/.');
+  }
+  if (!revision.trim()) {
+    throw new Error('Starter project revision is required.');
+  }
+  if (entryFile !== undefined && !isRelativeProjectPath(entryFile)) {
+    throw new Error('Starter project entry file must be relative to the project directory.');
+  }
+}
 
 // Four-byte SQLite application identifier for a shareable question bank.
 const QUESTION_BANK_ID = 0x50525142;

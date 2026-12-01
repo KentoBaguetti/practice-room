@@ -1,6 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
-import { migrateQuestionBank, questionBankPath } from './question-bank.ts';
+import { migrateQuestionBank, questionBankPath, validateStarterProject } from './question-bank.ts';
 import type { SeedProblem } from './problems.ts';
 import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
 
@@ -169,6 +169,7 @@ export function openStore(path: string) {
   return {
     interviews,
     addProblem(problem: SeedProblem, companies: string[] = []) {
+      if (problem.starterProject) validateStarterProject(problem.starterProject);
       db.exec('BEGIN IMMEDIATE');
       try {
         addProblem.run(problem.id, JSON.stringify(problem));

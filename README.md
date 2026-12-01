@@ -104,6 +104,8 @@ npm run export:questions -- question-bank/questions.sqlite
 
 Set `PRACTICE_ROOM_DATA_DIR` for the command if you run the app with a custom data directory. An existing destination is protected from replacement. A checkout with a tracked question bank is ready to use. For a standalone copy, place it at `data/questions.sqlite` before first startup, or restore it into your selected data directory while the app is stopped. SQLite files are binary in Git.
 
+Question definitions can carry an optional `starterProject` reference for a future multi-file interview. It records a directory relative to `starter-projects/`, a revision, and an optional `entryFile` relative to the project directory. The question bank and its exports contain the references. The project files belong in Git. A future change will open an isolated copy of the referenced directory for each attempt.
+
 ## Text interviews
 
 Open **Interviewer** in a problem workspace. Start by describing your approach, or use **Include current code** to share an editor snapshot with your next message. Use **New interview** to start a fresh session.

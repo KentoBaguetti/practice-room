@@ -23,6 +23,29 @@ test('moves legacy questions to a shareable database and keeps drafts, submissio
   };
   const state = openStore(local);
   state.addProblem(seed, ['Company One']);
+  const project = {
+    ...seed,
+    id: 'project-sample',
+    title: 'Fix duplicate notifications',
+    starters: {},
+    starterProject: {
+      directory: 'python/duplicate-notifications',
+      revision: 'fixture-v1',
+      entryFile: 'src/worker.py',
+    },
+  };
+  for (const [overrides, error] of [
+    [{ directory: '../other-project' }, /Starter project directory/],
+    [{ directory: '/absolute' }, /Starter project directory/],
+    [{ revision: '' }, /Starter project revision/],
+    [{ entryFile: '../other-project/worker.py' }, /Starter project entry file/],
+  ] as const) {
+    assert.throws(() => state.addProblem({
+      ...project,
+      starterProject: { ...project.starterProject, ...overrides },
+    }), error);
+  }
+  state.addProblem(project);
   state.saveDraft(id, 'python', 'PRIVATE DRAFT');
   const submission = state.begin(id, 'python', 'PRIVATE SUBMISSION', 1);
   state.finish(submission.id, 'accepted', 1, 1);
@@ -69,7 +92,7 @@ test('moves legacy questions to a shareable database and keeps drafts, submissio
     try {
       const tables = exportedBank.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
       assert.deepEqual(tables.map(({ name }) => name), ['imported_problems', 'problem_companies']);
-      assert.equal(exportedBank.prepare('SELECT count(*) AS count FROM imported_problems').get()?.count, 1);
+      assert.equal(exportedBank.prepare('SELECT count(*) AS count FROM imported_problems').get()?.count, 2);
     } finally {
       exportedBank.close();
     }
@@ -82,6 +105,8 @@ test('moves legacy questions to a shareable database and keeps drafts, submissio
     try {
       assert.equal(existsSync(freshPractice), true);
       assert.equal(restored.getProblem(id)?.title, seed.title);
+      assert.equal(restored.getProblem(id)?.starterProject, undefined);
+      assert.deepEqual(restored.getProblem(project.id)?.starterProject, project.starterProject);
       assert.deepEqual(restored.companies(id), ['Company One']);
       assert.equal(restored.getDraft(id, 'python'), null);
       assert.deepEqual(restored.submissions(id, 'python'), []);
