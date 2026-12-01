@@ -14,9 +14,11 @@ Follow these defaults unless Kentaro explicitly requests a different scope.
 
 ### PR descriptions and vault records
 
-Kentaro recorded this preference on 2026-11-18. Use [PR #17](https://github.com/KentoBaguetti/cournot-game/pull/17) as the model for future PR descriptions. The outline below stands on its own if GitHub is unavailable. Scale the detail to the change and mirror the PR's agenda, completion state, commits, validation, and follow-up in its Obsidian vault progress record.
+Kentaro recorded this preference on 2026-11-18. Use [PR #17](https://github.com/KentoBaguetti/cournot-game/pull/17) as the model for future PR descriptions. The outline below stands on its own if GitHub is unavailable. Scale the detail to the change.
 
-- **Context and branches.** Explain the concrete problem and resulting behavior so a reviewer can understand it without the conversation. Name the source and target branches. In the vault, also record the PR title, URL or number, current status, and the coding agent's prompt or goal with secrets omitted. Update the goal if the scope changes.
+When a connected Obsidian vault is accessible, mirror the PR's agenda, completion state, commits, validation, and follow-up in its vault progress record. Otherwise, use the PR description as the record and follow the same PR and commit rules.
+
+- **Context and branches.** Explain the concrete problem and resulting behavior so a reviewer can understand it without the conversation. Name the source and target branches. When keeping a vault record, also include the PR title, URL or number, current status, and the coding agent's prompt or goal with secrets omitted. Update the goal if the scope changes.
 - **Agenda and completion.** Combine intended changes and acceptance checks in a checklist. Check implemented or verified items with a short explanation and relevant commit or file references. Leave pending browser and integration checks, blockers, and deferred work unchecked. Track implementation and verification separately.
 - **Commits.** List short hashes and meaningful summaries of the reviewable steps.
 - **Validation.** List the exact commands run and their outcomes. Include test counts, meaningful warnings, manual verification, and any pending checks. Judge completion by the required verification and report only checks that ran.
