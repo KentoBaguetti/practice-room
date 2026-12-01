@@ -75,7 +75,7 @@ For a direct run on your Mac, use `npm run codex:start` after building, or `npm 
 
 ## Agent prompts
 
-Edit the Markdown files in `src/server/agent-prompts/`. `problem-draft.md` defines the import response and `test-cases.md` defines the optional test generation response. Both use `function-cases.md` for argument encoding. The server loads them at startup. Rebuild the app image after editing prompts when using Compose.
+Edit the Markdown files in `src/server/agent-prompts/`. `problem-draft.md` defines the import response and `test-cases.md` defines the optional test generation response. The import prompts share `function-cases.md` and `class-cases.md` for argument encoding. `interviewer.md` defines how the interviewer runs a conversation. The server loads them at startup. Rebuild the app image after editing prompts when using Compose.
 
 ## Development checks
 
@@ -87,7 +87,14 @@ npm run build
 
 The API tests in `tests/server/` cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
 
+## Text interviews
+
+Open **Interviewer** in a problem workspace. Start by describing your approach, or use **Include current code** to share an editor snapshot with your next message. Use **New interview** to start a fresh session.
+
+The host bridge uses your signed-in Codex CLI. Practice Room saves the transcript and Codex session ID in its SQLite database. Codex keeps the resumable thread in its local session storage and uses a stable interview directory under the app's data directory. Keep both when backing up interviews. Problem imports and test generation use ephemeral Codex runs.
+
 ## Planned milestones
 
 - More function-signature exercises. TypeScript is on hold.
-- Save an input as a test, queue a redo, and practice with a timed text interviewer.
+- Save an input as a test, queue a redo, and add a timer and debrief to text interviews.
+- Settings in the library, with problem count and local storage usage.

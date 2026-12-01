@@ -3,6 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ClassCase } from './class-case.tsx';
 import { ImportScreen } from './import.tsx';
+import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { saveTheme } from './theme.ts';
 import { functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
@@ -222,7 +223,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
   const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
-  const [panel, setPanel] = useState<'tests' | 'history'>('tests');
+  const [panel, setPanel] = useState<'tests' | 'history' | 'interview'>('tests');
   const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | null>(null);
   const [issue, setIssue] = useState('');
   const [runner, setRunner] = useState<RunnerAvailability | null>(null);
@@ -424,6 +425,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                 <div className="segmented" aria-label="Results view">
                   <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Test cases</button>
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
+                  <button aria-pressed={panel === 'interview'} onClick={() => setPanel('interview')}>Interviewer</button>
                 </div>
                 <div className="actions" aria-label="Code actions">
                   <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
@@ -437,7 +439,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
-              {!testCount && <div className="actions test-approval">
+              {panel !== 'interview' && !testCount && <div className="actions test-approval">
                 <p className="quiet">Submit requires approved tests.</p>
                 {problem.examples.length > 0 && (
                   <button disabled={Boolean(navigating || job)} onClick={() => void run('approve-examples')}>
@@ -525,7 +527,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                     </div>}
                   </section>
                 </div>
-              ) : (
+              ) : panel === 'history' && (
                 <section className="history" aria-label={languageName + ' submission history'}>
                   {newSubmission && <p className={newSubmission.status === 'accepted' ? 'good' : 'bad'} role="status">
                     {verdicts[newSubmission.status]} · {newSubmission.passed}/{newSubmission.total} cases passed
@@ -542,6 +544,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   </ul> : <p className="quiet">Submit a solution to see your results here.</p>}
                 </section>
               )}
+              <InterviewPanel problemId={problem.id} language={language} source={source} shown={panel === 'interview'} />
             </div>
           </section>
         </div>

@@ -185,6 +185,16 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
   gap: .45rem; font-size: .88rem; padding: .45rem 0; border-bottom: 1px solid var(--line);
 }
 .history time { color: var(--quiet); }
+.interview-panel:not([hidden]) { display: grid; gap: .7rem; padding-top: .7rem; font-size: .88rem; }
+.interview-settings { display: flex; flex-wrap: wrap; align-items: end; gap: .5rem; }
+.interview-settings label, .interview-form > label { display: grid; gap: .25rem; font-weight: 600; }
+.interview-settings :is(input, select) { min-width: 0; max-width: 100%; }
+.interview-log { display: grid; gap: .45rem; list-style: none; padding: 0; margin: 0; max-height: 18rem; overflow: auto; }
+.interview-message { background: var(--paper); border-radius: 6px; padding: .5rem .65rem; overflow-wrap: anywhere; }
+.interview-message p { white-space: pre-wrap; margin-top: .15rem; }
+.interview-form { display: grid; gap: .45rem; }
+.interview-share { display: flex; align-items: center; gap: .35rem; }
+
 @media (max-width: 760px) {
   .workspace-page { height: auto; min-height: 0; }
   .workspace { grid-template-columns: minmax(0, 1fr); }
