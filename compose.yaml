@@ -11,7 +11,7 @@ services:
     pull_policy: build
     build:
       context: .
-      dockerfile: Dockerfile.app
+      dockerfile: docker/app.Dockerfile
     init: true
     healthcheck:
       test:
@@ -54,18 +54,18 @@ services:
     image: practice-room-python:0.5
     build:
       context: .
-      dockerfile: Dockerfile
+      dockerfile: docker/python.Dockerfile
 
   javascript-image:
     <<: *runner-image
     image: practice-room-javascript:0.5
     build:
       context: .
-      dockerfile: Dockerfile.javascript
+      dockerfile: docker/javascript.Dockerfile
 
   cpp-image:
     <<: *runner-image
     image: practice-room-cpp:0.4
     build:
       context: .
-      dockerfile: Dockerfile.cpp
+      dockerfile: docker/cpp.Dockerfile

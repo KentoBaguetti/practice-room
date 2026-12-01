@@ -15,9 +15,9 @@
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test src/server/*.test.ts",
-    "setup:runner": "docker build -t practice-room-python:0.5 . && npm run setup:runner:javascript && npm run setup:runner:cpp",
-    "setup:runner:javascript": "docker build -f Dockerfile.javascript -t practice-room-javascript:0.5 .",
-    "setup:runner:cpp": "docker build -f Dockerfile.cpp -t practice-room-cpp:0.4 ."
+    "setup:runner": "docker build -f docker/python.Dockerfile -t practice-room-python:0.5 . && npm run setup:runner:javascript && npm run setup:runner:cpp",
+    "setup:runner:javascript": "docker build -f docker/javascript.Dockerfile -t practice-room-javascript:0.5 .",
+    "setup:runner:cpp": "docker build -f docker/cpp.Dockerfile -t practice-room-cpp:0.4 ."
   },
   "dependencies": {
     "@fastify/static": "11.0.0",
