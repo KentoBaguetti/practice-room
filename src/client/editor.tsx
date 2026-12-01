@@ -28,7 +28,10 @@ monaco.editor.defineTheme('practice-room', {
   },
 });
 
-export function Editor({ initialValue, language, onChange }: { initialValue: string; language: Language; onChange: (value: string) => void }) {
+export function Editor({ initialValue, language, onChange, label, readOnly = false }: {
+  initialValue: string; language: Language | 'plaintext'; onChange: (value: string) => void; label?: string; readOnly?: boolean;
+}) {
+  const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const target = useRef<HTMLDivElement>(null);
   const onEdit = useRef(onChange);
   onEdit.current = onChange;
@@ -41,7 +44,7 @@ export function Editor({ initialValue, language, onChange }: { initialValue: str
       model,
       theme: 'practice-room',
       automaticLayout: true,
-      ariaLabel: languages[language].label + ' solution',
+      ariaLabel: label ?? (language === 'plaintext' ? 'Text editor' : languages[language].label + ' solution'),
       fontFamily: 'SFMono-Regular, Consolas, monospace',
       fontSize: 14,
       lineHeight: 24,
@@ -51,12 +54,15 @@ export function Editor({ initialValue, language, onChange }: { initialValue: str
       wordWrap: 'on',
       padding: { top: 15, bottom: 12 },
     });
+    instance.current = editor;
     const subscription = model.onDidChangeContent(() => onEdit.current(model.getValue()));
     return () => {
       subscription.dispose();
+      instance.current = null;
       editor.dispose();
       model.dispose();
     };
-  }, [language]);
+  }, [language, label]);
+  useEffect(() => instance.current?.updateOptions({ readOnly }), [label, language, readOnly]);
   return <div ref={target} className="code-editor" />;
 }

@@ -118,7 +118,8 @@ export interface ProblemSummary {
   companies: string[];
   topics: string[];
   progress: ProblemProgress;
-  format: 'stdio' | 'function' | 'class';
+  format: 'stdio' | 'function' | 'class' | 'codebase';
+  aiAssisted?: boolean;
   supportedLanguages?: Language[];
 }
 
@@ -172,6 +173,21 @@ export interface ProblemWorkspace {
   problem: Problem;
   draft: string | null;
   submissions: Submission[];
+}
+
+export interface CodebaseAttempt {
+  id: string;
+  revision: string;
+  entryFile: string | null;
+}
+
+export interface CodebaseWorkspace {
+  problem: ProblemSummary & { statement: string };
+  attempts: CodebaseAttempt[];
+}
+
+export interface CodebaseFiles {
+  files: string[];
 }
 
 export interface RunnerAvailability {

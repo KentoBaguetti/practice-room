@@ -17,5 +17,6 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src/domain.ts /app/src/import-domain.ts /app/src/interview-domain.ts ./src/
 COPY --from=build /app/src/server ./src/server
+COPY starter-projects ./starter-projects
 EXPOSE 4174
 CMD ["node", "src/server/index.ts"]
