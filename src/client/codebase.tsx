@@ -65,6 +65,7 @@ export function CodebaseScreen({ data, header }: {
   const [action, setAction] = useState<'save' | 'run' | null>(null);
   const [testResult, setTestResult] = useState<RunResult | null>(null);
   const [showTests, setShowTests] = useState(false);
+  const [testView, setTestView] = useState<'suite' | 'output'>('suite');
   const [showHelper, setShowHelper] = useState(false);
   const [showProblem, setShowProblem] = useState(true);
   const [sideBySide, setSideBySide] = useState(() => window.matchMedia(wideHelper).matches);
@@ -73,10 +74,10 @@ export function CodebaseScreen({ data, header }: {
   const [editorHeight, setEditorHeight] = useState<number>();
   const problemToggle = useRef<HTMLButtonElement>(null);
   const helperToggle = useRef<HTMLButtonElement>(null);
-  const testsToggle = useRef<HTMLButtonElement>(null);
   const [issue, setIssue] = useState('');
   const dirty = [...docs.values()].some(({ source, saved }) => source !== saved);
   const active = selected ? docs.get(selected) : undefined;
+  const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
   const helperOpen = problem.aiAssisted === true && showHelper;
   const helperOnRight = helperOpen && sideBySide;
   const workbenchMinimum = editorMinimum + (helperOnRight ? helperMinimum + dividerSize : 0);
@@ -204,6 +205,7 @@ export function CodebaseScreen({ data, header }: {
     setIssue('');
     if (next === 'run') {
       setShowTests(true);
+      setTestView('output');
       setTestResult(null);
     }
     try {
@@ -245,8 +247,6 @@ export function CodebaseScreen({ data, header }: {
           {attempt && <div className="codebase-pane-controls" role="group" aria-label="Workspace panes">
             <button ref={problemToggle} aria-expanded={showProblem} aria-controls="codebase-problem"
               onClick={() => setShowProblem(!showProblem)}>Problem</button>
-            {problem.canRunTests && <button ref={testsToggle} aria-expanded={showTests} aria-controls="codebase-tests"
-              onClick={() => setShowTests(!showTests)}>Tests</button>}
             {problem.aiAssisted && <button ref={helperToggle} aria-expanded={helperOpen} aria-controls="codebase-helper"
               onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
           </div>}
@@ -313,24 +313,35 @@ export function CodebaseScreen({ data, header }: {
               </Suspense>}
               {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
             </div>
-            {problem.canRunTests && <section id="codebase-tests" className="results codebase-test-result" hidden={!showTests}
-              aria-labelledby="codebase-tests-heading">
-              <div className="codebase-pane-heading">
-                <h2 id="codebase-tests-heading">Tests</h2>
-                <button className="plain" aria-label="Close tests pane" title="Close tests pane" onClick={() => {
-                  setShowTests(false);
-                  testsToggle.current?.focus();
-                }}>×</button>
-              </div>
-              {testResult ? <>
-                <div className="result-bar">
-                  <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
-                  <span className="quiet">{testResult.durationMs} ms</span>
+            {problem.canRunTests && <section id="codebase-tests" className="results codebase-test-result" aria-label="Project tests">
+              <div className="codebase-test-toolbar">
+                <div className="segmented" role="group" aria-label="Test views">
+                  <button aria-pressed={showTests && testView === 'suite'} aria-controls="codebase-test-content"
+                    onClick={() => { setTestView('suite'); setShowTests(true); }}>Suite</button>
+                  <button aria-pressed={showTests && testView === 'output'} aria-controls="codebase-test-content"
+                    onClick={() => { setTestView('output'); setShowTests(true); }}>Results</button>
                 </div>
-                {testResult.message && <p>{testResult.message}</p>}
-                {(testResult.stdout || testResult.stderr) && <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>}
-              </> : action === 'run' ? <p className="quiet" role="status">Running project tests…</p>
-                : <p className="quiet">Use Run tests to check your code against the project suite.</p>}
+                <button className="plain" aria-controls="codebase-test-content" aria-expanded={showTests}
+                  onClick={() => setShowTests(!showTests)}>{showTests ? 'Collapse tests' : 'Expand tests'}</button>
+              </div>
+              <div id="codebase-test-content" className="codebase-test-content" hidden={!showTests}>
+                {testView === 'suite' ? <>
+                  <p className="quiet">Run tests checks the project’s Python test suite.</p>
+                  {testFiles.length > 0 && <ul className="codebase-test-files" aria-label="Test files">
+                    {testFiles.map((path) => <li key={path}>
+                      <button className="plain" disabled={loading || action !== null} onClick={() => openFile(path)}>{path}</button>
+                    </li>)}
+                  </ul>}
+                </> : testResult ? <>
+                  <div className="result-bar">
+                    <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
+                    <span className="quiet">{testResult.durationMs} ms</span>
+                  </div>
+                  {testResult.message && <p>{testResult.message}</p>}
+                  {(testResult.stdout || testResult.stderr) && <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>}
+                </> : action === 'run' ? <p className="quiet" role="status">Running project tests…</p>
+                  : <p className="quiet">Run tests to see the results here.</p>}
+              </div>
             </section>}
           </div>
           {helperOpen && <PaneDivider key={helperOnRight ? 'right' : 'below'} orientation={helperOnRight ? 'vertical' : 'horizontal'}

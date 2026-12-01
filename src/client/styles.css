@@ -352,8 +352,30 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 }
 .codebase-editor-group { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
 .codebase-editor { flex: 1; }
-.codebase-test-result { flex: 0 1 auto; max-height: 38%; border-top: 1px solid var(--line); }
-.codebase-test-result .result-bar { padding-top: .3rem; }
+.codebase-test-result {
+  display: flex;
+  flex-direction: column;
+  flex: 0 1 auto;
+  max-height: min(60%, max(9rem, 38%));
+  overflow: hidden;
+  padding: 0;
+  border-top: 1px solid var(--line);
+}
+.codebase-test-toolbar {
+  display: flex;
+  flex: none;
+  justify-content: space-between;
+  align-items: center;
+  gap: .4rem;
+  padding: .28rem .65rem;
+  background: var(--paper);
+  font-size: .84rem;
+}
+.codebase-test-toolbar button { padding: .26rem .5rem; }
+.codebase-test-content { min-height: 0; overflow: auto; padding: .55rem .9rem .75rem; }
+.codebase-test-files { list-style: none; padding: 0; margin-top: .35rem; }
+.codebase-test-files button { max-width: 100%; overflow-wrap: anywhere; text-align: start; }
+.codebase-test-content .result-bar { padding-bottom: .4rem; }
 .codebase-test-result pre { margin-top: .4rem; }
 .codebase-pane-controls { display: flex; flex-wrap: wrap; gap: .35rem; }
 .codebase-pane-controls button[aria-expanded="true"] { color: var(--accent); background: var(--tint); }
