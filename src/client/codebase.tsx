@@ -32,21 +32,43 @@ function outputForHelper(result: RunResult) {
 function FileTree({ files, path = '', selected, open }: {
   files: string[]; path?: string; selected: string | null; open: (file: string) => void;
 }) {
-  const entries = new Set(files.map((file) => file.slice(path.length).split('/')[0]));
-  return <ul>
-    {[...entries].map((entry) => {
-      const file = path + entry;
-      const children = files.filter((item) => item.startsWith(file + '/'));
-      return <li key={file}>{children.length ? (
+  const folders = new Map<string, string[]>();
+  const leafFiles: string[] = [];
+  for (const file of files) {
+    const relative = file.slice(path.length);
+    const slash = relative.indexOf('/');
+    if (slash < 0) {
+      leafFiles.push(file);
+    } else {
+      const folder = relative.slice(0, slash);
+      const children = folders.get(folder) ?? [];
+      children.push(file);
+      folders.set(folder, children);
+    }
+  }
+
+  return <ul className="project-tree">
+    {[...folders].map(([folder, children]) => (
+      <li key={folder}>
         <details open>
-          <summary>{entry}</summary>
-          <FileTree files={children} path={file + '/'} selected={selected} open={open} />
+          <summary className="project-tree-row">
+            <span className="project-tree-chevron" aria-hidden="true" />
+            <span className="project-tree-folder" aria-hidden="true" />
+            <span>{folder}</span>
+          </summary>
+          <FileTree files={children} path={path + folder + '/'} selected={selected} open={open} />
         </details>
-      ) : (
-        <button className="plain" aria-label={'Open ' + file} aria-current={selected === file || undefined}
-          onClick={() => open(file)}>{entry}</button>
-      )}</li>;
-    })}
+      </li>
+    ))}
+    {leafFiles.map((file) => (
+      <li key={file}>
+        <button className="plain project-tree-row" aria-label={'Open ' + file} aria-current={selected === file || undefined}
+          onClick={() => open(file)}>
+          <span className="project-tree-file" aria-hidden="true" />
+          <span>{file.slice(path.length)}</span>
+        </button>
+      </li>
+    ))}
   </ul>;
 }
 
@@ -266,17 +288,19 @@ export function CodebaseScreen({ data, header }: {
       {issue && <p className="notice" role="alert">{issue}</p>}
       <div className="codebase-layout" style={layoutStyle} data-problem-open={Boolean(attempt && showProblem)}
         data-helper-side={helperOnRight}>
-        <aside id="codebase-problem" className="prompt" aria-labelledby="codebase-problem-heading" hidden={Boolean(attempt && !showProblem)}>
-          <div className="codebase-pane-heading">
-            <h2 id="codebase-problem-heading">Problem</h2>
-            {attempt && <button className="plain" aria-label="Close problem pane" title="Close problem pane" onClick={() => {
-              setShowProblem(false);
-              problemToggle.current?.focus();
-            }}>×</button>}
+        <aside id="codebase-problem" className="prompt codebase-problem" aria-labelledby="codebase-problem-heading" hidden={Boolean(attempt && !showProblem)}>
+          <div className="codebase-problem-brief">
+            <div className="codebase-pane-heading">
+              <h2 id="codebase-problem-heading">Problem</h2>
+              {attempt && <button className="plain" aria-label="Close problem pane" title="Close problem pane" onClick={() => {
+                setShowProblem(false);
+                problemToggle.current?.focus();
+              }}>×</button>}
+            </div>
+            <p>{problem.statement}</p>
           </div>
-          <p>{problem.statement}</p>
-          {files.length > 0 && <nav className="project-files" aria-label="Project files">
-            <h3>Project files</h3>
+          {files.length > 0 && <nav className="project-files" aria-labelledby="project-files-heading">
+            <h3 id="project-files-heading">Project files</h3>
             <FileTree files={files} selected={selected} open={openFile} />
           </nav>}
         </aside>
