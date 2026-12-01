@@ -1,5 +1,6 @@
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
+import { migrateQuestionBank, questionBankPath, validateStarterProject } from './question-bank.ts';
 import type { SeedProblem } from './problems.ts';
 import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
 
@@ -7,7 +8,7 @@ function migrate(db: DatabaseSync) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 5) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 6) throw new Error('This database was created by a newer version of Practice room.');
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (
@@ -99,6 +100,7 @@ function migrate(db: DatabaseSync) {
         PRAGMA user_version = 5;
       `);
     }
+    migrateQuestionBank(db, schema);
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -109,7 +111,9 @@ function migrate(db: DatabaseSync) {
 export function openStore(path: string) {
   const db = new DatabaseSync(path, { timeout: 5000 });
   try {
-    db.exec('PRAGMA journal_mode = WAL');
+    db.prepare('ATTACH DATABASE ? AS question_bank').run(questionBankPath(path));
+    // Rollback journals make import, migration, and deletion atomic across attached files.
+    db.exec('PRAGMA main.journal_mode = DELETE; PRAGMA question_bank.journal_mode = DELETE;');
     migrate(db);
   } catch (error) {
     db.close();
@@ -119,27 +123,27 @@ export function openStore(path: string) {
   const interviews = prepareInterviews(db);
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
-  const addProblem = db.prepare('INSERT INTO imported_problems (id, definition) VALUES (?, ?)');
-  const findCompanies = db.prepare('SELECT companies FROM problem_companies WHERE problem_id = ?');
+  const addProblem = db.prepare('INSERT INTO question_bank.imported_problems (id, definition) VALUES (?, ?)');
+  const findCompanies = db.prepare('SELECT companies FROM question_bank.problem_companies WHERE problem_id = ?');
   const saveCompanies = db.prepare(`
-    INSERT INTO problem_companies (problem_id, companies) VALUES (?, ?)
+    INSERT INTO question_bank.problem_companies (problem_id, companies) VALUES (?, ?)
     ON CONFLICT(problem_id) DO UPDATE SET companies = excluded.companies
   `);
-  const removeCompanies = db.prepare('DELETE FROM problem_companies WHERE problem_id = ?');
+  const removeCompanies = db.prepare('DELETE FROM question_bank.problem_companies WHERE problem_id = ?');
   const approveExamples = db.prepare(`
-    UPDATE imported_problems
+    UPDATE question_bank.imported_problems
     SET definition = json_set(definition, '$.testCases', json_extract(definition, '$.examples'))
     WHERE id = ? AND json_array_length(definition, '$.examples') > 0
       AND json_array_length(definition, '$.testCases') = 0
   `);
-  const getProblem = db.prepare('SELECT definition FROM imported_problems WHERE id = ?');
+  const getProblem = db.prepare('SELECT definition FROM question_bank.imported_problems WHERE id = ?');
   const deletedSeed = db.prepare('SELECT 1 FROM deleted_seed_problems WHERE id = ?');
   const removeSeed = db.prepare('INSERT OR IGNORE INTO deleted_seed_problems (id) VALUES (?)');
-  const removeImport = db.prepare('DELETE FROM imported_problems WHERE id = ?');
+  const removeImport = db.prepare('DELETE FROM question_bank.imported_problems WHERE id = ?');
   const removeDrafts = db.prepare('DELETE FROM drafts WHERE problem_id = ?');
   const removeSubmissions = db.prepare('DELETE FROM submissions WHERE problem_id = ?');
-  const countProblems = db.prepare('SELECT count(*) AS total FROM imported_problems');
-  const listProblems = db.prepare('SELECT definition FROM imported_problems ORDER BY rowid DESC');
+  const countProblems = db.prepare('SELECT count(*) AS total FROM question_bank.imported_problems');
+  const listProblems = db.prepare('SELECT definition FROM question_bank.imported_problems ORDER BY rowid DESC');
   const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
   const hasDraft = db.prepare('SELECT 1 FROM drafts WHERE problem_id = ? LIMIT 1');
   const saveDraft = db.prepare(`
@@ -165,6 +169,7 @@ export function openStore(path: string) {
   return {
     interviews,
     addProblem(problem: SeedProblem, companies: string[] = []) {
+      if (problem.starterProject) validateStarterProject(problem.starterProject);
       db.exec('BEGIN IMMEDIATE');
       try {
         addProblem.run(problem.id, JSON.stringify(problem));

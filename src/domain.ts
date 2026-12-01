@@ -108,7 +108,7 @@ export function suppliedTypes(signature?: Pick<FunctionSignature, 'parameters'>)
 
 export interface LibrarySettings {
   problems: { builtIn: number; imported: number };
-  storage: { databaseBytes: number; interviewBytes: number } | null;
+  storage: { databaseBytes: number; questionBytes: number; interviewBytes: number } | null;
 }
 
 export interface ProblemSummary {

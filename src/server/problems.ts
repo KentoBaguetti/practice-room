@@ -1,9 +1,18 @@
 import type { ClassSequence, Example, FunctionSignature, Language, Problem } from '../domain.ts';
 
+export interface StarterProject {
+  /** Directory relative to starter-projects/. */
+  directory: string;
+  revision: string;
+  /** Optional file to open, relative to the project directory. */
+  entryFile?: string;
+}
+
 export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'supportedLanguages'> {
   hidden: Example[];
   testCases?: Example[];
   starters: Partial<Record<Language, string>>;
+  starterProject?: StarterProject;
   signature?: Omit<FunctionSignature, 'name'> & { names: Record<Language, string> };
 }
 

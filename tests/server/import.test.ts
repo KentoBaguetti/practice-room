@@ -235,7 +235,8 @@ test('deleting a library problem removes its history and stays deleted after res
 
   const db = new DatabaseSync(databasePath);
   try {
-    assert.equal(db.prepare('SELECT count(*) AS n FROM imported_problems').get()?.n, 0);
+    db.prepare('ATTACH DATABASE ? AS question_bank').run(join(dir, 'questions.sqlite'));
+    assert.equal(db.prepare('SELECT count(*) AS n FROM question_bank.imported_problems').get()?.n, 0);
     assert.equal(db.prepare('SELECT count(*) AS n FROM drafts').get()?.n, 0);
     assert.equal(db.prepare('SELECT count(*) AS n FROM submissions').get()?.n, 0);
   } finally {
