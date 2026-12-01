@@ -127,6 +127,19 @@ export function CodebaseScreen({ data, header }: {
     }
   }
 
+  function closeFile(path: string) {
+    const document = docs.get(path);
+    if (!document || loading || saving) return;
+    if (document.source !== document.saved && !window.confirm('Close this file and discard its unsaved changes?')) return;
+
+    const open = [...docs.keys()];
+    const index = open.indexOf(path);
+    const remaining = new Map(docs);
+    remaining.delete(path);
+    setDocs(remaining);
+    if (selected === path) setSelected(open[index + 1] ?? open[index - 1] ?? null);
+  }
+
   async function saveFiles() {
     if (!attemptUrl || saving) return;
     setSaving(true);
@@ -190,9 +203,12 @@ export function CodebaseScreen({ data, header }: {
           <div className="editor-bar">
             <nav className="codebase-tabs" aria-label="Open files">
               {[...docs.entries()].map(([path, { source, saved }]) => (
-                <button key={path} aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
-                  {path.split('/').at(-1)}{source !== saved && ' *'}
-                </button>
+                <div className="codebase-tab" key={path} data-active={selected === path}>
+                  <button aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
+                    {path.split('/').at(-1)}{source !== saved && ' *'}
+                  </button>
+                  <button aria-label={'Close ' + path} disabled={loading || saving} onClick={() => closeFile(path)}>×</button>
+                </div>
               ))}
             </nav>
             <div className="codebase-actions">
@@ -206,6 +222,7 @@ export function CodebaseScreen({ data, header }: {
             <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading}
               language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
           </Suspense>}
+          {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
         </div>}
       </div>
     </main>
