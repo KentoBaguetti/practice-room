@@ -3,7 +3,7 @@ import { agentPrompts } from './agent-prompts/index.ts';
 import { CODEX_MODEL_ID, MAX_IMPORT_CASES } from '../import-domain.ts';
 import { ImportAgentError } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
-import { casesFromAgent, draftFromAgent, importedProblem, InvalidImport, manualDraft, parseImportSource, parseProblemDraft, record } from './import-draft.ts';
+import { casesFromAgent, draftFromAgent, importedProblem, InvalidImport, manualDraft, parseImportFormat, parseImportSource, parseProblemDraft, record } from './import-draft.ts';
 import type { openStore } from './store.ts';
 
 // Import requests can contain a 128 KiB statement plus up to twelve cases, escaped as JSON.
@@ -43,21 +43,26 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
 
   app.post('/api/import/preview', largeBody, async (request, reply) => {
     let source;
+    let format;
     let manual;
     let model;
     try {
       const body = record(request.body);
       source = parseImportSource(body.source);
+      format = parseImportFormat(body.format);
       manual = body.manual === true;
       if (!manual) model = importModel(body.model);
     } catch (error) {
       return badDraft(reply, error);
     }
 
-    if (manual) return manualDraft(source);
+    if (manual) return manualDraft(source, format);
     if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled or use a manual draft.' });
     try {
-      return await ask(agent, agentPrompts.problemDraft, source, model, (response) => draftFromAgent(response, source));
+      const instructions = format === 'class'
+        ? agentPrompts.problemDraft + '\n\nThe user selected Class design. Return format "class" and a classSignature.'
+        : agentPrompts.problemDraft;
+      return await ask(agent, instructions, source, model, (response) => draftFromAgent(response, source, format));
     } catch (error) {
       return reply.code(502).send({
         message: error instanceof ImportAgentError

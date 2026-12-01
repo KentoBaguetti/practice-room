@@ -1,12 +1,13 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
 import { isFunctionParameterType, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { FunctionParameter, FunctionSignature, FunctionValueType } from '../domain.ts';
-import { MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
-import type { ImportCase, ImportSource, ProblemDraft } from '../import-domain.ts';
+import type { ClassSignature, FunctionParameter, FunctionSignature, FunctionValueType } from '../domain.ts';
+import { MAX_CLASS_METHODS, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature } from '../import-domain.ts';
+import type { ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
 import { matchesType, validArguments } from './function-values.ts';
 import type { SeedProblem } from './problems.ts';
-import { solutionStarters } from './solution-starters.ts';
+import { classSequence, invalidClassReturn } from './class-values.ts';
+import { pythonClassStarter, solutionStarters } from './solution-starters.ts';
 
 export class InvalidImport extends Error {}
 
@@ -47,15 +48,14 @@ const reserved = new Set(`
 function identifier(value: unknown, label: string) {
   const name = stringField(value, label, 40, true).trim();
   if (!/^[A-Za-z][A-Za-z0-9_]*$/.test(name) || reserved.has(name)) {
-    throw new InvalidImport(label + ' must be a portable function or parameter name.');
+    throw new InvalidImport(label + ' must be a portable identifier.');
   }
   return name;
 }
 
-function parseSignature(value: unknown): FunctionSignature {
-  const input = record(value);
-  if (!Array.isArray(input.parameters) || input.parameters.length > 6) throw new InvalidImport('Use up to six function parameters.');
-  const parameters = input.parameters.map((entry): FunctionParameter => {
+function parseParameters(value: unknown): FunctionParameter[] {
+  if (!Array.isArray(value) || value.length > 6) throw new InvalidImport('Use up to six parameters per constructor or method.');
+  const parameters = value.map((entry): FunctionParameter => {
     const parameter = record(entry);
     const type = parameter.type;
     if (!isFunctionParameterType(type)) {
@@ -68,7 +68,37 @@ function parseSignature(value: unknown): FunctionSignature {
   if (new Set(parameters.map(({ name }) => name)).size !== parameters.length) {
     throw new InvalidImport('Use a different name for each parameter.');
   }
-  return { name: identifier(input.name, 'Function name'), parameters, returnType: valueType(input.returnType) };
+  return parameters;
+}
+
+function parseSignature(value: unknown): FunctionSignature {
+  const input = record(value);
+  return { name: identifier(input.name, 'Function name'), parameters: parseParameters(input.parameters), returnType: valueType(input.returnType) };
+}
+
+function parseClassSignature(value: unknown): ClassSignature {
+  const input = record(value);
+  if (!Array.isArray(input.methods) || !input.methods.length || input.methods.length > MAX_CLASS_METHODS) {
+    throw new InvalidImport('Declare between 1 and ' + MAX_CLASS_METHODS + ' class methods.');
+  }
+  const methods = input.methods.map((entry) => {
+    const method = record(entry);
+    return {
+      name: identifier(method.name, 'Method name'),
+      parameters: parseParameters(method.parameters),
+      returnType: method.returnType === 'void' ? 'void' as const : valueType(method.returnType),
+    };
+  });
+  if (new Set(methods.map(({ name }) => name)).size !== methods.length) {
+    throw new InvalidImport('Use a different name for each class method.');
+  }
+  return { name: identifier(input.name, 'Class name'), constructorParameters: parseParameters(input.constructorParameters), methods };
+}
+
+export function parseImportFormat(value: unknown): ImportFormat {
+  if (value === undefined || value === 'auto') return 'auto';
+  if (value === 'class') return 'class';
+  throw new InvalidImport('Choose Auto-detect or Class design.');
 }
 
 export function parseImportSource(value: unknown): ImportSource {
@@ -82,7 +112,7 @@ export function parseImportSource(value: unknown): ImportSource {
   return { kind: 'file', name, content };
 }
 
-function parseCase(value: unknown, index: number, signature?: FunctionSignature): ImportCase {
+function parseCase(value: unknown, index: number, { signature, classSignature }: Pick<ProblemDraft, 'signature' | 'classSignature'>): ImportCase {
   const entry = record(value);
   const label = 'Case ' + (index + 1);
   const input = stringField(entry.input, label + ' input', 12 * 1024);
@@ -100,6 +130,23 @@ function parseCase(value: unknown, index: number, signature?: FunctionSignature)
       throw new InvalidImport(label + ' needs an expected return value of type ' + signature.returnType + '.');
     }
   }
+  if (classSignature) {
+    const sequence = classSequence(input, classSignature, 'python');
+    if (!sequence) throw new InvalidImport(label + ' needs valid constructorArgs and calls matching the declared class API.');
+    let returned: unknown;
+    try { returned = JSON.parse(output); } catch {
+      throw new InvalidImport(label + ' needs a JSON array of expected method results.');
+    }
+    if (!Array.isArray(returned) || returned.length !== sequence.calls.length) {
+      throw new InvalidImport(label + ' needs one expected result per method call, excluding the constructor.');
+    }
+    const invalid = invalidClassReturn(sequence.calls, returned, classSignature, 'python');
+    if (invalid >= 0) {
+      const { method } = sequence.calls[invalid];
+      const type = classSignature.methods.find(({ name }) => name === method)?.returnType;
+      throw new InvalidImport(label + ' call ' + (invalid + 1) + ' (' + method + ') needs ' + (type === 'void' ? 'a null result.' : 'a result of type ' + type + '.'));
+    }
+  }
   const { origin, visibility, approved } = entry;
   if ((origin !== 'source' && origin !== 'generated' && origin !== 'manual')
       || (visibility !== 'sample' && visibility !== 'hidden') || typeof approved !== 'boolean') {
@@ -111,9 +158,10 @@ function parseCase(value: unknown, index: number, signature?: FunctionSignature)
 export function parseProblemDraft(value: unknown): ProblemDraft {
   const draft = record(value);
   const { format, difficulty } = draft;
-  if (format !== 'stdio' && format !== 'function') throw new InvalidImport('Choose a submission format.');
+  if (format !== 'stdio' && format !== 'function' && format !== 'class') throw new InvalidImport('Choose a submission format.');
   if (difficulty !== 'Easy' && difficulty !== 'Medium') throw new InvalidImport('Choose Easy or Medium.');
   const signature = format === 'function' ? parseSignature(draft.signature) : undefined;
+  const classSignature = format === 'class' ? parseClassSignature(draft.classSignature) : undefined;
   if (!Array.isArray(draft.cases) || draft.cases.length > MAX_IMPORT_CASES) {
     throw new InvalidImport('Use up to ' + MAX_IMPORT_CASES + ' cases per problem.');
   }
@@ -122,14 +170,14 @@ export function parseProblemDraft(value: unknown): ProblemDraft {
     statement: stringField(draft.statement, 'Statement', MAX_IMPORT_BYTES, true).trim(),
     inputFormat: stringField(draft.inputFormat, 'Input description', 4096).trim(),
     outputFormat: stringField(draft.outputFormat, 'Output description', 4096).trim(),
-    difficulty, format, signature,
+    difficulty, format, signature, classSignature,
     topics: strings(draft.topics, 'Topics', 8, 48),
     constraints: strings(draft.constraints, 'Constraints', 12, 300),
-    cases: draft.cases.map((entry, index) => parseCase(entry, index, signature)),
+    cases: draft.cases.map((entry, index) => parseCase(entry, index, { signature, classSignature })),
   };
 }
 
-export function manualDraft(source: ImportSource): ProblemDraft {
+export function manualDraft(source: ImportSource, format: ImportFormat): ProblemDraft {
   const statement = source.kind === 'prompt' ? '' : source.content.trim();
   const lines = statement.split(/\r?\n/);
   const firstLine = lines[0].replace(/^#{1,6}\s+/, '').trim();
@@ -137,16 +185,18 @@ export function manualDraft(source: ImportSource): ProblemDraft {
   // Keep the original text together so hand-written examples are visible during review.
   return {
     title: [...title].slice(0, 30).join(''), statement, inputFormat: '', outputFormat: '',
-    difficulty: 'Easy', topics: [], constraints: [], format: 'stdio', cases: [],
+    difficulty: 'Easy', topics: [], constraints: [], format: format === 'class' ? 'class' : 'stdio', cases: [],
+    ...(format === 'class' && { classSignature: emptyClassSignature() }),
   };
 }
 
 export function importedProblem(draft: ProblemDraft): SeedProblem {
-  const { title, statement, inputFormat, outputFormat, difficulty, topics, constraints, signature, cases } = draft;
+  const { title, statement, inputFormat, outputFormat, difficulty, topics, constraints, signature, classSignature, cases } = draft;
   const metadata = { id: 'imported-' + randomUUID(), title, statement, inputFormat, outputFormat, difficulty, topics, constraints };
   const examples = cases.filter(({ visibility }) => visibility === 'sample').map(({ input, output }) => ({ input, output }));
   const testCases = cases.filter(({ approved }) => approved).map(({ input, output }) => ({ input, output }));
   const base = { ...metadata, examples, testCases, hidden: [] };
+  if (classSignature) return { ...base, classSignature, starters: { python: pythonClassStarter(classSignature) } };
   if (!signature) {
     return {
       ...base,
@@ -165,8 +215,11 @@ export function importedProblem(draft: ProblemDraft): SeedProblem {
   };
 }
 
-export function draftFromAgent(response: unknown, source: ImportSource): ProblemDraft {
+export function draftFromAgent(response: unknown, source: ImportSource, format: ImportFormat): ProblemDraft {
   const draft = record(response);
+  if (format === 'class' && draft.format !== 'class') {
+    throw new InvalidImport('Class design was selected. Return format "class" and a classSignature.');
+  }
   const examples = source.kind === 'prompt' ? [] : draft.examples;
   if (!Array.isArray(examples)) throw new InvalidImport('The model did not return source examples in the expected format.');
   return parseProblemDraft({
@@ -180,12 +233,12 @@ export function casesFromAgent(response: unknown, draft: ProblemDraft, limit: nu
   if (!Array.isArray(cases) || !cases.length || cases.length > limit) {
     throw new InvalidImport('The model did not return a usable batch of test cases.');
   }
-  const inputValue = (input: string): unknown => draft.signature ? JSON.parse(input) : input;
+  const inputValue = (input: string): unknown => draft.classSignature ? classSequence(input, draft.classSignature, 'python') : draft.signature ? JSON.parse(input) : input;
   const seenInputs = draft.cases.map(({ input }) => inputValue(input));
   const distinct: ImportCase[] = [];
   for (const [index, entry] of cases.entries()) {
     const candidate = parseCase(
-      { ...record(entry), origin: 'generated', visibility: 'sample', approved: false }, index, draft.signature,
+      { ...record(entry), origin: 'generated', visibility: 'sample', approved: false }, index, draft,
     );
     const input = inputValue(candidate.input);
     if (seenInputs.some((seen) => isDeepStrictEqual(seen, input))) continue;
