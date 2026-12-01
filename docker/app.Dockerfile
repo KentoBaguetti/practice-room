@@ -2,11 +2,11 @@ FROM docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eeb
 
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
 WORKDIR /app
-COPY package.json package-lock.json ./
-RUN npm ci --no-fund
+COPY package.json ./
+RUN npm install --no-package-lock --no-fund
 COPY index.html tsconfig.json vite.config.ts ./
 COPY src ./src
-RUN npm run build && npm prune --omit=dev --no-fund
+RUN npm run build && npm prune --omit=dev --no-package-lock --no-fund
 
 FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
 WORKDIR /app
