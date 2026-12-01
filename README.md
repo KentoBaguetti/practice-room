@@ -94,15 +94,15 @@ The API tests in `tests/server/` cover draft persistence and migration, runtime 
 - `questions.sqlite` contains imported problem statements, examples and tests, starter templates, and company tags. Built-in problem definitions are in the source code.
 - `practice.sqlite` holds drafts, submissions, interview transcripts and session IDs, and which built-in questions you hid. Codex also keeps resumable sessions on the Mac.
 
-The first run after upgrading moves the question tables from the existing `practice.sqlite` into `questions.sqlite`. Your practice records keep their problem IDs.
+On a fresh checkout, the app creates `data/practice.sqlite` if needed. The first run after upgrading moves question tables from an existing `practice.sqlite` into `questions.sqlite` and preserves problem IDs. Git ignores the private database, SQLite sidecars, and Codex interview working files.
 
-Export a standalone SQLite snapshot before putting the question bank in a Git repository:
+The project’s `data/questions.sqlite` can be tracked in Git. Stop Practice Room before staging the database so the commit contains a complete file. Review the question bank, including hidden tests, before sharing it. To make a standalone copy while the app is running, use:
 
 ```sh
 npm run export:questions -- question-bank/questions.sqlite
 ```
 
-Set `PRACTICE_ROOM_DATA_DIR` for the command if you run the app with a custom data directory. An existing destination is protected from replacement. Review the snapshot's content, including hidden tests, before committing it. To use a snapshot on a different machine, place it at `data/questions.sqlite` before first startup, or restore it into your selected data directory while the app is stopped. SQLite snapshots are binary files in Git.
+Set `PRACTICE_ROOM_DATA_DIR` for the command if you run the app with a custom data directory. An existing destination is protected from replacement. A checkout with a tracked question bank is ready to use. For a standalone copy, place it at `data/questions.sqlite` before first startup, or restore it into your selected data directory while the app is stopped. SQLite files are binary in Git.
 
 ## Text interviews
 

@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -76,8 +76,11 @@ test('moves legacy questions to a shareable database and keeps drafts, submissio
     const otherDevice = join(directory, 'other-device');
     mkdirSync(otherDevice);
     copyFileSync(snapshot, join(otherDevice, 'questions.sqlite'));
-    const restored = openStore(join(otherDevice, 'practice.sqlite'));
+    const freshPractice = join(otherDevice, 'practice.sqlite');
+    assert.equal(existsSync(freshPractice), false);
+    const restored = openStore(freshPractice);
     try {
+      assert.equal(existsSync(freshPractice), true);
       assert.equal(restored.getProblem(id)?.title, seed.title);
       assert.deepEqual(restored.companies(id), ['Company One']);
       assert.equal(restored.getDraft(id, 'python'), null);
