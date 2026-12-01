@@ -1,7 +1,10 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
+import { ImportScreen } from './import.tsx';
+import { PaneDivider } from './pane-divider.tsx';
 import { isLanguage, languages } from '../domain.ts';
-import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const verdicts = {
@@ -9,26 +12,64 @@ const verdicts = {
   compile_error: 'Compile error', runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
   runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
 } as const;
+function caseLabel(testCase: RunBatchResult['cases'][number]) {
+  if (testCase.passed) return 'Passed';
+  const { status } = testCase.result;
+  return verdicts[status === 'completed' ? 'wrong_answer' : status];
+}
+
 const formatLabels = { stdio: 'Standard input and output', function: 'Function signature' } as const;
 
 const languageOptions = Object.keys(languages).filter(isLanguage);
 const progressOptions: ProblemProgress[] = ['Unattempted', 'In progress', 'Solved'];
 
-function Header({ onLibrary }: { onLibrary?: () => void }) {
+function Header({ onLibrary, wide }: { onLibrary?: () => void; wide?: boolean }) {
   return (
-    <header className="app-bar">
+    <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
       <span className="brand"><span className="mark" aria-hidden="true">[ ]</span> Practice room</span>
       {onLibrary && <nav aria-label="Practice room"><button className="plain" onClick={onLibrary}>Problem library</button></nav>}
     </header>
   );
 }
 
-function Library({ open }: { open: (id: string) => void }) {
+function Library({ open, startImport }: { open: (id: string) => void; startImport: () => void }) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
   const [topic, setTopic] = useState('');
   const [progress, setProgress] = useState('');
   const [issue, setIssue] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<ProblemSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteIssue, setDeleteIssue] = useState('');
+  const [libraryStatus, setLibraryStatus] = useState('');
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const libraryTitle = useRef<HTMLHeadingElement>(null);
+
+  function confirmDelete(problem: ProblemSummary) {
+    setPendingDelete(problem);
+    setDeleteIssue('');
+    deleteDialog.current?.showModal();
+  }
+
+  async function deleteProblem() {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    setDeleteIssue('');
+    try {
+      await api('/problems/' + encodeURIComponent(pendingDelete.id), { method: 'DELETE' });
+      const remaining = problems?.filter(({ id }) => id !== pendingDelete.id) ?? [];
+      setProblems(remaining);
+      if (topic && !remaining.some(({ topics }) => topics.includes(topic))) setTopic('');
+      deleteDialog.current?.close();
+      libraryTitle.current?.focus();
+      setLibraryStatus(pendingDelete.title + ' deleted.');
+    } catch (error) {
+      setDeleteIssue(errorText(error));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     api<ProblemSummary[]>('/problems').then(
@@ -46,7 +87,23 @@ function Library({ open }: { open: (id: string) => void }) {
     <>
       <Header />
       <main className="library page-width">
-        <div className="page-heading"><h1>Problem library</h1></div>
+        <div className="page-heading workspace-heading">
+          <h1 ref={libraryTitle} tabIndex={-1}>Problem library</h1>
+          <button className="primary" onClick={startImport}>Import problem</button>
+        </div>
+        {libraryStatus && <p className="library-status quiet" role="status">{libraryStatus}</p>}
+        <dialog className="delete-dialog" ref={deleteDialog} aria-labelledby="delete-title" aria-describedby="delete-description"
+          onCancel={(event) => { if (deleting) event.preventDefault(); }} onClose={() => setPendingDelete(null)}>
+          <h2 id="delete-title">{pendingDelete ? 'Delete ' + pendingDelete.title + '?' : 'Delete problem?'}</h2>
+          <p id="delete-description">This permanently removes the problem, its drafts, and its submission history.</p>
+          {deleteIssue && <p className="bad" role="alert">{deleteIssue}</p>}
+          <div className="actions">
+            <button onClick={() => deleteDialog.current?.close()} disabled={deleting}>Cancel</button>
+            <button className="danger" onClick={() => void deleteProblem()} disabled={deleting}>
+              {deleting ? 'Deleting…' : 'Delete problem'}
+            </button>
+          </div>
+        </dialog>
         {issue ? (
           <div className="notice" role="alert">{issue} <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button></div>
         ) : !filtered ? <p role="status">Loading problems…</p> : (
@@ -70,10 +127,14 @@ function Library({ open }: { open: (id: string) => void }) {
                     <p>{problem.difficulty} · {formatLabels[problem.format]}</p>
                   </div>
                   <div className="tags">{problem.topics.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
-                  <span className={problem.progress === 'Solved' ? 'good' : 'quiet'}>{problem.progress}</span>
+                  <div className="record-actions">
+                    <span className={problem.progress === 'Solved' ? 'good' : 'quiet'}>{problem.progress}</span>
+                    <button className="plain delete-link" aria-label={'Delete ' + problem.title}
+                      onClick={() => confirmDelete(problem)}>Delete</button>
+                  </div>
                 </div>
               ))}
-              {!filtered.length && <p className="empty">No problems match these filters.</p>}
+              {!filtered.length && <p className="empty">{problems?.length ? 'No problems match these filters.' : 'The library is empty. Import a problem to get started.'}</p>}
             </div>
           </>
         )}
@@ -102,7 +163,7 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
   }, [id, language]);
 
   return workspace ? <Workspace data={workspace} {...navigation} /> : (
-    <><Header onLibrary={leave} /><main className="library page-width">
+    <><Header wide onLibrary={leave} /><main className="workspace-page">
       {issue ? <p role="alert">{issue}</p> : <p role="status">Opening workspace…</p>}
     </main></>
   );
@@ -111,6 +172,11 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
 function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
   const signature = problem.signature;
+  const [problemWidth, setProblemWidth] = useState<number>();
+  const [editorHeight, setEditorHeight] = useState<number>();
+  const argumentExample = signature
+    ? JSON.stringify(signature.parameters.map(({ type }) => type === 'int[]' ? [3, 8, 2] : 3)).replaceAll(',', ', ')
+    : undefined;
   const endpoint = '/problems/' + encodeURIComponent(problem.id);
   const languageQuery = '?language=' + language;
   const languageName = languages[language].label;
@@ -121,13 +187,18 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const latest = useRef(initial);
   const saved = useRef(initial);
   const writes = useRef<Promise<void>>(Promise.resolve());
-  const [example, setExample] = useState(0);
+  const [example, setExample] = useState(problem.examples.length ? 0 : -1);
   const [customInput, setCustomInput] = useState('');
-  const [result, setResult] = useState<RunResult | null>(null);
+  const [singleRun, setSingleRun] = useState<{ example: number; result: RunResult } | null>(null);
+  const [batch, setBatch] = useState<RunBatchResult | null>(null);
+  const [testCount, setTestCount] = useState(problem.testCount);
+  const selectedResult = batch?.cases[example];
+  const result = (singleRun?.example === example ? singleRun.result : undefined) ?? selectedResult?.result;
+  const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
   const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
   const [panel, setPanel] = useState<'tests' | 'history'>('tests');
-  const [job, setJob] = useState<'run' | 'submit' | null>(null);
+  const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | null>(null);
   const [issue, setIssue] = useState('');
   const [runner, setRunner] = useState<RunnerAvailability | null>(null);
   const [checking, setChecking] = useState(true);
@@ -194,18 +265,34 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     setSaveStatus(value === saved.current ? 'Draft saved' : 'Unsaved changes');
   }
 
-  async function run(action: 'run' | 'submit') {
+  async function run(action: NonNullable<typeof job>) {
     if (job) return;
     setJob(action);
     setIssue('');
     try {
-      if (action === 'run') {
+      if (action === 'approve-examples') {
+        const approved = await api<{ testCount: number }>(endpoint + '/approve-examples', { method: 'POST' });
+        setTestCount(approved.testCount);
+      } else if (action === 'run' || action === 'run-all') {
         setPanel('tests');
         setNewSubmission(null);
-        setResult(await api<RunResult>(endpoint + '/run' + languageQuery, {
-          method: 'POST',
-          body: JSON.stringify({ source, input: example < 0 ? customInput : problem.examples[example].input }),
-        }));
+        setSingleRun(null);
+        setBatch(null);
+        if (action === 'run-all') {
+          if (example < 0) setExample(0);
+          const results = await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
+            method: 'POST', body: JSON.stringify({ source }),
+          });
+          setBatch(results);
+          const firstFailure = results.cases.findIndex(({ passed }) => !passed);
+          if (firstFailure >= 0) setExample(firstFailure);
+        } else {
+          const input = example < 0 ? customInput : problem.examples[example].input;
+          const result = await api<RunResult>(endpoint + '/run' + languageQuery, {
+            method: 'POST', body: JSON.stringify({ source, input }),
+          });
+          setSingleRun({ example, result });
+        }
       } else {
         const submission = await api<Submission>(endpoint + '/submit' + languageQuery, {
           method: 'POST', body: JSON.stringify({ source }),
@@ -221,7 +308,25 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     }
   }
 
-  const chosen = example < 0 ? null : problem.examples[example];
+  const chosen = problem.examples[example];
+  const testTabs = [...problem.examples.keys(), -1];
+  const outputLabel = signature ? 'return value' : 'output';
+
+  function moveBetweenCases(event: KeyboardEvent<HTMLButtonElement>, index: number) {
+    let next: number;
+    switch (event.key) {
+      case 'ArrowLeft': next = (index + testTabs.length - 1) % testTabs.length; break;
+      case 'ArrowRight': next = (index + 1) % testTabs.length; break;
+      case 'Home': next = 0; break;
+      case 'End': next = testTabs.length - 1; break;
+      default: return;
+    }
+    event.preventDefault();
+    setExample(testTabs[next]);
+    event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
+  }
+
+  const cannotRun = Boolean(navigating || job || !runner?.ready);
   async function afterSave(action: () => void) {
     if (navigating) return;
     setNavigating(true);
@@ -234,8 +339,8 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
 
   return (
     <>
-      <Header onLibrary={() => void afterSave(leave)} />
-      <main className="page-width">
+      <Header wide onLibrary={() => void afterSave(leave)} />
+      <main className="workspace-page">
         <div className="page-heading workspace-heading">
           <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>
           <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
@@ -243,17 +348,20 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         {runner && !runner.ready && (
           <div className="notice"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>Check runner</button></div>
         )}
-        <div className="workspace">
-          <section className="prompt" aria-labelledby="statement">
-            <h2 id="statement">Problem</h2><p>{problem.statement}</p>
+        <div className="workspace" style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
+          <section className="prompt" id="problem-pane" aria-labelledby="statement">
+            <h2 id="statement">Problem</h2><p className="problem-statement">{problem.statement}</p>
             <h3>{signature ? 'Function' : 'Input'}</h3>
             {signature && <code className="signature">{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
             <p>{problem.inputFormat}</p>
             <h3>{signature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>
-          <section className="workbench" aria-label="Editor and test results">
-            <div className="editor-shell">
+          <PaneDivider orientation="vertical" label="Resize problem pane" controls="problem-pane"
+            minimum={240} otherMinimum={320} onResize={setProblemWidth} />
+          <section className="workbench" aria-label="Editor and test results"
+            style={{ '--editor-height': editorHeight === undefined ? undefined : editorHeight + '%' } as CSSProperties}>
+            <div className="editor-shell" id="editor-pane">
               <div className="editor-bar">
                 <div className="editor-language">
                   <select aria-label="Language" value={language} disabled={Boolean(job) || navigating} onChange={(event) => {
@@ -271,49 +379,104 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                 <Editor initialValue={initial} language={language} onChange={changeDraft} />
               </Suspense>
             </div>
+            <PaneDivider orientation="horizontal" label="Resize code editor" controls="editor-pane"
+              minimum={180} otherMinimum={180} onResize={setEditorHeight} />
             <div className="results">
               <div className="result-bar">
                 <div className="segmented" aria-label="Results view">
-                  <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Tests</button>
+                  <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Test cases</button>
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
                 </div>
-                <div className="actions">
-                  <button onClick={() => void run('run')} disabled={Boolean(navigating || job || !runner?.ready)}>{job === 'run' ? 'Running…' : 'Run'}</button>
-                  <button className="primary" onClick={() => void run('submit')} disabled={Boolean(navigating || job || !runner?.ready)}>{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                <div className="actions" aria-label="Code actions">
+                  <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
+                    title="Run the selected case or custom input">{job === 'run' ? 'Running…' : 'Run'}</button>
+                  {problem.examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
+                    disabled={cannotRun} title="Run every visible case">
+                    {job === 'run-all' ? 'Running all…' : 'Run all'}
+                  </button>}
+                  <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
+                    title="Judge your code using approved tests">{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
+              {!testCount && <div className="actions test-approval">
+                <p className="quiet">Submit requires approved tests.</p>
+                {problem.examples.length > 0 && (
+                  <button disabled={Boolean(navigating || job)} onClick={() => void run('approve-examples')}>
+                    {job === 'approve-examples' ? 'Approving…' : 'Use examples for Submit'}
+                  </button>
+                )}
+              </div>}
               {panel === 'tests' ? (
                 <div className="test-area">
-                  <label className="test-select">Test case<select value={example} disabled={Boolean(job)} onChange={(event) => {
-                    setExample(Number(event.target.value));
-                    setResult(null);
-                  }}>
-                    {problem.examples.map((_, i) => <option key={i} value={i}>Example {i + 1}</option>)}
-                    <option value={-1}>Custom input</option>
-                  </select></label>
-                  {chosen ? <div className="io-grid">
-                    <div><h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre></div>
-                    <div><h3>{signature ? 'Expected return value' : 'Expected output'}</h3><pre>{chosen.output}</pre></div>
-                  </div> : (
-                    <label>{signature ? 'Arguments (JSON array)' : 'Custom input'}<textarea rows={3}
-                      placeholder={signature ? problem.examples[0]?.input : undefined} value={customInput} disabled={Boolean(job)} onChange={(event) => { setCustomInput(event.target.value); setResult(null); }} /></label>
-                  )}
-                  {result && (
-                    <div className="run-output" role="status">
-                      <h3 className={result.status === 'completed' ? 'good' : 'bad'}>{verdicts[result.status]}</h3>
-                      {result.message && <p>{result.message}</p>}
-                      <div className="io-grid">
-                        {signature ? (
-                          result.status === 'completed' && <div><h3>Return value</h3><pre>{JSON.stringify(result.returnValue)}</pre></div>
-                        ) : <div><h3>Output</h3><pre>{result.stdout || 'No output'}</pre></div>}
-                        {result.stderr && <div>
-                          <h3>{result.status === 'compile_error' ? 'Compiler output' : signature ? 'Console output and errors' : 'Stderr'}</h3>
-                          <pre>{result.stderr}</pre>
-                        </div>}
-                      </div>
+                  <div className="case-header">
+                    <div className="case-tabs" role="tablist" aria-label="Test cases">
+                      {testTabs.map((value, index) => {
+                        const outcome = batch?.cases[value];
+                        const label = value < 0 ? 'Custom input' : 'Case ' + (value + 1);
+                        return (
+                          <button key={value} id={'test-tab-' + index} role="tab" aria-controls="case-details"
+                            aria-selected={example === value} tabIndex={example === value ? 0 : -1} disabled={Boolean(job)}
+                            aria-label={outcome ? label + ', ' + caseLabel(outcome) : undefined}
+                            onClick={() => setExample(value)} onKeyDown={(event) => moveBetweenCases(event, index)}>
+                            {outcome && (
+                              <span className={outcome.passed ? 'case-outcome good' : 'case-outcome bad'} aria-hidden="true">
+                                {outcome.passed ? '✓' : '×'}
+                              </span>
+                            )}
+                            {label}
+                          </button>
+                        );
+                      })}
                     </div>
-                  )}
+                    {batch && !batch.compileError && (
+                      <p className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'} role="status">
+                        {passedCount}/{batch.cases.length} passed
+                      </p>
+                    )}
+                  </div>
+                  {batch?.compileError && <div className="case-diagnostics" role="status">
+                    <h3 className="bad">{verdicts[batch.compileError.status]}</h3>
+                    {batch.compileError.message && <p>{batch.compileError.message}</p>}
+                    {batch.compileError.stderr && <pre>{batch.compileError.stderr}</pre>}
+                  </div>}
+                  <section className="case-details" id="case-details" role="tabpanel"
+                    aria-labelledby={'test-tab-' + testTabs.indexOf(example)}>
+                    {chosen ? (
+                      <div className="case-value">
+                        <h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre>
+                      </div>
+                    ) : (
+                      <div>
+                        <label htmlFor="custom-input">{signature ? 'Arguments (JSON array)' : 'Input'}</label>
+                        {signature && <p className="quiet" id="argument-hint">
+                          Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
+                        </p>}
+                        <textarea id="custom-input" rows={3} aria-describedby={signature ? 'argument-hint' : undefined}
+                          placeholder={argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
+                            setCustomInput(event.target.value);
+                            setSingleRun(null);
+                          }} />
+                      </div>
+                    )}
+                    {result && (
+                      <div className="case-verdict" role="status">
+                        <h3 className={(selectedResult?.passed ?? (result.status === 'completed')) ? 'good' : 'bad'}>
+                          {selectedResult ? caseLabel(selectedResult) : verdicts[result.status]}
+                        </h3>
+                        {result.message && <p>{result.message}</p>}
+                      </div>
+                    )}
+                    {(chosen || result?.status === 'completed') && <div className="io-grid">
+                      {chosen && <div><h3>Expected {outputLabel}</h3><pre>{chosen.output}</pre></div>}
+                      {result?.status === 'completed' && (
+                        <div><h3>Your {outputLabel}</h3><pre>{signature ? JSON.stringify(result.returnValue) : result.stdout || 'No output'}</pre></div>
+                      )}
+                    </div>}
+                    {result?.stderr && <div className="case-value">
+                      <h3>{result.status === 'compile_error' ? 'Compiler output' : 'Console output'}</h3><pre>{result.stderr}</pre>
+                    </div>}
+                  </section>
                 </div>
               ) : (
                 <section className="history" aria-label={languageName + ' submission history'}>
@@ -349,10 +512,11 @@ export function App() {
     };
   });
   function navigate(id: string | null, language: Language = route.language) {
-    const hash = language === 'python' ? id : id + '/' + language;
+    const hash = language === 'python' || id === 'import' ? id : id + '/' + language;
     window.history.replaceState(null, '', id ? '#' + hash : window.location.pathname);
     setRoute({ id, language });
   }
+  if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} /><ImportScreen openProblem={navigate} /></>;
   return route.id
     ? <WorkspaceLoader
         key={route.id + '/' + route.language}
@@ -361,5 +525,5 @@ export function App() {
         selectLanguage={(language) => navigate(route.id, language)}
         leave={() => navigate(null)}
       />
-    : <Library open={navigate} />;
+    : <Library open={navigate} startImport={() => navigate('import')} />;
 }

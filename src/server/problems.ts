@@ -1,7 +1,8 @@
 import type { Example, FunctionSignature, Language, Problem } from '../domain.ts';
 
-export interface SeedProblem extends Omit<Problem, 'progress' | 'starter' | 'format' | 'signature'> {
+export interface SeedProblem extends Omit<Problem, 'progress' | 'starter' | 'format' | 'signature' | 'testCount'> {
   hidden: Example[];
+  testCases?: Example[];
   starters: Record<Language, string>;
   signature?: Omit<FunctionSignature, 'name'> & { names: Record<Language, string> };
 }

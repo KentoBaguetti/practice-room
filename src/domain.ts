@@ -46,6 +46,7 @@ export interface Problem extends ProblemSummary {
   constraints: string[];
   examples: Example[];
   starter: string;
+  testCount: number;
   signature?: FunctionSignature;
 }
 
@@ -58,6 +59,11 @@ export interface RunResult {
   stderr: string;
   durationMs: number;
   message?: string;
+}
+
+export interface RunBatchResult {
+  cases: { result: RunResult; passed: boolean }[];
+  compileError?: RunResult;
 }
 
 export type Verdict =

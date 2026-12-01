@@ -33,14 +33,35 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 ## How practice works
 
+- Drag the divider between the statement and editor, or between the editor and results. Focus a divider and use the arrow keys to resize it from the keyboard.
+- Use **Delete** in the library and confirm to remove a problem and its saved practice history. Built-in problems can also be removed from your library.
+
 - Choose Python, JavaScript, or C++ in the editor. Drafts and submission history are specific to the problem and language. The app upgrades existing records to Python in `data/practice.sqlite` on first start. JavaScript solutions use Node.js with CommonJS.
 - Open **Two Sum** to practice a function-signature problem. Implement `two_sum(nums, target)` in Python or `twoSum(nums, target)` in JavaScript or C++ and return the result array. In C++, use `std::vector<int>`. For custom arguments, use a JSON array in signature order, such as `[[2, 7, 11, 15], 9]`.
-- Use **Run** to see stdout for standard input problems or the return value and console output for function problems.
+- Use **Run** for the selected case or custom input. **Run all** checks every visible example and shows a pass count with the result for each case.
 - **Submit** checks the samples and hidden cases until the first failure. Standard input problems compare stdout with normalized line endings. Function problems compare integer or integer-array return values. The original **Pair Sum** remains available in standard input and output format.
 
 `Dockerfile` builds `practice-room-python:0.2`, `Dockerfile.javascript` builds `practice-room-javascript:0.2`, and `Dockerfile.cpp` builds `practice-room-cpp:0.1`. The web app and SQLite database run on your Mac. The runner starts a fresh container per case with no networking or host mounts, a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
 
 C++ uses GCC in C++20 mode. Run compiles once for the selected input. Submit compiles once and runs the executable in a fresh sandbox for each case. The workspace shows compiler errors before any case runs.
+
+## Import problems
+
+From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Review and edit the statement, format, and source examples before saving.
+
+Choose **Generate test cases** to request additional cases. Generated cases default to public examples that you can select in the workspace and run. To include a case in **Submit**, approve it during review. If a saved problem has no approved tests, use **Use examples for Submit** in the workspace to approve its visible examples. Set a case to **Hidden test** to keep its input and answer out of the workspace. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
+
+To enable AI drafting and test generation, install a recent Codex CLI and sign in with ChatGPT using `codex login`. From the checkout on your Mac, use this in place of `docker compose up --build`:
+
+```sh
+npm run codex:compose
+```
+
+The command starts Compose and a loopback bridge that runs `codex exec` on your Mac. Codex uses your ChatGPT sign-in. Practice Room does not require an API key, and Codex credentials stay outside Docker. Stop both with Ctrl+C. If Practice Room is already running on the same port, stop the existing instance first.
+
+In **Import a problem**, choose **Codex default**, a model from your CLI's cached catalog, or **Enter a model ID**. The selection applies to **Preview draft** and **Generate test cases**. Tests are generated only when requested. The CLI sends the source or edited draft to the selected model.
+
+For a direct run on your Mac, use `npm run codex:start` after building, or `npm run codex:dev` for live reload. Regular Compose, **Start manual draft**, and **Add case** work without Codex.
 
 ## Development checks
 
@@ -55,5 +76,4 @@ The API tests cover draft persistence and migration, runtime selection, function
 ## Planned milestones
 
 - More function-signature exercises. TypeScript is on hold.
-- File and prompt imports with optional test generation and per-case approval.
 - Save an input as a test, queue a redo, and practice with a timed text interviewer.
