@@ -22,17 +22,26 @@ export type FunctionValueType = (typeof functionValueTypes)[number];
 const scalarParameterTypes = ['int', 'number', 'bool', 'string'] as const;
 const arrayDimensions = ['', '[]', '[][]', '[][][]', '[][][][]'] as const;
 type ScalarParameterType = (typeof scalarParameterTypes)[number];
-type StructuredParameterType = 'TreeNode' | 'ListNode' | 'json';
+export const suppliedParameterTypes = ['TreeNode', 'ListNode', 'GraphNode', 'Graph'] as const;
+type SuppliedParameterType = (typeof suppliedParameterTypes)[number];
+type StructuredParameterType = SuppliedParameterType | 'json';
 export type FunctionParameterType = `${ScalarParameterType}${(typeof arrayDimensions)[number]}` | StructuredParameterType;
 export const functionParameterTypes: readonly FunctionParameterType[] = [
   ...scalarParameterTypes,
   ...arrayDimensions.slice(1).flatMap((suffix) => scalarParameterTypes.map((type) => `${type}${suffix}` as const)),
-  'TreeNode', 'ListNode', 'json',
+  ...suppliedParameterTypes, 'json',
 ];
 
 export function isFunctionParameterType(type: unknown): type is FunctionParameterType {
   return functionParameterTypes.some((supported) => supported === type);
 }
+
+export const suppliedParameterGuide: Record<SuppliedParameterType, { fields: string; input: string }> = {
+  TreeNode: { fields: 'val, left, right', input: 'Use a level-order array with null for missing children.' },
+  ListNode: { fields: 'val, next', input: 'Use an array of values in list order.' },
+  GraphNode: { fields: 'val, neighbors', input: 'Use values, adjacency, and root. Neighbors and root are zero-based indices.' },
+  Graph: { fields: 'adjacency', input: 'Use an adjacency object. Each row lists the zero-based neighbors of its vertex.' },
+};
 
 export function functionArgumentExample(type: string): unknown {
   if (type === 'int[]') return [3, 8, 2];
@@ -44,6 +53,8 @@ export function functionArgumentExample(type: string): unknown {
     case 'string': return 'hello';
     case 'TreeNode': return [1, 2, 3, null, 4];
     case 'ListNode': return [1, 2, 3];
+    case 'GraphNode': return { values: [10, 20], adjacency: [[1], [0]], root: 0 };
+    case 'Graph': return { adjacency: [[1], [0], []] };
     case 'json': return { key: 'value' };
   }
 }
@@ -58,6 +69,10 @@ export interface FunctionSignature {
   parameters: FunctionParameter[];
   returnType: FunctionValueType;
   style?: 'solution';
+}
+
+export function suppliedTypes(signature?: FunctionSignature) {
+  return suppliedParameterTypes.filter((type) => signature?.parameters.some((parameter) => parameter.type === type));
 }
 
 export interface ProblemSummary {

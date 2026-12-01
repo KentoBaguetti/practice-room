@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
 import type { ImportAvailability, ImportCase, ImportSource, ProblemDraft } from '../import-domain.ts';
-import { functionParameterTypes, functionValueTypes } from '../domain.ts';
+import { functionArgumentExample, functionParameterTypes, functionValueTypes, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { FunctionParameterType, FunctionSignature } from '../domain.ts';
 import { api, errorText } from './api.ts';
 
@@ -45,12 +45,9 @@ function SignatureEditor({ signature, onChange }: {
           <button type="button" onClick={() => onChange({ ...signature, parameters: signature.parameters.filter((_, i) => i !== index) })}>Remove</button>
         </div>
       ))}
-      {signature.parameters.some(({ type }) => type === 'TreeNode') && (
-        <p className="quiet">Enter trees in level order with <code>null</code> for missing children. For one tree argument, use <code>[[1, null, 2]]</code>.</p>
-      )}
-      {signature.parameters.some(({ type }) => type === 'ListNode') && (
-        <p className="quiet">Enter each linked list as an array of values in order. For one list argument, use <code>[[1, 2, 3]]</code>.</p>
-      )}
+      {suppliedTypes(signature).map((type) => (
+        <p className="quiet" key={type}><code>{type}</code>. {suppliedParameterGuide[type].input} For one argument, enter <code>{JSON.stringify([functionArgumentExample(type)])}</code>.</p>
+      ))}
       <button type="button" disabled={signature.parameters.length >= 6} onClick={() => onChange({
         ...signature, parameters: [...signature.parameters, { name: '', type: 'int' }],
       })}>Add parameter</button>

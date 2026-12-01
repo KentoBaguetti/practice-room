@@ -18,20 +18,40 @@ class ListNode:
         self.next = next
 
 
+class GraphNode:
+    def __init__(self, val=0, neighbors=None):
+        self.val = val
+        self.neighbors = [] if neighbors is None else neighbors
+
+
+class Graph:
+    def __init__(self, adjacency=None):
+        self.adjacency = [] if adjacency is None else adjacency
+
+
+def graph_node_from_adjacency(value):
+    if value is None:
+        return None
+    nodes = [GraphNode(int(val)) for val in value["values"]]
+    for node, indices in zip(nodes, value["adjacency"], strict=True):
+        node.neighbors = [nodes[int(index)] for index in indices]
+    return nodes[int(value["root"])]
+
+
 def tree_from_level_order(values):
     if not values or values[0] is None:
         return None
-    root = TreeNode(values[0])
+    root = TreeNode(int(values[0]))
     parents = [root]
     children = iter(values[1:])
     for parent in parents:
         left = next(children, None)
         right = next(children, None)
         if left is not None:
-            parent.left = TreeNode(left)
+            parent.left = TreeNode(int(left))
             parents.append(parent.left)
         if right is not None:
-            parent.right = TreeNode(right)
+            parent.right = TreeNode(int(right))
             parents.append(parent.right)
     return root
 
@@ -42,10 +62,16 @@ def convert_argument(value, kind):
     if kind == "ListNode":
         head = None
         for item in reversed(value or []):
-            head = ListNode(item, head)
+            head = ListNode(int(item), head)
         return head
+    if kind == "GraphNode":
+        return graph_node_from_adjacency(value)
+    if kind == "Graph":
+        return Graph(convert_argument(value["adjacency"], "int[][]"))
     if kind.endswith("[]"):
         return [convert_argument(item, kind[:-2]) for item in value]
+    if kind == "int":
+        return int(value)
     return float(value) if kind == "number" else value
 
 
@@ -60,9 +86,9 @@ if "entrypoint" in job:
         convert_argument(value, parameter["type"])
         for value, parameter in zip(json.loads(job["input"]), parameters, strict=True)
     ]
-    node_types = {"TreeNode": TreeNode, "ListNode": ListNode}
-    provided = {parameter["type"]: node_types[parameter["type"]]
-                for parameter in parameters if parameter["type"] in node_types}
+    supplied_types = {"TreeNode": TreeNode, "ListNode": ListNode, "GraphNode": GraphNode, "Graph": Graph}
+    provided = {parameter["type"]: supplied_types[parameter["type"]]
+                for parameter in parameters if parameter["type"] in supplied_types}
     result_fd = os.dup(1)
     # Keep print() and native writes to stdout away from the return protocol.
     os.dup2(2, 1)

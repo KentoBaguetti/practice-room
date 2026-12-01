@@ -23,6 +23,18 @@ function validTree(value: unknown, language: Language): boolean {
   return true;
 }
 
+function validGraph(value: unknown, rooted: boolean, language: Language): boolean {
+  if (value === null) return rooted;
+  if (typeof value !== 'object' || Array.isArray(value)) return false;
+  const { adjacency, values, root } = value as Record<string, unknown>;
+  if (!Array.isArray(adjacency) || Object.keys(value).length !== (rooted ? 3 : 1)) return false;
+  const index = (item: unknown): item is number =>
+    typeof item === 'number' && Number.isSafeInteger(item) && item >= 0 && item < adjacency.length;
+  if (!adjacency.every((neighbors) => Array.isArray(neighbors) && neighbors.every(index))) return false;
+  if (!rooted) return true;
+  return index(root) && Array.isArray(values) && values.length === adjacency.length && matchesType(values, 'int[]', language);
+}
+
 function matchesParameter(value: unknown, type: string, language: Language): boolean {
   if (type.endsWith('[]')) {
     return Array.isArray(value) && value.every((entry) => matchesParameter(entry, type.slice(0, -2), language));
@@ -34,6 +46,8 @@ function matchesParameter(value: unknown, type: string, language: Language): boo
     case 'string': return typeof value === 'string';
     case 'TreeNode': return validTree(value, language);
     case 'ListNode': return value === null || matchesType(value, 'int[]', language);
+    case 'GraphNode': return validGraph(value, true, language);
+    case 'Graph': return validGraph(value, false, language);
     case 'json': {
       const pending = [value];
       for (const entry of pending) {

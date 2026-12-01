@@ -1,5 +1,5 @@
 import { randomUUID } from 'node:crypto';
-import { isFunctionParameterType } from '../domain.ts';
+import { isFunctionParameterType, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { FunctionParameter, FunctionSignature, FunctionValueType } from '../domain.ts';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
 import type { ImportCase, ImportSource, ProblemDraft } from '../import-domain.ts';
@@ -37,7 +37,7 @@ const reserved = new Set(`
   enum eval except explicit export exports extends extern false finally float for friend from function global
   globalThis goto if import in inline int is lambda let long main module mutable namespace new noexcept
   nonlocal not not_eq null nullptr operator or or_eq package pass private protected public raise register
-  reinterpret_cast require requires return short TreeNode ListNode Solution signed sizeof static static_assert static_cast std struct super
+  reinterpret_cast require requires return short TreeNode ListNode GraphNode Graph Solution signed sizeof static static_assert static_cast std struct super
   switch template this thread_local throw true try typedef typeid typename typeof union unsigned using var
   virtual void volatile wchar_t while with xor xor_eq yield
 `.trim().split(/\s+/));
@@ -57,7 +57,7 @@ function parseSignature(value: unknown): FunctionSignature {
     const parameter = record(entry);
     const type = parameter.type;
     if (!isFunctionParameterType(type)) {
-      throw new InvalidImport('Choose a supported parameter type such as int, string, int[][], TreeNode, ListNode, or json.');
+      throw new InvalidImport('Choose a supported parameter type such as int, string, int[][], a supplied node or graph type, or json.');
     }
     const name = identifier(parameter.name, 'Parameter name');
     if (name === 'self') throw new InvalidImport('Choose a parameter name other than self, which is supplied in Python.');
@@ -87,9 +87,8 @@ function parseCase(value: unknown, index: number, signature?: FunctionSignature)
   const output = stringField(entry.output, label + ' expected result', 16 * 1024);
   if (signature) {
     if (!validArguments(input, signature, 'cpp')) {
-      const treeHint = signature.parameters.some(({ type }) => type === 'TreeNode')
-        ? ' Write a TreeNode as a level-order array with null for missing children.' : '';
-      throw new InvalidImport(label + ' needs a JSON array matching the declared argument types in signature order.' + treeHint);
+      const hints = suppliedTypes(signature).map((type) => type + '. ' + suppliedParameterGuide[type].input);
+      throw new InvalidImport([label + ' needs a JSON array matching the declared argument types in signature order.', ...hints].join(' '));
     }
     let returned: unknown;
     try { returned = JSON.parse(output); } catch {
@@ -154,12 +153,14 @@ function annotation(type: string, language: 'python' | 'cpp' | 'javascript'): st
     string: { python: 'str', cpp: 'std::string', javascript: 'string' },
     TreeNode: { python: 'TreeNode | None', cpp: 'TreeNode*', javascript: 'TreeNode | null' },
     ListNode: { python: 'ListNode | None', cpp: 'ListNode*', javascript: 'ListNode | null' },
+    GraphNode: { python: 'GraphNode | None', cpp: 'GraphNode*', javascript: 'GraphNode | null' },
+    Graph: { python: 'Graph', cpp: 'Graph', javascript: 'Graph' },
     json: { python: 'object', cpp: 'nlohmann::json', javascript: '*' },
   };
   return types[type][language];
 }
 
-const nodeDefinitions = {
+const suppliedDefinitions = {
   TreeNode: {
     python: [
       'class TreeNode:',
@@ -210,13 +211,56 @@ const nodeDefinitions = {
       '};',
     ],
   },
+  GraphNode: {
+    python: [
+      'class GraphNode:',
+      '    def __init__(self, val=0, neighbors=None):',
+      '        self.val = val',
+      '        self.neighbors = [] if neighbors is None else neighbors',
+    ],
+    javascript: [
+      'class GraphNode {',
+      '  constructor(val = 0, neighbors = []) {',
+      '    this.val = val;',
+      '    this.neighbors = neighbors;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct GraphNode {',
+      '    int val;',
+      '    std::vector<GraphNode*> neighbors;',
+      '    GraphNode(int val = 0, std::vector<GraphNode*> neighbors = {})',
+      '        : val(val), neighbors(neighbors) {}',
+      '};',
+    ],
+  },
+  Graph: {
+    python: [
+      'class Graph:',
+      '    def __init__(self, adjacency=None):',
+      '        self.adjacency = [] if adjacency is None else adjacency',
+    ],
+    javascript: [
+      'class Graph {',
+      '  constructor(adjacency = []) {',
+      '    this.adjacency = adjacency;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct Graph {',
+      '    std::vector<std::vector<int>> adjacency;',
+      '};',
+    ],
+  },
 } as const;
 
-function solutionStarters({ name, parameters, returnType }: FunctionSignature): SeedProblem['starters'] {
-  const nodeTypes = (['TreeNode', 'ListNode'] as const).filter((node) => parameters.some(({ type }) => type === node));
+function solutionStarters(signature: FunctionSignature): SeedProblem['starters'] {
+  const { name, parameters, returnType } = signature;
   function documented(language: keyof SeedProblem['starters']) {
-    return nodeTypes.flatMap((node) => {
-      const lines = ['Practice Room provides this type.', ...nodeDefinitions[node][language]];
+    return suppliedTypes(signature).flatMap((type) => {
+      const lines = ['Practice Room provides this type.', ...suppliedDefinitions[type][language]];
       return language === 'python'
         ? [...lines.map((line) => '# ' + line), '']
         : ['/**', ...lines.map((line) => ' * ' + line), ' */', ''];

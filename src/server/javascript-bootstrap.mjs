@@ -23,6 +23,28 @@ class ListNode {
   }
 }
 
+class GraphNode {
+  constructor(val = 0, neighbors = []) {
+    this.val = val;
+    this.neighbors = neighbors;
+  }
+}
+
+class Graph {
+  constructor(adjacency = []) {
+    this.adjacency = adjacency;
+  }
+}
+
+function graphNodeFromAdjacency(value) {
+  if (value === null) return null;
+  const nodes = value.values.map((val) => new GraphNode(val));
+  value.adjacency.forEach((indices, index) => {
+    nodes[index].neighbors = indices.map((neighbor) => nodes[neighbor]);
+  });
+  return nodes[value.root];
+}
+
 function treeFromLevelOrder(values) {
   if (!values?.length || values[0] === null) return null;
   const root = new TreeNode(values[0]);
@@ -43,14 +65,17 @@ function treeFromLevelOrder(values) {
 function convertArgument(value, type) {
   if (type === 'TreeNode') return treeFromLevelOrder(value);
   if (type === 'ListNode') return (value ?? []).reduceRight((next, val) => new ListNode(val, next), null);
+  if (type === 'GraphNode') return graphNodeFromAdjacency(value);
+  if (type === 'Graph') return new Graph(value.adjacency);
   return value;
 }
 
 function invoke(signature) {
   const { name, parameters, style } = signature;
   const parameterTypes = parameters.map(({ type }) => type);
-  if (parameterTypes.includes('TreeNode')) globalThis.TreeNode = TreeNode;
-  if (parameterTypes.includes('ListNode')) globalThis.ListNode = ListNode;
+  for (const [type, definition] of Object.entries({ TreeNode, ListNode, GraphNode, Graph })) {
+    if (parameterTypes.includes(type)) globalThis[type] = definition;
+  }
   const args = JSON.parse(readFileSync(0, 'utf8')).map((value, index) => convertArgument(value, parameterTypes[index]));
   const exported = createRequire(import.meta.url)(solutionFile);
   const methodStyle = style === 'solution';

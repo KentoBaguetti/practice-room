@@ -306,3 +306,48 @@ test('imports and runs node and structured arguments without treating them as in
   assert.equal((await run(input.with(2, [[42]]))).statusCode, 400);
   assert.equal((await run(input.with(3, 1))).statusCode, 400);
 });
+
+test('imports graph nodes and whole graphs with distinct input contracts', async (t) => {
+  const root = { values: [10, 20], adjacency: [[1, 1], [0]], root: 0 };
+  const graph = { adjacency: [[1], [0], []] };
+  const args = JSON.stringify([root, graph]);
+  const signature = {
+    name: 'countVertices', returnType: 'int',
+    parameters: [{ name: 'root', type: 'GraphNode' }, { name: 'graph', type: 'Graph' }],
+  };
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: {
+      provider: 'Codex CLI',
+      async complete(instructions) {
+        assert.match(instructions, /GraphNode.*Graph/);
+        return { ...definition, signature, examples: [{ input: args, output: '3' }] };
+      },
+    },
+    run: async (_language, _source, input) => {
+      assert.equal(input, args);
+      return { status: 'completed', stdout: '', stderr: '', durationMs: 1, returnValue: 3 };
+    },
+  });
+  t.after(() => app.close());
+  const post = { method: 'POST' as const, headers };
+  const preview = await app.inject({ ...post, url: '/api/import/preview', payload: { source } });
+  assert.equal(preview.statusCode, 200, preview.body);
+  const draft = preview.json<ProblemDraft>();
+  const saved = await app.inject({ ...post, url: '/api/import/problems', payload: draft });
+  assert.equal(saved.statusCode, 201, saved.body);
+  const path = '/api/problems/' + saved.json().id;
+  const details = await app.inject({ url: path + '?language=cpp', headers });
+  assert.match(details.json().problem.starter, /struct GraphNode.*struct Graph.*countVertices\(GraphNode\* root, Graph graph\)/s);
+  const run = (input: string) => app.inject({ ...post, url: path + '/run', payload: { source: '', input } });
+  assert.equal((await run(args)).json().returnValue, 3);
+  for (const values of [
+    [{ ...root, root: -1 }, graph],
+    [{ ...root, adjacency: [[2], []] }, graph],
+    [{ ...root, values: [10] }, graph],
+    [root, { adjacency: [[1]] }],
+    [root, { adjacency: [[]], weights: [2] }],
+  ]) {
+    assert.equal((await run(JSON.stringify(values))).statusCode, 400);
+  }
+});

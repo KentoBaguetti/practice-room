@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ImportScreen } from './import.tsx';
 import { PaneDivider } from './pane-divider.tsx';
-import { functionArgumentExample, isLanguage, languages } from '../domain.ts';
+import { functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
@@ -177,8 +177,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const argumentExample = signature
     ? JSON.stringify(signature.parameters.map(({ type }) => functionArgumentExample(type))).replaceAll(',', ', ')
     : undefined;
-  const takesTree = signature?.parameters.some(({ type }) => type === 'TreeNode');
-  const takesList = signature?.parameters.some(({ type }) => type === 'ListNode');
+  const supplied = suppliedTypes(signature);
   const endpoint = '/problems/' + encodeURIComponent(problem.id);
   const languageQuery = '?language=' + language;
   const languageName = languages[language].label;
@@ -356,12 +355,9 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
             <h3>{signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
             {signature && <code className="signature">{signature.style === 'solution' ? 'Solution.' : ''}{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
             <p>{problem.inputFormat}</p>
-            {takesTree && <p className="node-guide">
-              Practice Room provides <code>TreeNode</code> with <code>val</code>, <code>left</code>, and <code>right</code>.
-            </p>}
-            {takesList && <p className="node-guide">
-              Practice Room provides <code>ListNode</code> with <code>val</code> and <code>next</code>.
-            </p>}
+            {supplied.map((type) => <p className="node-guide" key={type}>
+              Practice Room provides <code>{type}</code> with <code>{suppliedParameterGuide[type].fields}</code>.
+            </p>)}
             <h3>{signature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>
@@ -459,8 +455,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                         <label htmlFor="custom-input">{signature ? 'Arguments (JSON array)' : 'Input'}</label>
                         {signature && <p className="quiet" id="argument-hint">
                           Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
-                          {takesTree && <> Write each tree in level order with <code>null</code> for missing children.</>}
-                          {takesList && <> Write each linked list as an array of values in order.</>}
+                          {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
                         </p>}
                         <textarea id="custom-input" rows={3} aria-describedby={signature ? 'argument-hint' : undefined}
                           placeholder={argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
