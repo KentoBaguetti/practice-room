@@ -35,6 +35,7 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 Use the **Theme** menu in the header to choose System, Light, or Dark. Your browser remembers the choice.
 
+- Open **Settings** to see built-in and imported problem counts and the file sizes of the database and interview working files.
 - Sort the library by problem format or difficulty. The progress badges distinguish saved drafts, attempted submissions, and solved problems. Add or edit a problem’s company tags from the library, or enter them while reviewing a new import.
 - Drag the divider between the statement and editor, or between the editor and results. Focus a divider and use the arrow keys to resize it from the keyboard.
 - Use **Delete** in the library and confirm to remove a problem and its saved practice history. Built-in problems can also be removed from your library.
@@ -98,4 +99,3 @@ The host bridge uses your signed-in Codex CLI. Practice Room saves the transcrip
 
 - More function-signature exercises. TypeScript is on hold.
 - Save an input as a test, queue a redo, and add a timer and debrief to text interviews.
-- Settings in the library, with problem count and local storage usage.

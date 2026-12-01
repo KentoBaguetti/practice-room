@@ -5,6 +5,7 @@ import { ClassCase } from './class-case.tsx';
 import { ImportScreen } from './import.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
+import { SettingsScreen } from './settings.tsx';
 import { saveTheme } from './theme.ts';
 import { functionArgumentExample, isLanguage, languages, problemDifficulties, problemProgressOptions, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Language, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
@@ -32,11 +33,21 @@ const sortOptions = {
 } as const;
 const progressTone = { Unattempted: 'idle', 'In progress': 'draft', Attempted: 'attempted', Solved: 'solved' } as const;
 
-function Header({ onLibrary, wide }: { onLibrary?: () => void; wide?: boolean }) {
+function Header({ onLibrary, onSettings, activePage, wide }: {
+  onLibrary?: () => void;
+  onSettings?: () => void;
+  activePage?: 'library' | 'settings';
+  wide?: boolean;
+}) {
   return (
     <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
       <span className="brand"><span className="mark" aria-hidden="true">[ ]</span> Practice room</span>
-      {onLibrary && <nav aria-label="Practice room"><button className="plain" onClick={onLibrary}>Problem library</button></nav>}
+      {(onLibrary || onSettings) && <nav className="app-nav" aria-label="Practice room">
+        {onLibrary && <button className="plain" aria-current={activePage === 'library' ? 'page' : undefined}
+          onClick={onLibrary}>Problem library</button>}
+        {onSettings && <button className="plain" aria-current={activePage === 'settings' ? 'page' : undefined}
+          onClick={onSettings}>Settings</button>}
+      </nav>}
       <label className="theme-control">Theme
         <select defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={(event) => {
           const theme = event.target.value;
@@ -146,7 +157,6 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
 
   return (
     <>
-      <Header />
       <main className="library page-width">
         <div className="page-heading workspace-heading">
           <h1 ref={libraryTitle} tabIndex={-1}>Problem library</h1>
@@ -640,18 +650,23 @@ export function App() {
     };
   });
   function navigate(id: string | null, language: Language = route.language) {
-    const hash = language === 'python' || id === 'import' ? id : id + '/' + language;
+    const hash = language === 'python' || id === 'import' || id === 'settings' ? id : id + '/' + language;
     window.history.replaceState(null, '', id ? '#' + hash : window.location.pathname);
     setRoute({ id, language });
   }
+  if (route.id === null || route.id === 'settings') {
+    const settings = route.id === 'settings';
+    return <>
+      <Header activePage={settings ? 'settings' : 'library'} onLibrary={() => navigate(null)} onSettings={() => navigate('settings')} />
+      {settings ? <SettingsScreen /> : <Library open={navigate} startImport={() => navigate('import')} />}
+    </>;
+  }
   if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} /><ImportScreen openProblem={navigate} /></>;
-  return route.id
-    ? <WorkspaceLoader
-        key={route.id + '/' + route.language}
-        id={route.id}
-        language={route.language}
-        selectLanguage={(language) => navigate(route.id, language)}
-        leave={() => navigate(null)}
-      />
-    : <Library open={navigate} startImport={() => navigate('import')} />;
+  return <WorkspaceLoader
+    key={route.id + '/' + route.language}
+    id={route.id}
+    language={route.language}
+    selectLanguage={(language) => navigate(route.id, language)}
+    leave={() => navigate(null)}
+  />;
 }

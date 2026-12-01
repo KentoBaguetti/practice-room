@@ -138,6 +138,7 @@ export function openStore(path: string) {
   const removeImport = db.prepare('DELETE FROM imported_problems WHERE id = ?');
   const removeDrafts = db.prepare('DELETE FROM drafts WHERE problem_id = ?');
   const removeSubmissions = db.prepare('DELETE FROM submissions WHERE problem_id = ?');
+  const countProblems = db.prepare('SELECT count(*) AS total FROM imported_problems');
   const listProblems = db.prepare('SELECT definition FROM imported_problems ORDER BY rowid DESC');
   const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
   const hasDraft = db.prepare('SELECT 1 FROM drafts WHERE problem_id = ? LIMIT 1');
@@ -207,6 +208,7 @@ export function openStore(path: string) {
         throw error;
       }
     },
+    problemCount() { return Number(countProblems.get()?.total ?? 0); },
     problems(): SeedProblem[] {
       return listProblems.all().map((row) => JSON.parse(String(row.definition)) as SeedProblem);
     },

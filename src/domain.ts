@@ -106,6 +106,11 @@ export function suppliedTypes(signature?: Pick<FunctionSignature, 'parameters'>)
   return suppliedParameterTypes.filter((type) => signature?.parameters.some((parameter) => parameter.type === type));
 }
 
+export interface LibrarySettings {
+  problems: { builtIn: number; imported: number };
+  storage: { databaseBytes: number; interviewBytes: number } | null;
+}
+
 export interface ProblemSummary {
   id: string;
   title: string;

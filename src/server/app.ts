@@ -3,7 +3,7 @@ import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { FunctionSignature, Language, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
+import type { FunctionSignature, Language, LibrarySettings, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
 import { compileCpp, runnerAvailability, runSolution } from './runner.ts';
@@ -19,6 +19,7 @@ import { validArguments } from './function-values.ts';
 import { classSequence, fitsCppClassCase } from './class-values.ts';
 import { cppClassStarter, javascriptClassStarter } from './solution-starters.ts';
 import { createJudge } from './judge.ts';
+import { storageUsage } from './storage-usage.ts';
 
 interface Options {
   databasePath: string;
@@ -88,6 +89,10 @@ export function createApp(options: Options) {
     return store.getProblem(id);
   }
 
+  function visibleSeeds() {
+    return problems.filter(({ id }) => !store.isDeletedSeed(id));
+  }
+
   function judgingCases(problem: SeedProblem) {
     return problem.testCases ?? [...problem.examples, ...problem.hidden];
   }
@@ -145,10 +150,11 @@ export function createApp(options: Options) {
   const interviewPending = registerInterviewRoutes(
     app, store.interviews, findProblem, options.interviewAgent === undefined ? createInterviewAgent() : options.interviewAgent,
   );
-  app.get('/api/problems', async () => {
-    const availableSeeds = problems.filter(({ id }) => !store.isDeletedSeed(id));
-    return [...availableSeeds, ...store.problems()].map(summary);
-  });
+  app.get('/api/problems', async () => [...visibleSeeds(), ...store.problems()].map(summary));
+  app.get('/api/settings', async (): Promise<LibrarySettings> => ({
+    problems: { builtIn: visibleSeeds().length, imported: store.problemCount() },
+    storage: await storageUsage(options.databasePath).catch(() => null),
+  }));
   app.get<ProblemRoute>('/api/problems/:id', async (request, reply) => {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
