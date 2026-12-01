@@ -1,0 +1,21 @@
+FROM docker:29-cli@sha256:4e60c31615e83523afbb59773b25d055c0da9edcd5f80a4c6a6eebad49de1a25 AS docker_cli
+
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530 AS build
+WORKDIR /app
+COPY package.json package-lock.json ./
+RUN npm ci --no-fund
+COPY index.html tsconfig.json vite.config.ts ./
+COPY src ./src
+RUN npm run build && npm prune --omit=dev --no-fund
+
+FROM node:24-bookworm-slim@sha256:873f586f3794f52281bd039bf02c048a0be08fde619338f9941bad1eb6b34530
+WORKDIR /app
+ENV NODE_ENV=production
+COPY --from=docker_cli /usr/local/bin/docker /usr/local/bin/docker
+COPY --from=build /app/package.json ./
+COPY --from=build /app/node_modules ./node_modules
+COPY --from=build /app/dist ./dist
+COPY --from=build /app/src/domain.ts ./src/domain.ts
+COPY --from=build /app/src/server ./src/server
+EXPOSE 4174
+CMD ["node", "src/server/index.ts"]
