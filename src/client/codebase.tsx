@@ -241,15 +241,15 @@ export function CodebaseScreen({ data, header }: {
       <div className="workspace-heading">
         <div>
           <h1>{problem.title}</h1>
-          <p className="quiet">{problem.difficulty} · Codebase {problem.aiAssisted && <span className="tag">AI Assisted</span>}</p>
+          <div className="codebase-actions codebase-heading-details">
+            {attempt && <button ref={problemToggle} className="codebase-pane-toggle" aria-expanded={showProblem} aria-controls="codebase-problem"
+              onClick={() => setShowProblem(!showProblem)}>Problem &amp; files</button>}
+            <p className="quiet">{problem.difficulty} · Codebase {problem.aiAssisted && <span className="tag">AI Assisted</span>}</p>
+          </div>
         </div>
         <div className="codebase-actions">
-          {attempt && <div className="codebase-pane-controls" role="group" aria-label="Workspace panes">
-            <button ref={problemToggle} aria-expanded={showProblem} aria-controls="codebase-problem"
-              onClick={() => setShowProblem(!showProblem)}>Problem</button>
-            {problem.aiAssisted && <button ref={helperToggle} aria-expanded={helperOpen} aria-controls="codebase-helper"
-              onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
-          </div>}
+          {attempt && problem.aiAssisted && <button ref={helperToggle} className="codebase-pane-toggle" aria-expanded={helperOpen}
+            aria-controls="codebase-helper" onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
           {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
             const next = attempts.find(({ id }) => id === event.target.value);
             if (next && canLeave()) setAttempt(next);

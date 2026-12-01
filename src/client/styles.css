@@ -377,8 +377,9 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .codebase-test-files button { max-width: 100%; overflow-wrap: anywhere; text-align: start; }
 .codebase-test-content .result-bar { padding-bottom: .4rem; }
 .codebase-test-result pre { margin-top: .4rem; }
-.codebase-pane-controls { display: flex; flex-wrap: wrap; gap: .35rem; }
-.codebase-pane-controls button[aria-expanded="true"] { color: var(--accent); background: var(--tint); }
+.codebase-heading-details { margin-top: .35rem; }
+.workspace-heading .codebase-heading-details p { margin-top: 0; }
+.codebase-pane-toggle[aria-expanded="true"] { color: var(--accent); background: var(--tint); }
 .codebase-helper { min-width: 0; }
 .codebase-helper:not([hidden]), .codebase-helper .interview-panel:not([hidden]) { display: flex; flex-direction: column; }
 .codebase-helper .interview-panel { flex: 1; min-height: 0; }
