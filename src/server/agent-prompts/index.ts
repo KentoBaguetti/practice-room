@@ -9,6 +9,7 @@ function readPrompt(file: string): string {
 const caseFormats = [readPrompt('./function-cases.md'), readPrompt('./class-cases.md')];
 
 export const agentPrompts = {
+  interviewer: readPrompt('./interviewer.md'),
   problemDraft: [readPrompt('./problem-draft.md'), ...caseFormats].join('\n\n'),
   testCases: [readPrompt('./test-cases.md'), ...caseFormats].join('\n\n'),
 };

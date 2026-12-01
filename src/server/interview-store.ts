@@ -1,0 +1,60 @@
+import type { DatabaseSync } from 'node:sqlite';
+import type { Interview, InterviewMessage } from '../interview-domain.ts';
+
+interface InterviewSession {
+  id: number;
+  model: string | null;
+  sessionId: string | null;
+}
+
+export function prepareInterviews(db: DatabaseSync) {
+  const latest = db.prepare(`
+    SELECT id, model, codex_session_id AS sessionId FROM interviews
+    WHERE problem_id = ? ORDER BY id DESC LIMIT 1
+  `);
+  const create = db.prepare('INSERT INTO interviews (problem_id, model) VALUES (?, ?) RETURNING id, model');
+  const messages = db.prepare(`
+    SELECT id, role, text, shared_code AS sharedCode FROM interview_messages
+    WHERE interview_id = ? ORDER BY id
+  `);
+  const bind = db.prepare('UPDATE interviews SET codex_session_id = ? WHERE id = ? AND codex_session_id IS NULL');
+  const append = db.prepare('INSERT INTO interview_messages (interview_id, role, text, shared_code) VALUES (?, ?, ?, ?)');
+  const remove = db.prepare('DELETE FROM interviews WHERE problem_id = ?');
+
+  function active(problemId: string) {
+    return (latest.get(problemId) as unknown as InterviewSession | undefined) ?? null;
+  }
+
+  function view(session: InterviewSession): Interview {
+    return {
+      id: session.id,
+      model: session.model,
+      messages: messages.all(session.id).map((message) => ({
+        ...message, sharedCode: Boolean(message.sharedCode),
+      })) as InterviewMessage[],
+    };
+  }
+
+  return {
+    active,
+    view,
+    create(problemId: string, model: string | null): InterviewSession {
+      return { ...create.get(problemId, model), sessionId: null } as unknown as InterviewSession;
+    },
+    bind(id: number, sessionId: string) { bind.run(sessionId, id); },
+    finish(session: InterviewSession, sessionId: string, candidate: string, reply: string, sharedCode: boolean) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (!session.sessionId) bind.run(sessionId, session.id);
+        append.run(session.id, 'candidate', candidate, Number(sharedCode));
+        append.run(session.id, 'interviewer', reply, 0);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+      return view(session);
+    },
+    remove(problemId: string) { remove.run(problemId); },
+  };
+}

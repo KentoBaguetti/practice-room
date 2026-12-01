@@ -3,8 +3,10 @@ import { randomBytes, timingSafeEqual } from 'node:crypto';
 import { mkdtemp, open, readFile, rm } from 'node:fs/promises';
 import { createServer } from 'node:net';
 import { homedir, tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { join, resolve } from 'node:path';
 import { CODEX_MODEL_ID } from '../src/import-domain.ts';
+import { CODEX_SESSION_ID, MAX_INTERVIEW_MESSAGE_BYTES } from '../src/interview-domain.ts';
+import { runInterview } from './codex-interview.mjs';
 
 const mode = process.argv[2];
 if (!['compose', 'start', 'dev'].includes(mode)) {
@@ -47,22 +49,25 @@ async function modelOptions() {
   }
 }
 
+function codexOptions(workspace, state, model) {
+  return [
+    '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check',
+    '--sandbox', 'read-only', '--cd', workspace,
+    '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps',
+    '--disable', 'multi_agent', '--disable', 'multi_agent_v2', '--disable', 'hooks',
+    '--disable', 'browser_use', '--disable', 'in_app_browser', '--disable', 'skill_search',
+    '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
+    '-c', 'project_doc_max_bytes=0', '-c', 'mcp_servers={}', '-c', 'plugins={}',
+    '-c', 'sqlite_home=' + JSON.stringify(state), '-c', 'log_dir=' + JSON.stringify(state),
+    ...(model ? ['--model', model] : []),
+  ];
+}
+
 async function runCodex({ instructions, input, model }, signal) {
   const directory = await mkdtemp(join(tmpdir(), 'practice-room-codex-'));
   try {
     const output = join(directory, 'answer.json');
-    const args = [
-      'exec', '--ephemeral', '--ignore-user-config', '--ignore-rules', '--skip-git-repo-check',
-      '--sandbox', 'read-only', '--cd', directory, '--output-last-message', output,
-      '--disable', 'shell_tool', '--disable', 'unified_exec', '--disable', 'apps',
-      '--disable', 'multi_agent', '--disable', 'multi_agent_v2', '--disable', 'hooks',
-      '--disable', 'browser_use', '--disable', 'in_app_browser', '--disable', 'skill_search',
-      '-c', 'approval_policy="never"', '-c', 'web_search="disabled"',
-      '-c', 'project_doc_max_bytes=0', '-c', 'mcp_servers={}', '-c', 'plugins={}',
-      '-c', 'sqlite_home=' + JSON.stringify(directory), '-c', 'log_dir=' + JSON.stringify(directory),
-      ...(model ? ['--model', model] : []),
-      '-',
-    ];
+    const args = ['exec', '--ephemeral', ...codexOptions(directory, directory, model), '--output-last-message', output, '-'];
     const child = spawn('codex', args, { cwd: directory, env: cliEnv, stdio: ['pipe', 'ignore', 'ignore'], signal });
     const exit = new Promise((resolve, reject) => {
       let spawnError;
@@ -99,16 +104,29 @@ async function handle(request, signal) {
     return { error: 'Invalid bridge credentials.' };
   }
   if (request.action === 'status') return { models: await modelOptions() };
-  if (request.action !== 'complete' || typeof request.instructions !== 'string'
+  const interview = request.action === 'interview';
+  if ((!interview && (request.action !== 'complete' || typeof request.instructions !== 'string'))
       || (request.model !== undefined && (typeof request.model !== 'string' || !CODEX_MODEL_ID.test(request.model)))) {
     return { error: 'Invalid bridge request.' };
   }
-  if (busy) return { error: 'Codex CLI is already processing an import. Try again when it finishes.' };
+  if (interview && (typeof request.message !== 'string' || !request.message.trim()
+      || Buffer.byteLength(request.message) > MAX_INTERVIEW_MESSAGE_BYTES
+      || (request.sessionId === undefined ? typeof request.instructions !== 'string'
+        : typeof request.sessionId !== 'string' || !CODEX_SESSION_ID.test(request.sessionId)))) {
+    return { error: 'Invalid interview request.' };
+  }
+  if (busy) return { error: 'Codex CLI is already processing a request. Try again when it finishes.' };
   busy = true;
   try {
+    if (interview) {
+      const data = mode === 'compose' ? process.env.PRACTICE_ROOM_DATA_DIR || 'data' : 'data';
+      return await runInterview(request, {
+        directory: resolve(data, 'codex-interviews'), env: cliEnv, options: codexOptions, signal,
+      });
+    }
     return await runCodex(request, signal);
   } catch {
-    return { error: 'Codex CLI failed or timed out. Try again or use a manual draft.' };
+    return { error: interview ? 'Codex CLI failed or timed out during the interview.' : 'Codex CLI failed or timed out. Try again or use a manual draft.' };
   } finally {
     busy = false;
   }

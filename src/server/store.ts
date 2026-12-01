@@ -1,4 +1,5 @@
 import { DatabaseSync } from 'node:sqlite';
+import { prepareInterviews } from './interview-store.ts';
 import type { SeedProblem } from './problems.ts';
 import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
 
@@ -6,7 +7,7 @@ function migrate(db: DatabaseSync) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 3) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 4) throw new Error('This database was created by a newer version of Practice room.');
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (
@@ -69,6 +70,26 @@ function migrate(db: DatabaseSync) {
         PRAGMA user_version = 3;
       `);
     }
+    if (schema < 4) {
+      db.exec(`
+        CREATE TABLE interviews (
+          id INTEGER PRIMARY KEY AUTOINCREMENT,
+          problem_id TEXT NOT NULL,
+          model TEXT,
+          codex_session_id TEXT UNIQUE
+        );
+        CREATE INDEX interviews_by_problem ON interviews(problem_id, id DESC);
+        CREATE TABLE interview_messages (
+          id INTEGER PRIMARY KEY,
+          interview_id INTEGER NOT NULL REFERENCES interviews(id) ON DELETE CASCADE,
+          role TEXT NOT NULL CHECK (role IN ('candidate', 'interviewer')),
+          text TEXT NOT NULL,
+          shared_code INTEGER NOT NULL
+        );
+        CREATE INDEX interview_messages_by_interview ON interview_messages(interview_id, id);
+        PRAGMA user_version = 4;
+      `);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -86,6 +107,7 @@ export function openStore(path: string) {
     throw error;
   }
 
+  const interviews = prepareInterviews(db);
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
   const addProblem = db.prepare('INSERT INTO imported_problems (id, definition) VALUES (?, ?)');
@@ -125,6 +147,7 @@ export function openStore(path: string) {
   const attempted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status IN ('wrong_answer', 'compile_error', 'runtime_error', 'timeout', 'output_limit') LIMIT 1");
 
   return {
+    interviews,
     addProblem(problem: SeedProblem) {
       addProblem.run(problem.id, JSON.stringify(problem));
     },
@@ -143,6 +166,7 @@ export function openStore(path: string) {
       try {
         if (seeded) removeSeed.run(id);
         else removeImport.run(id);
+        interviews.remove(id);
         removeDrafts.run(id);
         removeSubmissions.run(id);
         db.exec('COMMIT');
