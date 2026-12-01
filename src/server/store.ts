@@ -9,7 +9,7 @@ function migrate(db: DatabaseSync) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 7) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 8) throw new Error('This database was created by a newer version of Practice room.');
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (
@@ -112,6 +112,14 @@ function migrate(db: DatabaseSync) {
         );
         CREATE INDEX codebase_attempts_by_problem ON codebase_attempts(problem_id);
         PRAGMA user_version = 7;
+      `);
+    }
+    if (schema < 8) {
+      db.exec(`
+        ALTER TABLE interviews ADD COLUMN attempt_id TEXT NOT NULL DEFAULT '';
+        DROP INDEX interviews_by_problem;
+        CREATE INDEX interviews_by_scope ON interviews(problem_id, attempt_id, id DESC);
+        PRAGMA user_version = 8;
       `);
     }
     db.exec('COMMIT');

@@ -10,9 +10,9 @@ interface InterviewSession {
 export function prepareInterviews(db: DatabaseSync) {
   const latest = db.prepare(`
     SELECT id, model, codex_session_id AS sessionId FROM interviews
-    WHERE problem_id = ? ORDER BY id DESC LIMIT 1
+    WHERE problem_id = ? AND attempt_id = ? ORDER BY id DESC LIMIT 1
   `);
-  const create = db.prepare('INSERT INTO interviews (problem_id, model) VALUES (?, ?) RETURNING id, model');
+  const create = db.prepare('INSERT INTO interviews (problem_id, model, attempt_id) VALUES (?, ?, ?) RETURNING id, model');
   const messages = db.prepare(`
     SELECT id, role, text, shared_code AS sharedCode FROM interview_messages
     WHERE interview_id = ? ORDER BY id
@@ -21,8 +21,8 @@ export function prepareInterviews(db: DatabaseSync) {
   const append = db.prepare('INSERT INTO interview_messages (interview_id, role, text, shared_code) VALUES (?, ?, ?, ?)');
   const remove = db.prepare('DELETE FROM interviews WHERE problem_id = ?');
 
-  function active(problemId: string) {
-    return (latest.get(problemId) as unknown as InterviewSession | undefined) ?? null;
+  function active(problemId: string, attemptId = '') {
+    return (latest.get(problemId, attemptId) as unknown as InterviewSession | undefined) ?? null;
   }
 
   function view(session: InterviewSession): Interview {
@@ -38,8 +38,8 @@ export function prepareInterviews(db: DatabaseSync) {
   return {
     active,
     view,
-    create(problemId: string, model: string | null): InterviewSession {
-      return { ...create.get(problemId, model), sessionId: null } as unknown as InterviewSession;
+    create(problemId: string, model: string | null, attemptId = ''): InterviewSession {
+      return { ...create.get(problemId, model, attemptId), sessionId: null } as unknown as InterviewSession;
     },
     bind(id: number, sessionId: string) { bind.run(sessionId, id); },
     finish(session: InterviewSession, sessionId: string, candidate: string, reply: string, sharedCode: boolean) {
