@@ -1,18 +1,50 @@
 import { Worker } from 'node:worker_threads';
-import type { Language, RunResult } from '../domain.ts';
+import type { FunctionSignature, Language, RunResult, RunStatus } from '../domain.ts';
+import type { RunnerJob, WorkerResult } from './runner-worker.ts';
 
 export { runnerAvailability } from './runner-worker.ts';
 
-export function runSolution(language: Language, source: string, input: string, entrypoint?: string): Promise<RunResult> {
+interface RunOptions {
+  signature?: FunctionSignature;
+  executable?: string;
+}
+
+type Compilation =
+  | { ok: true; executable: string; stderr: string; durationMs: number }
+  | { ok: false; result: RunResult & { status: Exclude<RunStatus, 'completed'> } };
+
+function runWorker(job: RunnerJob): Promise<WorkerResult> {
   return new Promise((resolve) => {
     const failure: RunResult = {
       status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message: 'The solution worker exited unexpectedly.',
     };
-    const worker = new Worker(new URL('./runner-worker.ts', import.meta.url), {
-      workerData: { language, source, input, entrypoint },
-    });
-    worker.once('message', (result: RunResult) => resolve(result));
+    const worker = new Worker(new URL('./runner-worker.ts', import.meta.url), { workerData: job });
+    worker.once('message', (result: WorkerResult) => resolve(result));
     worker.once('error', () => resolve(failure));
     worker.once('exit', () => resolve(failure));
   });
+}
+
+export async function compileCpp(source: string, signature?: FunctionSignature): Promise<Compilation> {
+  const { executable, ...result } = await runWorker({ phase: 'compile', language: 'cpp', source, signature });
+  if (result.status !== 'completed') return { ok: false, result: { ...result, status: result.status } };
+  if (!executable) {
+    return { ok: false, result: { ...result, status: 'runner_error', message: 'The compiler did not produce an executable.' } };
+  }
+  return { ok: true, executable, stderr: result.stderr, durationMs: result.durationMs };
+}
+
+export async function runSolution(language: Language, source: string, input: string, options: RunOptions = {}): Promise<RunResult> {
+  const { signature, executable } = options;
+  if (language !== 'cpp') return runWorker({ phase: 'run', language, source, input, signature });
+  if (executable) return runWorker({ phase: 'run', language, executable, input, signature });
+
+  const compilation = await compileCpp(source, signature);
+  if (!compilation.ok) return compilation.result;
+  const result = await runWorker({ phase: 'run', language, executable: compilation.executable, input, signature });
+  return {
+    ...result,
+    stderr: compilation.stderr + result.stderr,
+    durationMs: compilation.durationMs + result.durationMs,
+  };
 }

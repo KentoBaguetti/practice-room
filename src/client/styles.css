@@ -98,7 +98,7 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .test-select { display: flex; align-items: center; gap: .6rem; font-size: .88rem; margin-bottom: .65rem; }
 .test-select select { font-size: .88rem; padding-block: .28rem; }
 .io-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .6rem; }
-.io-grid pre { background: var(--paper); border-radius: 6px; padding: .45rem .55rem; max-height: 12rem; overflow: auto; }
+.io-grid pre, .compiler-output { background: var(--paper); border-radius: 6px; padding: .45rem .55rem; max-height: 12rem; overflow: auto; }
 .io-grid h3 { margin-bottom: .18rem; }
 .run-output { border-top: 1px solid var(--line); margin-top: .7rem; padding-top: .6rem; }
 .run-output .io-grid { margin-top: .45rem; }

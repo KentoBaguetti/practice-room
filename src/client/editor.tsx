@@ -2,6 +2,7 @@ import { useEffect, useRef } from 'react';
 import * as monaco from 'monaco-editor/editor/editor.api.js';
 import 'monaco-editor/languages/definitions/python/register.js';
 import 'monaco-editor/languages/definitions/javascript/register.js';
+import 'monaco-editor/languages/definitions/cpp/register.js';
 import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 
 import { languages } from '../domain.ts';
@@ -44,7 +45,7 @@ export function Editor({ initialValue, language, onChange }: { initialValue: str
       fontFamily: 'SFMono-Regular, Consolas, monospace',
       fontSize: 14,
       lineHeight: 24,
-      tabSize: language === 'python' ? 4 : 2,
+      tabSize: language === 'javascript' ? 2 : 4,
       minimap: { enabled: false },
       scrollBeyondLastLine: false,
       wordWrap: 'on',

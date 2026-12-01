@@ -5,3 +5,5 @@
 !src/server/python-bootstrap.py
 !Dockerfile.javascript
 !src/server/javascript-bootstrap.mjs
+!Dockerfile.cpp
+!src/server/cpp-bootstrap.mjs

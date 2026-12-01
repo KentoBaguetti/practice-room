@@ -6,7 +6,7 @@ import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunRe
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const verdicts = {
   running: 'Running', accepted: 'Accepted', wrong_answer: 'Wrong answer',
-  runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
+  compile_error: 'Compile error', runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
   runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
 } as const;
 const formatLabels = { stdio: 'Standard input and output', function: 'Function signature' } as const;
@@ -307,7 +307,10 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                         {signature ? (
                           result.status === 'completed' && <div><h3>Return value</h3><pre>{JSON.stringify(result.returnValue)}</pre></div>
                         ) : <div><h3>Output</h3><pre>{result.stdout || 'No output'}</pre></div>}
-                        {result.stderr && <div><h3>{signature ? 'Console output and errors' : 'Stderr'}</h3><pre>{result.stderr}</pre></div>}
+                        {result.stderr && <div>
+                          <h3>{result.status === 'compile_error' ? 'Compiler output' : signature ? 'Console output and errors' : 'Stderr'}</h3>
+                          <pre>{result.stderr}</pre>
+                        </div>}
                       </div>
                     </div>
                   )}
@@ -317,6 +320,9 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   {newSubmission && <p className={newSubmission.status === 'accepted' ? 'good' : 'bad'} role="status">
                     {verdicts[newSubmission.status]} · {newSubmission.passed}/{newSubmission.total} cases passed
                   </p>}
+                  {newSubmission?.diagnostics && <div className="run-output">
+                    <h3>Compiler output</h3><pre className="compiler-output">{newSubmission.diagnostics}</pre>
+                  </div>}
                   {submissions.length ? <ul>
                     {submissions.map((item) => <li key={item.id}>
                       <strong>{verdicts[item.status]}</strong>

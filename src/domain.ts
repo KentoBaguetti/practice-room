@@ -1,6 +1,7 @@
 export const languages = {
   python: { label: 'Python', filename: 'solution.py' },
   javascript: { label: 'JavaScript', filename: 'solution.cjs' },
+  cpp: { label: 'C++', filename: 'solution.cpp' },
 } as const;
 
 export type Language = keyof typeof languages;
@@ -48,7 +49,7 @@ export interface Problem extends ProblemSummary {
   signature?: FunctionSignature;
 }
 
-export type RunStatus = 'completed' | 'runtime_error' | 'timeout' | 'output_limit' | 'runner_error';
+export type RunStatus = 'completed' | 'compile_error' | 'runtime_error' | 'timeout' | 'output_limit' | 'runner_error';
 
 export interface RunResult {
   status: RunStatus;
@@ -60,7 +61,7 @@ export interface RunResult {
 }
 
 export type Verdict =
-  | 'running' | 'accepted' | 'wrong_answer' | 'runtime_error'
+  | 'running' | 'accepted' | 'wrong_answer' | 'compile_error' | 'runtime_error'
   | 'timeout' | 'output_limit' | 'runner_error' | 'interrupted';
 
 export interface Submission {
@@ -71,6 +72,7 @@ export interface Submission {
   total: number;
   createdAt: string;
   durationMs: number | null;
+  diagnostics?: string;
 }
 
 export interface ProblemWorkspace {
