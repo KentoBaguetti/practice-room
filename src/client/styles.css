@@ -1,20 +1,30 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
-  color: #202b44;
-  background: #f4f6fb;
+  color-scheme: light dark;
+  color: var(--ink);
+  background: var(--paper);
   font-synthesis: none;
-  --paper: #f4f6fb;
-  --surface: #fff;
-  --line: #d9dfed;
-  --tint: #e8edfc;
-  --ink: #202b44;
-  --quiet: #51607b;
-  --accent: #354cad;
-  --good: #14674f;
-  --bad: #9b391e;
+  --paper: light-dark(#f4f6fb, #101624);
+  --surface: light-dark(#fff, #192235);
+  --line: light-dark(#d9dfed, #3d4960);
+  --tint: light-dark(#e8edfc, #263756);
+  --ink: light-dark(#202b44, #eef2fc);
+  --quiet: light-dark(#51607b, #b5c0d7);
+  --accent: light-dark(#354cad, #b9c8ff);
+  --primary: light-dark(#354cad, #4259b1);
+  --primary-hover: light-dark(#263d97, #4b64c2);
+  --good: light-dark(#14674f, #82dbb2);
+  --bad: light-dark(#9b391e, #ffab97);
+  --selected-line: light-dark(#aab9e3, #879edc);
+  --run-ink: light-dark(#24428f, #d6e0ff);
+  --run-background: light-dark(#e9efff, #263858);
+  --run-border: light-dark(#c4d1f2, #5771a7);
+  --run-hover: light-dark(#dce6ff, #304773);
   --app-bar-height: 64px;
   --workspace-gutter: clamp(1rem, 2.5vw, 2.5rem);
 }
+:root[data-theme="light"] { color-scheme: light; }
+:root[data-theme="dark"] { color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 300px; font-size: 16px; line-height: 1.55; }
 button, select, textarea { font: inherit; }
@@ -25,8 +35,8 @@ button { cursor: pointer; font-weight: 620; }
 button:hover:not(:disabled) { background: var(--tint); }
 button:disabled { cursor: default; opacity: .55; }
 button:focus-visible, select:focus-visible, textarea:focus-visible { outline: 2px solid var(--accent); outline-offset: 2px; }
-button.primary { background: var(--accent); border-color: var(--accent); color: #fff; }
-button.primary:hover:not(:disabled) { background: #263d97; }
+button.primary { background: var(--primary); border-color: var(--primary); color: #fff; }
+button.primary:hover:not(:disabled) { background: var(--primary-hover); }
 button.plain { border-color: transparent; background: transparent; color: var(--accent); }
 textarea { width: 100%; display: block; margin-top: .3rem; resize: vertical; font-family: "SFMono-Regular", Consolas, monospace; }
 p, h1, h2, h3, ul, pre { margin: 0; }
@@ -45,8 +55,13 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 }
 .app-bar-wide { padding-inline: var(--workspace-gutter); }
 .app-bar button { font-size: .92rem; }
+.theme-control {
+  display: flex; align-items: center; gap: .45rem; margin-inline-start: auto;
+  color: var(--quiet); font-weight: 620; font-size: .85rem;
+}
+.theme-control select { padding: .3rem .45rem; }
 .brand { display: inline-flex; align-items: center; gap: .55rem; letter-spacing: -.035em; font-size: 1.12rem; font-weight: 740; white-space: nowrap; }
-.mark { background: var(--accent); border-radius: 7px; color: #fff; padding: .46rem .34rem; font: 700 .83rem/1 monospace; }
+.mark { background: var(--primary); border-radius: 7px; color: #fff; padding: .46rem .34rem; font: 700 .83rem/1 monospace; }
 .page-width { max-width: 1240px; margin: auto; padding: 0 1.15rem 2.2rem; }
 .page-heading { padding: 2rem 0 1.2rem; }
 .workspace-heading { display: flex; align-items: end; justify-content: space-between; gap: .7rem 1rem; flex-wrap: wrap; }
@@ -72,7 +87,7 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
   width: min(27rem, calc(100% - 2rem)); padding: 1.25rem; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: 9px;
 }
-.delete-dialog::backdrop { background: rgb(24 32 57 / .55); }
+.delete-dialog::backdrop { background: light-dark(rgb(24 32 57 / .55), rgb(4 8 16 / .72)); }
 .delete-dialog h2 { overflow-wrap: anywhere; }
 .delete-dialog p { margin-top: .45rem; }
 .delete-dialog .actions { justify-content: flex-end; margin-top: 1rem; }
@@ -106,7 +121,7 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
   display: grid; min-height: 0; min-width: 0;
   grid-template-rows: clamp(180px, var(--editor-height, 58%), calc(100% - 190px)) 10px minmax(180px, 1fr);
 }
-.editor-shell { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #182039; color: #edf0ff; }
+.editor-shell { color-scheme: dark; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: #182039; color: #edf0ff; }
 .pane-divider {
   display: grid; place-items: center; position: relative; background: var(--paper);
   outline: none; touch-action: none; user-select: none;
@@ -131,10 +146,10 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .result-bar { justify-content: space-between; gap: .5rem 1rem; border-bottom: 1px solid var(--line); padding-bottom: .6rem; }
 .result-bar button { font-size: .88rem; }
 .code-action { padding-inline: .8rem; }
-.code-action.action-run { color: #24428f; border-color: #c4d1f2; background: #e9efff; }
+.code-action.action-run { color: var(--run-ink); border-color: var(--run-border); background: var(--run-background); }
 .code-action.action-batch { color: #fff; border-color: #593d91; background: #593d91; }
 .code-action.action-submit { color: #fff; border-color: #14674f; background: #14674f; }
-.code-action.action-run:hover:not(:disabled) { background: #dce6ff; }
+.code-action.action-run:hover:not(:disabled) { background: var(--run-hover); }
 .code-action.action-batch:hover:not(:disabled) { background: #492f7e; }
 .code-action.action-submit:hover:not(:disabled) { background: #10533f; }
 .segmented button { border-color: transparent; }
@@ -145,7 +160,7 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .case-tabs button {
   display: inline-flex; align-items: center; gap: .3rem; font-size: .84rem; padding: .36rem .65rem;
 }
-.case-tabs button[aria-selected="true"] { color: var(--accent); border-color: #aab9e3; background: var(--tint); }
+.case-tabs button[aria-selected="true"] { color: var(--accent); border-color: var(--selected-line); background: var(--tint); }
 .case-outcome { font-size: .95rem; font-weight: 750; line-height: 1; }
 .batch-summary { font-size: .86rem; font-weight: 700; white-space: nowrap; }
 .case-details { display: grid; gap: .7rem; min-width: 0; padding: .75rem; border: 1px solid var(--line); border-radius: 8px; }
@@ -179,6 +194,7 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
   .record-name p { margin-bottom: .1rem; }
 }
 @media (max-width: 390px) {
+  .app-bar { gap: .35rem .65rem; }
   .io-grid { grid-template-columns: minmax(0, 1fr); }
   .filters select { min-width: 0; }
 }

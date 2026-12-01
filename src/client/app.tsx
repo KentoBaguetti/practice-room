@@ -3,6 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ImportScreen } from './import.tsx';
 import { PaneDivider } from './pane-divider.tsx';
+import { saveTheme } from './theme.ts';
 import { functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
@@ -28,6 +29,16 @@ function Header({ onLibrary, wide }: { onLibrary?: () => void; wide?: boolean })
     <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
       <span className="brand"><span className="mark" aria-hidden="true">[ ]</span> Practice room</span>
       {onLibrary && <nav aria-label="Practice room"><button className="plain" onClick={onLibrary}>Problem library</button></nav>}
+      <label className="theme-control">Theme
+        <select defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={(event) => {
+          const theme = event.target.value;
+          if (theme === 'system' || theme === 'light' || theme === 'dark') saveTheme(theme);
+        }}>
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
     </header>
   );
 }
