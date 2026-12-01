@@ -31,6 +31,7 @@ test('settings counts visible problems and measures database and interview files
     const databaseFiles = ['', '-wal', '-shm'].map((suffix) => databasePath + suffix).filter(existsSync);
     assert.deepEqual(initial.storage, {
       databaseBytes: databaseFiles.reduce((bytes, file) => bytes + statSync(file).size, 0),
+      questionBytes: statSync(join(directory, 'questions.sqlite')).size,
       interviewBytes: 14,
     });
 

@@ -12,6 +12,7 @@
     "codex:compose": "node scripts/codex-bridge.mjs compose",
     "codex:start": "node scripts/codex-bridge.mjs start",
     "codex:dev": "node scripts/codex-bridge.mjs dev",
+    "export:questions": "node scripts/export-questions.ts",
     "build": "vite build",
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/**/*.test.ts\"",

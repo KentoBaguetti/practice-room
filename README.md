@@ -10,7 +10,7 @@ Start OrbStack, then run this from the checkout:
 docker compose up --build
 ```
 
-Open http://127.0.0.1:4174. Compose builds the frontend, starts the API, and builds the Python, JavaScript, and C++ runner images. SQLite opens with the API and uses `./data/practice.sqlite` in the checkout. Existing drafts and submissions are loaded from that file.
+Open http://127.0.0.1:4174. Compose builds the frontend, starts the API, and builds the Python, JavaScript, and C++ runner images. SQLite uses `./data/questions.sqlite` for the question bank and `./data/practice.sqlite` for private practice data. Both files live under the selected data directory.
 
 Stop it with Ctrl+C or `docker compose down`. The data directory stays on your Mac. If the port is busy, run `PRACTICE_ROOM_PORT=4184 docker compose up --build` and open port 4184. Set `PRACTICE_ROOM_DATA_DIR` to use a separate local data folder, such as for testing a branch.
 
@@ -35,7 +35,7 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 Use the **Theme** menu in the header to choose System, Light, or Dark. Your browser remembers the choice.
 
-- Open **Settings** to see built-in and imported problem counts and the file sizes of the database and interview working files.
+- Open **Settings** to see built-in and imported problem counts and the file sizes of the question bank, private practice database, and interview working files.
 - Sort the library by problem format or difficulty. The progress badges distinguish saved drafts, attempted submissions, and solved problems. Add or edit a problem’s company tags from the library, or enter them while reviewing a new import.
 - Drag the divider between the statement and editor, or between the editor and results. Focus a divider and use the arrow keys to resize it from the keyboard.
 - Use **Delete** in the library and confirm to remove a problem and its saved practice history. Built-in problems can also be removed from your library.
@@ -88,6 +88,21 @@ npm run build
 ```
 
 The API tests in `tests/server/` cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
+
+## Share the question bank
+
+- `questions.sqlite` contains imported problem statements, examples and tests, starter templates, and company tags. Built-in problem definitions are in the source code.
+- `practice.sqlite` holds drafts, submissions, interview transcripts and session IDs, and which built-in questions you hid. Codex also keeps resumable sessions on the Mac.
+
+The first run after upgrading moves the question tables from the existing `practice.sqlite` into `questions.sqlite`. Your practice records keep their problem IDs.
+
+Export a standalone SQLite snapshot before putting the question bank in a Git repository:
+
+```sh
+npm run export:questions -- question-bank/questions.sqlite
+```
+
+Set `PRACTICE_ROOM_DATA_DIR` for the command if you run the app with a custom data directory. An existing destination is protected from replacement. Review the snapshot's content, including hidden tests, before committing it. To use a snapshot on a different machine, place it at `data/questions.sqlite` before first startup, or restore it into your selected data directory while the app is stopped. SQLite snapshots are binary files in Git.
 
 ## Text interviews
 
