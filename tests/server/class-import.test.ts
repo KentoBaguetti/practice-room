@@ -103,7 +103,7 @@ test('validates manual class drafts and persists Python workspaces with optional
   const options: Parameters<typeof createApp>[0] = {
     databasePath, importAgent: null,
     run: async (language, _source, input, options) => {
-      assert.equal(language, 'python');
+      assert.ok(language === 'python' || language === 'javascript');
       assert.deepEqual(options?.classSignature, classSignature);
       const { constructorArgs, calls } = JSON.parse(input) as ClassSequence;
       const values = [...(constructorArgs[0] as number[])];
@@ -161,14 +161,18 @@ test('validates manual class drafts and persists Python workspaces with optional
   }
   const reopened = createApp(options).app;
   t.after(() => reopened.close());
-  const workspace = (await reopened.inject({ url: savedUrl + '?language=javascript', headers })).json();
-  assert.equal(workspace.language, 'python');
+  const workspace = (await reopened.inject({ url: savedUrl + '?language=python', headers })).json();
+  assert.deepEqual(workspace.problem.supportedLanguages, ['python', 'javascript']);
   assert.equal(workspace.problem.format, 'class');
   assert.deepEqual(workspace.problem.classSignature, classSignature);
   assert.match(workspace.problem.starter, /class NumberBuffer:[\s\S]+__init__\(self, initial: list\[int\]\)[\s\S]+append\(self, value: int\) -> None/);
   assert.deepEqual(workspace.problem.examples, [example]);
   assert.equal(workspace.problem.testCount, 1);
-  const submit = await reopened.inject({ method: 'POST', url: savedUrl + '/submit', headers, payload: { source: '' } });
+  const javascript = (await reopened.inject({ url: savedUrl + '?language=javascript', headers })).json();
+  assert.equal(javascript.language, undefined);
+  assert.match(javascript.problem.starter, /class NumberBuffer \{[\s\S]+constructor\(initial\)[\s\S]+append\(value\)/);
+  const submit = await reopened.inject({ method: 'POST', url: savedUrl + '/submit?language=javascript', headers, payload: { source: '' } });
+  assert.equal(submit.json().language, 'javascript');
   assert.equal(submit.json().status, 'accepted');
   assert.equal(submit.json().passed, 1);
 });

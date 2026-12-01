@@ -383,7 +383,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
               <code className="signature">{classSignature.name}({classSignature.constructorParameters.map(({ name, type }) => name + ': ' + type).join(', ')})</code>
               {classSignature.methods.map(({ name, parameters, returnType }) => (
                 <code className="signature" key={name}>
-                  {name}({parameters.map((parameter) => parameter.name + ': ' + parameter.type).join(', ')}) → {returnType === 'void' ? 'None' : returnType}
+                  {name}({parameters.map((parameter) => parameter.name + ': ' + parameter.type).join(', ')}) → {returnType === 'void' && language === 'python' ? 'None' : returnType}
                 </code>
               ))}
             </>}
@@ -512,7 +512,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                       </div>
                     )}
                     {classSignature && (chosen || result) && (
-                      <ClassCase signature={classSignature} example={chosen} input={customInput} result={result} />
+                      <ClassCase signature={classSignature} language={language} example={chosen} input={customInput} result={result} />
                     )}
                     {!classSignature && (chosen || result?.status === 'completed') && <div className="io-grid">
                       {chosen && <div><h3>Expected {outputLabel}</h3><pre>{chosen.output}</pre></div>}

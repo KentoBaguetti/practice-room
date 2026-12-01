@@ -16,7 +16,7 @@
     "typecheck": "tsc --noEmit",
     "test": "node --test \"tests/**/*.test.ts\"",
     "setup:runner": "docker build -f docker/python.Dockerfile -t practice-room-python:0.6 . && npm run setup:runner:javascript && npm run setup:runner:cpp",
-    "setup:runner:javascript": "docker build -f docker/javascript.Dockerfile -t practice-room-javascript:0.5 .",
+    "setup:runner:javascript": "docker build -f docker/javascript.Dockerfile -t practice-room-javascript:0.6 .",
     "setup:runner:cpp": "docker build -f docker/cpp.Dockerfile -t practice-room-cpp:0.4 ."
   },
   "dependencies": {

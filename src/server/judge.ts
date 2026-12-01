@@ -48,7 +48,9 @@ function checkClassReturns(result: RunResult, input: string, signature: ClassSig
   const expected = signature.methods.find(({ name }) => name === method)?.returnType;
   return {
     ...result, status: 'runtime_error', failedStep: failedIndex + 1,
-    message: method + '() must return ' + (expected === 'void' ? 'None.' : 'a value of type ' + expected + '.'),
+    message: expected === 'void'
+      ? method + (language === 'python' ? '() must return None.' : '() must not return a value.')
+      : method + '() must return a value of type ' + expected + '.',
   };
 }
 

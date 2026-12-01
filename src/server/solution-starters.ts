@@ -1,4 +1,4 @@
-import { suppliedTypes } from '../domain.ts';
+import { javascriptClassBinding, suppliedTypes } from '../domain.ts';
 import type { ClassSignature, FunctionParameter, FunctionSignature, Language } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
 
@@ -144,6 +144,35 @@ export function pythonClassStarter({ name, constructorParameters, methods }: Cla
       '    def ' + name + '(' + pythonParameters(parameters) + ') -> ' + (returnType === 'void' ? 'None' : annotation(returnType, 'python')) + ':',
       '        raise NotImplementedError',
     ]),
+    '',
+  ].join('\n');
+}
+
+export function javascriptClassStarter({ name, constructorParameters, methods }: ClassSignature): string {
+  const parameters = [...constructorParameters, ...methods.flatMap((method) => method.parameters)];
+  function parameterDocs(parameters: FunctionParameter[]) {
+    return parameters.map(({ name, type }) => '   * @param {' + annotation(type, 'javascript') + '} ' + name);
+  }
+  function argumentNames(parameters: FunctionParameter[]) {
+    return parameters.map(({ name }) => javascriptClassBinding(name)).join(', ');
+  }
+  return [
+    ...documented(parameters, 'javascript'),
+    'class ' + javascriptClassBinding(name) + ' {',
+    ...(constructorParameters.length ? ['  /**', ...parameterDocs(constructorParameters), '   */'] : []),
+    '  constructor(' + argumentNames(constructorParameters) + ') {',
+    '  }',
+    ...methods.flatMap(({ name, parameters, returnType }) => [
+      '',
+      '  /**',
+      ...parameterDocs(parameters),
+      '   * @returns {' + (returnType === 'void' ? 'void' : annotation(returnType, 'javascript')) + '}',
+      '   */',
+      '  ' + name + '(' + argumentNames(parameters) + ') {',
+      "    throw new Error('Implement " + name + "');",
+      '  }',
+    ]),
+    '}',
     '',
   ].join('\n');
 }

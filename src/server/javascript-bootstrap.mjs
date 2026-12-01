@@ -1,12 +1,11 @@
 import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { closeSync, openSync, readFileSync, writeFileSync } from 'node:fs';
+import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-
-const solutionFile = '/tmp/solution.cjs';
-const inputFile = '/tmp/input';
 
 class TreeNode {
   constructor(val = 0, left = null, right = null) {
@@ -70,13 +69,21 @@ function convertArgument(value, type) {
   return value;
 }
 
-function invoke(signature) {
-  const { name, parameters, style } = signature;
-  const parameterTypes = parameters.map(({ type }) => type);
+function provideTypes(parameters) {
+  const parameterTypes = new Set(parameters.map(({ type }) => type));
   for (const [type, definition] of Object.entries({ TreeNode, ListNode, GraphNode, Graph })) {
-    if (parameterTypes.includes(type)) globalThis[type] = definition;
+    if (parameterTypes.has(type)) globalThis[type] = definition;
   }
-  const args = JSON.parse(readFileSync(0, 'utf8')).map((value, index) => convertArgument(value, parameterTypes[index]));
+}
+
+function convertArguments(values, parameters) {
+  return values.map((value, index) => convertArgument(value, parameters[index].type));
+}
+
+function invoke(solutionFile, signature) {
+  const { name, parameters, style } = signature;
+  provideTypes(parameters);
+  const args = convertArguments(JSON.parse(readFileSync(0, 'utf8')), parameters);
   const exported = createRequire(import.meta.url)(solutionFile);
   const methodStyle = style === 'solution';
   if (typeof exported !== 'function') {
@@ -90,34 +97,83 @@ function invoke(signature) {
   writeFileSync(3, value);
 }
 
+function snapshot(value, { name, returnType }) {
+  if (returnType === 'void' && (value === undefined || value === null)) return null;
+  if (returnType === 'int' && Number.isSafeInteger(value)) return value;
+  if (returnType === 'int[]' && Array.isArray(value)) {
+    const copy = [...value];
+    if (copy.every(Number.isSafeInteger)) return copy;
+  }
+  throw new TypeError(returnType === 'void'
+    ? name + '() must not return a value.'
+    : name + '() must return a value of type ' + returnType + '.');
+}
+
+function invokeClass(solutionFile, { name, constructorParameters, methods }) {
+  const { constructorArgs, calls } = JSON.parse(readFileSync(0, 'utf8'));
+  provideTypes([...constructorParameters, ...methods.flatMap(({ parameters }) => parameters)]);
+  const declaredMethods = new Map(methods.map((method) => [method.name, method]));
+  const outputs = [];
+  let step = 0;
+
+  try {
+    const Class = createRequire(import.meta.url)(solutionFile);
+    if (typeof Class !== 'function') throw new TypeError('Define the ' + name + ' class.');
+    const instance = new Class(...convertArguments(constructorArgs, constructorParameters));
+    for (const { method, args } of calls) {
+      step++;
+      const declaration = declaredMethods.get(method);
+      if (!declaration) throw new TypeError('Undeclared method ' + method + '.');
+      const operation = instance[method];
+      if (typeof operation !== 'function') throw new TypeError('Define the method ' + name + '.' + method + '.');
+      const returned = operation.apply(instance, convertArguments(args, declaration.parameters));
+      outputs.push(snapshot(returned, declaration));
+    }
+  } catch (error) {
+    console.error(error);
+    writeFileSync(3, JSON.stringify({ outputs, failedStep: step }));
+    return;
+  }
+  writeFileSync(3, JSON.stringify({ outputs }));
+}
+
 async function run() {
   const reader = createInterface({ input: process.stdin });
   const [line] = await once(reader, 'line');
   reader.close();
   process.stdin.pause();
 
-  const { source, input, entrypoint, signature } = JSON.parse(line);
-  const exportName = signature?.style === 'solution' ? 'Solution' : entrypoint;
-  const exportFunction = exportName
+  const { source, input, entrypoint, signature, classSignature, classBinding } = JSON.parse(line);
+  const exportName = classBinding ?? classSignature?.name ?? (signature?.style === 'solution' ? 'Solution' : entrypoint);
+  const exportSolution = exportName
     ? '\n;module.exports = typeof ' + exportName + ' === "function" ? ' + exportName + ' : undefined;\n'
     : '';
-  writeFileSync(solutionFile, source + exportFunction);
-  writeFileSync(inputFile, input);
-
-  const stdin = openSync(inputFile, 'r');
+  const directory = mkdtempSync(join(tmpdir(), 'practice-room-js-'));
   try {
-    // In function mode fd 3 carries the return, and console output goes to stderr.
-    const child = entrypoint
-      ? spawnSync(process.execPath, [
-        fileURLToPath(import.meta.url), '--invoke', JSON.stringify(signature),
-      ], { stdio: [stdin, 2, 2, 1] })
-      : spawnSync(process.execPath, [solutionFile], { stdio: [stdin, 'inherit', 'inherit'] });
-    if (child.error) throw child.error;
-    process.exitCode = child.status ?? 1;
+    const solutionFile = join(directory, 'solution.cjs');
+    const inputFile = join(directory, 'input');
+    writeFileSync(solutionFile, source + exportSolution);
+    writeFileSync(inputFile, input);
+
+    const stdin = openSync(inputFile, 'r');
+    try {
+      // Structured runs use fd 3 for return values and send console output to stderr.
+      const child = exportName
+        ? spawnSync(process.execPath, [
+          fileURLToPath(import.meta.url), classSignature ? '--invoke-class' : '--invoke',
+          solutionFile, JSON.stringify(classSignature ?? signature),
+        ], { stdio: [stdin, 2, 2, 1] })
+        : spawnSync(process.execPath, [solutionFile], { stdio: [stdin, 'inherit', 'inherit'] });
+      if (child.error) throw child.error;
+      process.exitCode = child.status ?? 1;
+    } finally {
+      closeSync(stdin);
+    }
   } finally {
-    closeSync(stdin);
+    rmSync(directory, { recursive: true, force: true });
   }
 }
 
-if (process.argv[2] === '--invoke') invoke(JSON.parse(process.argv[3]));
+if (process.argv[2] === '--invoke-class') invokeClass(process.argv[3], JSON.parse(process.argv[4]));
+else if (process.argv[2] === '--invoke') invoke(process.argv[3], JSON.parse(process.argv[4]));
 else await run();
