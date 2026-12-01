@@ -92,7 +92,7 @@ export function openStore(path: string) {
     RETURNING ${submissionFields}
   `);
   const accepted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status = 'accepted' LIMIT 1");
-  const attempted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status IN ('wrong_answer', 'runtime_error', 'timeout', 'output_limit') LIMIT 1");
+  const attempted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status IN ('wrong_answer', 'compile_error', 'runtime_error', 'timeout', 'output_limit') LIMIT 1");
 
   return {
     getDraft(id: string, language: Language): string | null {

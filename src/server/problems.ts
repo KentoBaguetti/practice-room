@@ -1,8 +1,9 @@
-import type { Example, Language, Problem } from '../domain.ts';
+import type { Example, FunctionSignature, Language, Problem } from '../domain.ts';
 
-export interface SeedProblem extends Omit<Problem, 'progress' | 'starter'> {
+export interface SeedProblem extends Omit<Problem, 'progress' | 'starter' | 'format' | 'signature'> {
   hidden: Example[];
   starters: Record<Language, string>;
+  signature?: Omit<FunctionSignature, 'name'> & { names: Record<Language, string> };
 }
 
 export const problems: SeedProblem[] = [
@@ -33,6 +34,56 @@ export const problems: SeedProblem[] = [
         "// Find the two indices.",
         '',
       ].join('\n'),
+      cpp: [
+        "#include <iostream>",
+        "#include <vector>",
+        "",
+        "int main() {",
+        "    int n, target;",
+        "    std::cin >> n >> target;",
+        "    std::vector<int> nums(n);",
+        "    for (int& value : nums) std::cin >> value;",
+        "    // Print the two indices.",
+        "}",
+        '',
+      ].join('\n'),
+    },
+  },
+  {
+    id: 'two-sum',
+    title: 'Two Sum',
+    difficulty: 'Easy',
+    topics: ['Arrays', 'Hash maps'],
+    statement: 'Find two different elements that add up to the target. Return their zero-based indices in ascending order. Exactly one pair exists.',
+    inputFormat: 'The function receives an array of integers and an integer target.',
+    outputFormat: 'Return an array with the two indices.',
+    constraints: ['2 ≤ nums.length ≤ 100,000', 'Values and target are between −10⁹ and 10⁹.'],
+    signature: {
+      names: { python: 'two_sum', javascript: 'twoSum', cpp: 'twoSum' },
+      parameters: [{ name: 'nums', type: 'int[]' }, { name: 'target', type: 'int' }],
+      returnType: 'int[]',
+    },
+    examples: [
+      { input: '[[2, 7, 11, 15], 9]', output: '[0, 1]' },
+      { input: '[[3, 2, 4], 6]', output: '[1, 2]' },
+    ],
+    hidden: [
+      { input: '[[3, 3], 6]', output: '[0, 1]' },
+      { input: '[[8, -4, 3, 4, 9], 0]', output: '[1, 3]' },
+      { input: '[[-20, -3, -7, 2, 7], -10]', output: '[1, 2]' },
+    ],
+    starters: {
+      python: 'def two_sum(nums: list[int], target: int) -> list[int]:\n    # Return the two indices.\n    return []\n',
+      javascript: 'function twoSum(nums, target) {\n  // Return the two indices.\n  return [];\n}\n',
+      cpp: [
+        "#include <vector>",
+        "",
+        "std::vector<int> twoSum(const std::vector<int>& nums, int target) {",
+        "    // Return the two indices.",
+        "    return {};",
+        "}",
+        '',
+      ].join('\n'),
     },
   },
   {
@@ -60,6 +111,17 @@ export const problems: SeedProblem[] = [
         "",
         "const brackets = fs.readFileSync(0, 'utf8').trim();",
         "// Print YES or NO.",
+        '',
+      ].join('\n'),
+      cpp: [
+        "#include <iostream>",
+        "#include <string>",
+        "",
+        "int main() {",
+        "    std::string brackets;",
+        "    std::cin >> brackets;",
+        "    // Print YES or NO.",
+        "}",
         '',
       ].join('\n'),
     },
@@ -94,6 +156,24 @@ export const problems: SeedProblem[] = [
         "  graph[b].push(a);",
         "}",
         "// Find the shortest route.",
+        '',
+      ].join('\n'),
+      cpp: [
+        "#include <iostream>",
+        "#include <vector>",
+        "",
+        "int main() {",
+        "    int n, m;",
+        "    std::cin >> n >> m;",
+        "    std::vector<std::vector<int>> graph(n + 1);",
+        "    for (int i = 0; i < m; ++i) {",
+        "        int a, b;",
+        "        std::cin >> a >> b;",
+        "        graph[a].push_back(b);",
+        "        graph[b].push_back(a);",
+        "    }",
+        "    // Print the shortest distance.",
+        "}",
         '',
       ].join('\n'),
     },

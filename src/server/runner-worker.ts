@@ -3,13 +3,17 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
 import { languages } from '../domain.ts';
-import type { Language, RunResult, RunnerAvailability } from '../domain.ts';
+import type { FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
-  python: 'practice-room-python:0.1',
-  javascript: 'practice-room-javascript:0.1',
+  python: 'practice-room-python:0.2',
+  javascript: 'practice-room-javascript:0.2',
+  cpp: 'practice-room-cpp:0.1',
 };
 const OUTPUT_LIMIT = 64 * 1024;
+const ARTIFACT_LIMIT = 1024 * 1024;
+const COMPILE_TIMEOUT = 15_000;
+const RUN_TIMEOUT = 3000;
 
 interface DockerResult {
   code: number | null;
@@ -18,20 +22,21 @@ interface DockerResult {
   failure?: 'timeout' | 'output_limit' | 'spawn_error';
 }
 
-function docker(args: string[], timeout: number, input?: string): Promise<DockerResult> {
+function docker(args: string[], timeout: number, input?: string, stdoutLimit?: number): Promise<DockerResult> {
   return new Promise((resolve) => {
     const child = spawn('docker', args, { stdio: ['pipe', 'pipe', 'pipe'] });
     const stdout: Buffer[] = [];
     const stderr: Buffer[] = [];
-    let remaining = OUTPUT_LIMIT;
+    const output = { remaining: OUTPUT_LIMIT };
+    const stdoutBudget = stdoutLimit === undefined ? output : { remaining: stdoutLimit };
     let failure: DockerResult['failure'];
     const timer = setTimeout(() => {
       failure ??= 'timeout';
       child.kill('SIGKILL');
     }, timeout);
-    const collect = (chunks: Buffer[], chunk: Buffer) => {
-      const kept = chunk.subarray(0, remaining);
-      remaining -= kept.byteLength;
+    const collect = (chunks: Buffer[], chunk: Buffer, budget: { remaining: number }) => {
+      const kept = chunk.subarray(0, budget.remaining);
+      budget.remaining -= kept.byteLength;
       if (kept.byteLength) chunks.push(kept);
       if (kept.byteLength < chunk.byteLength) {
         failure ??= 'output_limit';
@@ -39,8 +44,8 @@ function docker(args: string[], timeout: number, input?: string): Promise<Docker
       }
     };
 
-    child.stdout.on('data', (chunk: Buffer) => collect(stdout, chunk));
-    child.stderr.on('data', (chunk: Buffer) => collect(stderr, chunk));
+    child.stdout.on('data', (chunk: Buffer) => collect(stdout, chunk, stdoutBudget));
+    child.stderr.on('data', (chunk: Buffer) => collect(stderr, chunk, output));
     child.stdin.on('error', () => { /* The daemon can exit before accepting input. */ });
     child.on('error', () => { failure ??= 'spawn_error'; });
     child.once('close', (code) => {
@@ -66,9 +71,21 @@ export async function runnerAvailability(language: Language): Promise<RunnerAvai
     : { ready: false, message: 'Run npm run setup:runner in the project, then check again.' };
 }
 
-interface Job { language: Language; source: string; input: string }
+export type RunnerJob = (
+  | { phase: 'compile'; language: 'cpp'; source: string }
+  | { phase: 'run'; language: 'cpp'; executable: string; input: string }
+  | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
+) & { signature?: FunctionSignature };
 
-async function runSolution({ language, source, input }: Job): Promise<RunResult> {
+export interface WorkerResult extends RunResult {
+  executable?: string;
+}
+
+async function runJob(job: RunnerJob): Promise<WorkerResult> {
+  const { language, signature } = job;
+  const compiling = job.phase === 'compile';
+  const memory = compiling ? '512m' : '256m';
+  const scratch = language === 'cpp' ? 'exec,nosuid,nodev,size=16m' : 'noexec,nosuid,nodev,size=16m';
   const label = languages[language].label;
   const name = 'practice-room-' + randomUUID();
   const started = performance.now();
@@ -81,22 +98,45 @@ async function runSolution({ language, source, input }: Job): Promise<RunResult>
       'create', '--name', name, '--interactive', '--attach', 'stdin', '--attach', 'stdout', '--attach', 'stderr',
       '--pull', 'never', '--network', 'none', '--read-only', '--user', '65534:65534',
       '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--pids-limit', '32',
-      '--cpus', '1', '--memory', '256m', '--memory-swap', '256m', '--log-driver', 'none',
-      '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777',
+      '--cpus', '1', '--memory', memory, '--memory-swap', memory, '--log-driver', 'none',
+      '--tmpfs', '/tmp:rw,' + scratch + ',mode=1777',
       images[language],
     ], 6000);
     if (created.code !== 0 || created.failure) {
       return result('runner_error', '', '', 'The Docker sandbox could not be created. Check that Docker and the ' + label + ' image are ready.');
     }
 
-    const ran = await docker(['start', '--attach', '--interactive', name], 3000, JSON.stringify({ source, input }) + '\n');
-    if (ran.failure === 'timeout') return result('timeout', ran.stdout, ran.stderr, 'The run exceeded 3 seconds.');
-    if (ran.failure === 'output_limit') return result('output_limit', ran.stdout, ran.stderr, 'The run exceeded 64 KiB of output.');
-    if (ran.code === 0 && !ran.failure) return result('completed', ran.stdout, ran.stderr);
+    const payload = compiling ? { ...job, artifactLimit: ARTIFACT_LIMIT } : { ...job, entrypoint: signature?.name };
+    const timeout = compiling ? COMPILE_TIMEOUT : RUN_TIMEOUT;
+    const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : undefined;
+    const ran = await docker(['start', '--attach', '--interactive', name], timeout, JSON.stringify(payload) + '\n', stdoutLimit);
+    const stdout = compiling ? '' : ran.stdout;
+    if (ran.failure === 'timeout') {
+      return result('timeout', stdout, ran.stderr, compiling ? 'Compilation exceeded 15 seconds.' : 'The run exceeded 3 seconds.');
+    }
+    if (ran.failure === 'output_limit') {
+      return result('output_limit', stdout, ran.stderr, compiling ? 'Compiler output or executable exceeded its limit.' : 'The run exceeded 64 KiB of output.');
+    }
+    if (ran.code === 0 && !ran.failure) {
+      if (compiling) return { ...result('completed', '', ran.stderr), executable: ran.stdout };
+      if (!signature) return result('completed', ran.stdout, ran.stderr);
+      try {
+        const returnValue: unknown = JSON.parse(ran.stdout);
+        return { ...result('completed', '', ran.stderr), returnValue };
+      } catch {
+        return result('runtime_error', '', ran.stderr, 'The function did not produce a valid JSON return value.');
+      }
+    }
 
     const state = await docker(['inspect', '--format', '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}', name], 2000);
     const [, exitCode, outOfMemory] = state.stdout.trim().split(' ');
     if (state.code === 0 && state.stdout.startsWith('exited ')) {
+      if (compiling) {
+        if (exitCode === '66') return result('output_limit', '', ran.stderr, 'The executable exceeded 1 MiB.');
+        return result('compile_error', '', ran.stderr, outOfMemory === 'true'
+          ? 'Compilation exceeded its memory limit.'
+          : 'C++ compilation failed.');
+      }
       const message = outOfMemory === 'true' ? 'The run exceeded its memory limit.' : label + ' exited with code ' + exitCode + '.';
       return result('runtime_error', ran.stdout, ran.stderr, message);
     }
@@ -108,7 +148,7 @@ async function runSolution({ language, source, input }: Job): Promise<RunResult>
 
 if (parentPort) {
   const port = parentPort;
-  runSolution(workerData as Job).then(
+  runJob(workerData as RunnerJob).then(
     (result) => port.postMessage(result),
     () => port.postMessage({ status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message: 'The solution runner failed.' }),
   );

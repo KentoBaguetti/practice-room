@@ -196,3 +196,120 @@ test('selects the requested runtime and rejects unsupported languages before run
   await app.inject({ ...request, url: id + '/run' });
   assert.deepEqual(seen, ['javascript', 'python']);
 });
+
+test('checks function arguments and judges structured return values independently of console output', async (t) => {
+  const calls: Array<{ language: Language; entrypoint?: string }> = [];
+  const { app } = createApp({
+    databasePath: ':memory:',
+    run: async (language, source, input, options) => {
+      calls.push({ language, entrypoint: options?.signature?.name });
+      const [nums, target] = JSON.parse(input) as [number[], number];
+      if (source === 'print only') return completed('[0, 1]');
+      if (source === 'wrong value') return { ...completed(''), returnValue: [1, 0] };
+      const seen = new Map<number, number>();
+      for (const [index, value] of nums.entries()) {
+        const prior = seen.get(target - value);
+        if (prior !== undefined) return { ...completed(''), stderr: 'debug output', returnValue: [prior, index] };
+        seen.set(value, index);
+      }
+      return { ...completed(''), returnValue: [] };
+    },
+  });
+  t.after(() => app.close());
+
+  const url = '/api/problems/two-sum';
+  const query = '?language=javascript';
+  const workspace = await app.inject({ url: url + query, headers: { host } });
+  assert.equal(workspace.json().problem.format, 'function');
+  assert.equal(workspace.json().problem.signature.name, 'twoSum');
+  assert.equal(workspace.json().problem.hidden, undefined);
+
+  const run = (source: string, input: string) => app.inject({
+    method: 'POST', url: url + '/run' + query, headers: localHeaders, payload: { source, input },
+  });
+  for (const input of ['bad JSON', '[[2, 7]]', '[[2, 7], "9"]', '[[2, "7"], 9]']) {
+    const invalid = await run('', input);
+    assert.equal(invalid.statusCode, 400);
+    assert.match(invalid.json().message, /nums: int\[\], target: int/);
+  }
+  assert.deepEqual([...calls], []);
+
+  const result = await run('valid code', '[[3, 2, 4], 6]');
+  assert.deepEqual(result.json().returnValue, [1, 2]);
+  assert.equal(result.json().stderr, 'debug output');
+  assert.deepEqual([...calls], [{ language: 'javascript', entrypoint: 'twoSum' }]);
+
+  const submit = (source: string) => app.inject({
+    method: 'POST', url: url + '/submit', headers: localHeaders, payload: { source },
+  });
+  const accepted = await submit('valid code');
+  assert.equal(accepted.json().status, 'accepted');
+  assert.equal(accepted.json().passed, 5);
+  assert.equal(calls.at(-1)?.entrypoint, 'two_sum');
+  assert.equal((await submit('wrong value')).json().status, 'wrong_answer');
+  assert.equal((await submit('print only')).json().status, 'runtime_error');
+});
+
+test('compiles C++ once per submission and reuses the executable for every case', async (t) => {
+  const compiled: Array<{ source: string; functionName?: string }> = [];
+  const executed: Array<{ language: Language; executable?: string }> = [];
+  const { app } = createApp({
+    databasePath: ':memory:',
+    compile: async (source, signature) => {
+      compiled.push({ source, functionName: signature?.name });
+      return { ok: true, executable: 'compiled-binary', stderr: '', durationMs: 40 };
+    },
+    run: async (language, _source, input, options) => {
+      executed.push({ language, executable: options?.executable });
+      const [nums, target] = JSON.parse(input) as [number[], number];
+      const first = nums.findIndex((value, index) => nums.includes(target - value, index + 1));
+      return { ...completed(''), returnValue: [first, nums.indexOf(target - nums[first], first + 1)] };
+    },
+  });
+  t.after(() => app.close());
+
+  const url = '/api/problems/two-sum';
+  const query = '?language=cpp';
+  const workspace = await app.inject({ url: url + query, headers: { host } });
+  assert.match(workspace.json().problem.starter, /std::vector<int> twoSum/);
+
+  const invalid = await app.inject({
+    method: 'POST', url: url + '/run' + query, headers: localHeaders,
+    payload: { source: '', input: '[[2147483648, 2], 5]' },
+  });
+  assert.equal(invalid.statusCode, 400);
+  assert.match(invalid.json().message, /32 bits/);
+
+  const result = await app.inject({
+    method: 'POST', url: url + '/submit' + query, headers: localHeaders,
+    payload: { source: 'function source' },
+  });
+  assert.equal(result.json().status, 'accepted');
+  assert.equal(result.json().passed, 5);
+  assert.equal(result.json().durationMs, 40 + 5 * 15);
+  assert.deepEqual(compiled, [{ source: 'function source', functionName: 'twoSum' }]);
+  assert.deepEqual(executed, Array(5).fill({ language: 'cpp', executable: 'compiled-binary' }));
+  assert.equal(result.json().executable, undefined);
+});
+
+test('shows C++ compiler diagnostics and skips all cases when compilation fails', async (t) => {
+  const { app } = createApp({
+    databasePath: ':memory:',
+    compile: async () => ({
+      ok: false,
+      result: { ...completed(''), status: 'compile_error', message: 'C++ compilation failed.', stderr: 'error: expected ;' },
+    }),
+    run: async () => { assert.fail('Do not run a case after compilation fails'); },
+  });
+  t.after(() => app.close());
+
+  const response = await app.inject({
+    method: 'POST', url: id + '/submit?language=cpp', headers: localHeaders,
+    payload: { source: 'int main()' },
+  });
+  assert.equal(response.json().status, 'compile_error');
+  assert.equal(response.json().passed, 0);
+  assert.match(response.json().diagnostics, /error: expected ;/);
+  const history = await app.inject({ url: id + '?language=cpp', headers: { host } });
+  assert.equal(history.json().submissions[0].status, 'compile_error');
+});
