@@ -33,6 +33,8 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 ## How practice works
 
+Use the **Theme** menu in the header to choose System, Light, or Dark. Your browser remembers the choice.
+
 - Drag the divider between the statement and editor, or between the editor and results. Focus a divider and use the arrow keys to resize it from the keyboard.
 - Use **Delete** in the library and confirm to remove a problem and its saved practice history. Built-in problems can also be removed from your library.
 
