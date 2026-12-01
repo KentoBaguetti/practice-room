@@ -1,5 +1,6 @@
 import { randomUUID } from 'node:crypto';
-import type { FunctionSignature, FunctionValueType } from '../domain.ts';
+import { isFunctionParameterType } from '../domain.ts';
+import type { FunctionParameter, FunctionSignature, FunctionValueType } from '../domain.ts';
 import { MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
 import type { ImportCase, ImportSource, ProblemDraft } from '../import-domain.ts';
 import { matchesType, validArguments } from './function-values.ts';
@@ -26,7 +27,7 @@ function strings(value: unknown, name: string, count: number, limit: number): st
 
 function valueType(value: unknown): FunctionValueType {
   if (value === 'int' || value === 'int[]') return value;
-  throw new InvalidImport('Function parameters and return values must use int or int[].');
+  throw new InvalidImport('Function return values must use int or int[].');
 }
 
 const reserved = new Set(`
@@ -36,7 +37,7 @@ const reserved = new Set(`
   enum eval except explicit export exports extends extern false finally float for friend from function global
   globalThis goto if import in inline int is lambda let long main module mutable namespace new noexcept
   nonlocal not not_eq null nullptr operator or or_eq package pass private protected public raise register
-  reinterpret_cast require requires return short signed sizeof static static_assert static_cast std struct super
+  reinterpret_cast require requires return short TreeNode ListNode signed sizeof static static_assert static_cast std struct super
   switch template this thread_local throw true try typedef typeid typename typeof union unsigned using var
   virtual void volatile wchar_t while with xor xor_eq yield
 `.trim().split(/\s+/));
@@ -52,9 +53,13 @@ function identifier(value: unknown, label: string) {
 function parseSignature(value: unknown): FunctionSignature {
   const input = record(value);
   if (!Array.isArray(input.parameters) || input.parameters.length > 6) throw new InvalidImport('Use up to six function parameters.');
-  const parameters = input.parameters.map((entry) => {
+  const parameters = input.parameters.map((entry): FunctionParameter => {
     const parameter = record(entry);
-    return { name: identifier(parameter.name, 'Parameter name'), type: valueType(parameter.type) };
+    const type = parameter.type;
+    if (!isFunctionParameterType(type)) {
+      throw new InvalidImport('Choose a supported parameter type such as int, string, int[][], TreeNode, ListNode, or json.');
+    }
+    return { name: identifier(parameter.name, 'Parameter name'), type };
   });
   if (new Set(parameters.map(({ name }) => name)).size !== parameters.length) {
     throw new InvalidImport('Use a different name for each parameter.');
@@ -80,7 +85,9 @@ function parseCase(value: unknown, index: number, signature?: FunctionSignature)
   const output = stringField(entry.output, label + ' expected result', 16 * 1024);
   if (signature) {
     if (!validArguments(input, signature, 'cpp')) {
-      throw new InvalidImport(label + ' needs a JSON array of arguments in signature order using 32-bit integers.');
+      const treeHint = signature.parameters.some(({ type }) => type === 'TreeNode')
+        ? ' Write a TreeNode as a level-order array with null for missing children.' : '';
+      throw new InvalidImport(label + ' needs a JSON array matching the declared argument types in signature order.' + treeHint);
     }
     let returned: unknown;
     try { returned = JSON.parse(output); } catch {
@@ -131,6 +138,19 @@ export function manualDraft(source: ImportSource): ProblemDraft {
   };
 }
 
+function annotation(type: string, language: 'python' | 'cpp'): string {
+  if (type.endsWith('[]')) {
+    const item = annotation(type.slice(0, -2), language);
+    return language === 'python' ? 'list[' + item + ']' : 'std::vector<' + item + '>';
+  }
+  const types: Record<string, [string, string]> = {
+    int: ['int', 'int'], number: ['float', 'double'], bool: ['bool', 'bool'], string: ['str', 'std::string'],
+    TreeNode: ['TreeNode | None', 'TreeNode*'], ListNode: ['ListNode | None', 'ListNode*'],
+    json: ['object', 'nlohmann::json'],
+  };
+  return types[type][language === 'python' ? 0 : 1];
+}
+
 export function importedProblem(draft: ProblemDraft): SeedProblem {
   const { title, statement, inputFormat, outputFormat, difficulty, topics, constraints, signature, cases } = draft;
   const metadata = { id: 'imported-' + randomUUID(), title, statement, inputFormat, outputFormat, difficulty, topics, constraints };
@@ -149,8 +169,11 @@ export function importedProblem(draft: ProblemDraft): SeedProblem {
   }
   const { name, parameters, returnType } = signature;
   const jsParams = parameters.map((parameter) => parameter.name).join(', ');
-  const pyParams = parameters.map(({ name, type }) => name + (type === 'int[]' ? ': list[int]' : ': int')).join(', ');
-  const cppParams = parameters.map(({ name, type }) => (type === 'int[]' ? 'const std::vector<int>& ' : 'int ') + name).join(', ');
+  const pyParams = parameters.map(({ name, type }) => name + ': ' + annotation(type, 'python')).join(', ');
+  const cppParams = parameters.map(({ name, type }) => {
+    const valueType = annotation(type, 'cpp');
+    return (type.endsWith('[]') || type === 'string' || type === 'json' ? 'const ' + valueType + '&' : valueType) + ' ' + name;
+  }).join(', ');
   const array = returnType === 'int[]';
   return {
     ...base,

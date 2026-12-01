@@ -163,7 +163,9 @@ export function createApp(options: Options) {
     if (signature && !validArguments(input, signature, language)) {
       const parameters = signature.parameters.map(({ name, type }) => name + ': ' + type).join(', ');
       const range = language === 'cpp' ? ' C++ integers must fit in 32 bits.' : '';
-      return reply.code(400).send({ message: 'Enter a JSON array of arguments in order (' + parameters + ').' + range });
+      const treeHint = signature.parameters.some(({ type }) => type === 'TreeNode')
+        ? ' Write a tree in level order with null for missing children, for example [1, null, 2].' : '';
+      return reply.code(400).send({ message: 'Enter a JSON array of arguments in order (' + parameters + ').' + treeHint + range });
     }
     if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
     busy = true;

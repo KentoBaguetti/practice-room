@@ -8,14 +8,75 @@ const harnessFile = '/tmp/harness.cpp';
 const executableFile = '/tmp/solution';
 const inputFile = '/tmp/input';
 
-// The signature comes from the saved problem, and only the two supported types reach this template.
+function cppInputType(type) {
+  if (type.endsWith('[]')) return 'std::vector<' + cppInputType(type.slice(0, -2)) + '>';
+  return { int: 'int', number: 'double', bool: 'bool', string: 'std::string', json: 'nlohmann::json' }[type];
+}
+
+const treeDefinition = `
+struct TreeNode {
+  int val;
+  TreeNode* left;
+  TreeNode* right;
+  TreeNode(int val = 0, TreeNode* left = nullptr, TreeNode* right = nullptr)
+    : val(val), left(left), right(right) {}
+};
+`;
+
+const treeReader = `
+TreeNode* read_tree(const nlohmann::json& values, std::deque<TreeNode>& nodes) {
+  if (values.empty() || values[0].is_null()) return nullptr;
+  nodes.emplace_back(values[0].get<int>());
+  TreeNode* root = &nodes.back();
+  std::vector<TreeNode*> parents{root};
+  std::size_t next = 1;
+  for (std::size_t index = 0; index < parents.size() && next < values.size(); ++index) {
+    TreeNode* parent = parents[index];
+    for (TreeNode** child : {&parent->left, &parent->right}) {
+      if (next >= values.size()) break;
+      const auto& value = values[next++];
+      if (value.is_null()) continue;
+      nodes.emplace_back(value.get<int>());
+      *child = &nodes.back();
+      parents.push_back(*child);
+    }
+  }
+  return root;
+}
+`;
+
+const listDefinition = `
+struct ListNode {
+  int val;
+  ListNode* next;
+  ListNode(int val = 0, ListNode* next = nullptr) : val(val), next(next) {}
+};
+`;
+
+const listReader = `
+ListNode* read_list(const nlohmann::json& values, std::deque<ListNode>& nodes) {
+  ListNode* head = nullptr;
+  if (values.is_null()) return head;
+  for (auto it = values.rbegin(); it != values.rend(); ++it) {
+    nodes.emplace_back(it->get<int>(), head);
+    head = &nodes.back();
+  }
+  return head;
+}
+`;
+
 function harness(signature) {
   const args = signature.parameters.map((_, i) => 'arg' + i);
-  const readers = signature.parameters.map(({ type }, i) => type === 'int'
-    ? `int arg${i}; if (!(std::cin >> arg${i})) return 1;`
-    : `std::size_t size${i}; if (!(std::cin >> size${i})) return 1;
-       std::vector<int> arg${i}(size${i});
-       for (auto& value : arg${i}) if (!(std::cin >> value)) return 1;`);
+  const takesTree = signature.parameters.some(({ type }) => type === 'TreeNode');
+  const takesList = signature.parameters.some(({ type }) => type === 'ListNode');
+  const readers = signature.parameters.map(({ type }, i) => {
+    if (type === 'TreeNode' || type === 'ListNode') {
+      const reader = type === 'TreeNode' ? 'read_tree' : 'read_list';
+      return `std::deque<${type}> nodes${i};
+      auto arg${i} = practice_room::${reader}(arguments.at(${i}), nodes${i});`;
+    }
+    return `auto arg${i} = arguments.at(${i}).get<${cppInputType(type)}>();`;
+  });
   const returnType = signature.returnType === 'int[]' ? 'std::vector<int>' : 'int';
   const writer = signature.returnType === 'int[]'
     ? `std::fputc('[', output);
@@ -30,12 +91,24 @@ function harness(signature) {
 
   return `
 #include <cstdio>
+#include <deque>
 #include <iostream>
+#include <string>
 #include <type_traits>
 #include <vector>
+#include <nlohmann/json.hpp>
+
+${takesTree ? treeDefinition : ''}
+${takesList ? listDefinition : ''}
+namespace practice_room {
+${takesTree ? treeReader : ''}
+${takesList ? listReader : ''}
+}
 #include "${solutionFile}"
 
 int main() {
+  nlohmann::json arguments;
+  std::cin >> arguments;
   ${readers.join('\n  ')}
   auto result = ${signature.name}(${args.join(', ')});
   static_assert(std::is_same_v<decltype(result), ${returnType}>, "Return ${returnType} from ${signature.name}.");
@@ -61,11 +134,8 @@ function compile({ source, signature, artifactLimit }) {
 }
 
 function run({ executable, input, signature }) {
-  const stdinText = signature
-    ? JSON.parse(input).map((arg) => Array.isArray(arg) ? [arg.length, ...arg].join(' ') : String(arg)).join('\n') + '\n'
-    : input;
   writeFileSync(executableFile, Buffer.from(executable, 'base64'), { mode: 0o700 });
-  writeFileSync(inputFile, stdinText);
+  writeFileSync(inputFile, input);
   const stdin = openSync(inputFile, 'r');
   try {
     // Function results use fd 3. The solution's stdout and stderr carry console output.

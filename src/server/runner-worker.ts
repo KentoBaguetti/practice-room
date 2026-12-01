@@ -6,9 +6,9 @@ import { languages } from '../domain.ts';
 import type { FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
-  python: 'practice-room-python:0.2',
-  javascript: 'practice-room-javascript:0.2',
-  cpp: 'practice-room-cpp:0.1',
+  python: 'practice-room-python:0.3',
+  javascript: 'practice-room-javascript:0.3',
+  cpp: 'practice-room-cpp:0.2',
 };
 const OUTPUT_LIMIT = 64 * 1024;
 const ARTIFACT_LIMIT = 1024 * 1024;

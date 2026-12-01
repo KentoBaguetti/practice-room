@@ -17,11 +17,40 @@ export interface Example {
   output: string;
 }
 
-export type FunctionValueType = 'int' | 'int[]';
+export const functionValueTypes = ['int', 'int[]'] as const;
+export type FunctionValueType = (typeof functionValueTypes)[number];
+const scalarParameterTypes = ['int', 'number', 'bool', 'string'] as const;
+const arrayDimensions = ['', '[]', '[][]', '[][][]', '[][][][]'] as const;
+type ScalarParameterType = (typeof scalarParameterTypes)[number];
+type StructuredParameterType = 'TreeNode' | 'ListNode' | 'json';
+export type FunctionParameterType = `${ScalarParameterType}${(typeof arrayDimensions)[number]}` | StructuredParameterType;
+export const functionParameterTypes: readonly FunctionParameterType[] = [
+  ...scalarParameterTypes,
+  ...arrayDimensions.slice(1).flatMap((suffix) => scalarParameterTypes.map((type) => `${type}${suffix}` as const)),
+  'TreeNode', 'ListNode', 'json',
+];
+
+export function isFunctionParameterType(type: unknown): type is FunctionParameterType {
+  return functionParameterTypes.some((supported) => supported === type);
+}
+
+export function functionArgumentExample(type: string): unknown {
+  if (type === 'int[]') return [3, 8, 2];
+  if (type.endsWith('[]')) return [functionArgumentExample(type.slice(0, -2))];
+  switch (type) {
+    case 'int': return 3;
+    case 'number': return 1.5;
+    case 'bool': return true;
+    case 'string': return 'hello';
+    case 'TreeNode': return [1, 2, 3, null, 4];
+    case 'ListNode': return [1, 2, 3];
+    case 'json': return { key: 'value' };
+  }
+}
 
 export interface FunctionParameter {
   name: string;
-  type: FunctionValueType;
+  type: FunctionParameterType;
 }
 
 export interface FunctionSignature {
