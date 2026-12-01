@@ -3,7 +3,7 @@ import { existsSync } from 'node:fs';
 import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
-import { isLanguage, languages } from '../domain.ts';
+import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Example, FunctionSignature, Language, Problem, ProblemSummary, RunBatchResult, RunResult, RunnerAvailability, Verdict } from '../domain.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
@@ -85,8 +85,8 @@ export function createApp(options: Options) {
 
   function getSignature(problem: SeedProblem, language: Language): FunctionSignature | undefined {
     if (!problem.signature) return undefined;
-    const { names, parameters, returnType } = problem.signature;
-    return { name: names[language], parameters, returnType };
+    const { names, ...signature } = problem.signature;
+    return { name: names[language], ...signature };
   }
 
   async function execute(language: Language, source: string, input: string, signature?: FunctionSignature, executable?: string) {
@@ -163,7 +163,9 @@ export function createApp(options: Options) {
     if (signature && !validArguments(input, signature, language)) {
       const parameters = signature.parameters.map(({ name, type }) => name + ': ' + type).join(', ');
       const range = language === 'cpp' ? ' C++ integers must fit in 32 bits.' : '';
-      return reply.code(400).send({ message: 'Enter a JSON array of arguments in order (' + parameters + ').' + range });
+      const hints = suppliedTypes(signature).map((type) => type + '. ' + suppliedParameterGuide[type].input);
+      const message = ['Enter a JSON array of arguments in order (' + parameters + ').' + range, ...hints].join(' ');
+      return reply.code(400).send({ message });
     }
     if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
     busy = true;

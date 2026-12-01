@@ -101,6 +101,7 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .signature { display: block; color: var(--accent); font-size: .88rem; overflow-wrap: anywhere; margin-bottom: .3rem; }
 .prompt p, .prompt ul { font-size: .97rem; }
 .prompt ul { padding-left: 1.1rem; }
+.prompt .node-guide { margin-top: .55rem; }
 .workbench {
   display: grid; min-height: 0; min-width: 0;
   grid-template-rows: clamp(180px, var(--editor-height, 58%), calc(100% - 190px)) 10px minmax(180px, 1fr);

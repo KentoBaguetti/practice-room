@@ -242,3 +242,112 @@ test('deleting a library problem removes its history and stays deleted after res
     db.close();
   }
 });
+
+test('imports and runs node and structured arguments without treating them as integer arrays', async (t) => {
+  const parameters = [
+    { name: 'root', type: 'TreeNode' },
+    { name: 'head', type: 'ListNode' },
+    { name: 'words', type: 'string[][]' },
+    { name: 'enabled', type: 'bool' },
+    { name: 'weight', type: 'number' },
+    { name: 'options', type: 'json' },
+  ];
+  const signature = { name: 'inspectInput', parameters, returnType: 'int' };
+  const input: unknown[] = [[1, null, 2, 3], [4, 5], [['café'], []], true, 0.5, { edges: [[0, 1]], label: null }];
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: {
+      provider: 'Codex CLI',
+      async complete(instructions) {
+        if (instructions.startsWith('Generate')) return { cases: [{ input: JSON.stringify(input), output: '7' }] };
+        assert.match(instructions, /^# Practice Room problem import/);
+        assert.match(instructions, /TreeNode.*binary tree/s);
+        assert.match(instructions, /Do not generate class definitions, starter code, or solution code/);
+        return { ...definition, signature };
+      },
+    },
+    run: async (_language, _source, serialized, options) => {
+      assert.deepEqual(JSON.parse(serialized), input);
+      assert.deepEqual(options?.signature, { ...signature, style: 'solution' });
+      return { status: 'completed', stdout: '', stderr: '', durationMs: 1, returnValue: 7 };
+    },
+  });
+  t.after(() => app.close());
+  const post = { method: 'POST' as const, headers };
+  const preview = await app.inject({
+    ...post, url: '/api/import/preview',
+    payload: { source: { kind: 'prompt', content: 'Create a tree and linked list exercise with structured arguments.' } },
+  });
+  assert.equal(preview.statusCode, 200, preview.body);
+  const draft = preview.json<ProblemDraft>();
+  assert.deepEqual(draft.signature, signature);
+  const tests = await app.inject({ ...post, url: '/api/import/tests', payload: draft });
+  assert.equal(tests.statusCode, 200, tests.body);
+  const saved = await app.inject({
+    ...post, url: '/api/import/problems', payload: { ...draft, cases: tests.json().cases },
+  });
+  assert.equal(saved.statusCode, 201, saved.body);
+  const workspace = '/api/problems/' + saved.json().id;
+  const details = await app.inject({ url: workspace + '?language=cpp', headers });
+  assert.match(details.json().problem.starter, /struct TreeNode.*struct ListNode.*class Solution/s);
+  assert.match(details.json().problem.starter, /TreeNode\* root, ListNode\* head, const std::vector<std::vector<std::string>>& words/);
+  const python = await app.inject({ url: workspace, headers });
+  assert.match(python.json().problem.starter, /# class TreeNode:.*class Solution:.*def inspectInput\(self, root: TreeNode/s);
+  const javascript = await app.inject({ url: workspace + '?language=javascript', headers });
+  assert.match(javascript.json().problem.starter, /class Solution.*@param \{TreeNode \| null\} root/s);
+  const run = (value: unknown) => app.inject({
+    ...post, url: workspace + '/run?language=cpp', payload: { source: '', input: JSON.stringify(value) },
+  });
+  assert.equal((await run(input)).json().returnValue, 7);
+  assert.equal((await run([[1, null, null, 2], ...input.slice(1)])).statusCode, 400);
+  assert.equal((await run([[2147483648], ...input.slice(1)])).statusCode, 400);
+  const invalidList = input.with(1, [1, null]);
+  assert.equal((await run(invalidList)).statusCode, 400);
+  assert.equal((await run(input.with(2, [[42]]))).statusCode, 400);
+  assert.equal((await run(input.with(3, 1))).statusCode, 400);
+});
+
+test('imports graph nodes and whole graphs with distinct input contracts', async (t) => {
+  const root = { values: [10, 20], adjacency: [[1, 1], [0]], root: 0 };
+  const graph = { adjacency: [[1], [0], []] };
+  const args = JSON.stringify([root, graph]);
+  const signature = {
+    name: 'countVertices', returnType: 'int',
+    parameters: [{ name: 'root', type: 'GraphNode' }, { name: 'graph', type: 'Graph' }],
+  };
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: {
+      provider: 'Codex CLI',
+      async complete(instructions) {
+        assert.match(instructions, /GraphNode.*Graph/);
+        return { ...definition, signature, examples: [{ input: args, output: '3' }] };
+      },
+    },
+    run: async (_language, _source, input) => {
+      assert.equal(input, args);
+      return { status: 'completed', stdout: '', stderr: '', durationMs: 1, returnValue: 3 };
+    },
+  });
+  t.after(() => app.close());
+  const post = { method: 'POST' as const, headers };
+  const preview = await app.inject({ ...post, url: '/api/import/preview', payload: { source } });
+  assert.equal(preview.statusCode, 200, preview.body);
+  const draft = preview.json<ProblemDraft>();
+  const saved = await app.inject({ ...post, url: '/api/import/problems', payload: draft });
+  assert.equal(saved.statusCode, 201, saved.body);
+  const path = '/api/problems/' + saved.json().id;
+  const details = await app.inject({ url: path + '?language=cpp', headers });
+  assert.match(details.json().problem.starter, /struct GraphNode.*struct Graph.*countVertices\(GraphNode\* root, Graph graph\)/s);
+  const run = (input: string) => app.inject({ ...post, url: path + '/run', payload: { source: '', input } });
+  assert.equal((await run(args)).json().returnValue, 3);
+  for (const values of [
+    [{ ...root, root: -1 }, graph],
+    [{ ...root, adjacency: [[2], []] }, graph],
+    [{ ...root, values: [10] }, graph],
+    [root, { adjacency: [[1]] }],
+    [root, { adjacency: [[]], weights: [2] }],
+  ]) {
+    assert.equal((await run(JSON.stringify(values))).statusCode, 400);
+  }
+});

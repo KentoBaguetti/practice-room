@@ -3,7 +3,7 @@ import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ImportScreen } from './import.tsx';
 import { PaneDivider } from './pane-divider.tsx';
-import { isLanguage, languages } from '../domain.ts';
+import { functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
@@ -175,8 +175,9 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const [problemWidth, setProblemWidth] = useState<number>();
   const [editorHeight, setEditorHeight] = useState<number>();
   const argumentExample = signature
-    ? JSON.stringify(signature.parameters.map(({ type }) => type === 'int[]' ? [3, 8, 2] : 3)).replaceAll(',', ', ')
+    ? JSON.stringify(signature.parameters.map(({ type }) => functionArgumentExample(type))).replaceAll(',', ', ')
     : undefined;
+  const supplied = suppliedTypes(signature);
   const endpoint = '/problems/' + encodeURIComponent(problem.id);
   const languageQuery = '?language=' + language;
   const languageName = languages[language].label;
@@ -351,9 +352,12 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         <div className="workspace" style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
           <section className="prompt" id="problem-pane" aria-labelledby="statement">
             <h2 id="statement">Problem</h2><p className="problem-statement">{problem.statement}</p>
-            <h3>{signature ? 'Function' : 'Input'}</h3>
-            {signature && <code className="signature">{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
+            <h3>{signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
+            {signature && <code className="signature">{signature.style === 'solution' ? 'Solution.' : ''}{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
             <p>{problem.inputFormat}</p>
+            {supplied.map((type) => <p className="node-guide" key={type}>
+              Practice Room provides <code>{type}</code> with <code>{suppliedParameterGuide[type].fields}</code>.
+            </p>)}
             <h3>{signature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>
@@ -451,6 +455,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                         <label htmlFor="custom-input">{signature ? 'Arguments (JSON array)' : 'Input'}</label>
                         {signature && <p className="quiet" id="argument-hint">
                           Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
+                          {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
                         </p>}
                         <textarea id="custom-input" rows={3} aria-describedby={signature ? 'argument-hint' : undefined}
                           placeholder={argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {

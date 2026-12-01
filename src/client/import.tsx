@@ -2,7 +2,8 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
 import type { ImportAvailability, ImportCase, ImportSource, ProblemDraft } from '../import-domain.ts';
-import type { FunctionSignature, FunctionValueType } from '../domain.ts';
+import { functionArgumentExample, functionParameterTypes, functionValueTypes, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
+import type { FunctionParameterType, FunctionSignature } from '../domain.ts';
 import { api, errorText } from './api.ts';
 
 const sources: Array<{ kind: ImportSource['kind']; label: string }> = [
@@ -12,11 +13,14 @@ const sources: Array<{ kind: ImportSource['kind']; label: string }> = [
 ];
 const originLabels = { source: 'From source', generated: 'Generated', manual: 'Manual' } as const;
 
-function ValueType({ label, value, onChange }: {
-  label: string; value: FunctionValueType; onChange: (value: FunctionValueType) => void;
+function ValueType<T extends FunctionParameterType>({ label, value, options, onChange }: {
+  label: string; value: T; options: readonly T[]; onChange: (value: T) => void;
 }) {
-  return <label>{label}<select value={value} onChange={(event) => onChange(event.target.value === 'int[]' ? 'int[]' : 'int')}>
-    <option value="int">int</option><option value="int[]">int[]</option>
+  return <label>{label}<select value={value} onChange={(event) => {
+    const selected = options.find((option) => option === event.target.value);
+    if (selected) onChange(selected);
+  }}>
+    {options.map((option) => <option key={option}>{option}</option>)}
   </select></label>;
 }
 
@@ -25,21 +29,24 @@ function SignatureEditor({ signature, onChange }: {
 }) {
   return (
     <fieldset className="import-signature">
-      <legend>Function signature</legend>
+      <legend>Solution method signature</legend>
       <div className="import-fields">
         <label>Function name<input value={signature.name} onChange={(event) => onChange({ ...signature, name: event.target.value })} required /></label>
-        <ValueType label="Return type" value={signature.returnType} onChange={(returnType) => onChange({ ...signature, returnType })} />
+        <ValueType label="Return type" options={functionValueTypes} value={signature.returnType} onChange={(returnType) => onChange({ ...signature, returnType })} />
       </div>
       {signature.parameters.map((parameter, index) => (
         <div className="import-parameter" key={index}>
           <label>Parameter {index + 1}<input value={parameter.name} onChange={(event) => onChange({
             ...signature, parameters: signature.parameters.map((item, i) => i === index ? { ...item, name: event.target.value } : item),
           })} required /></label>
-          <ValueType label="Parameter type" value={parameter.type} onChange={(type) => onChange({
+          <ValueType label="Parameter type" options={functionParameterTypes} value={parameter.type} onChange={(type) => onChange({
             ...signature, parameters: signature.parameters.map((item, i) => i === index ? { ...item, type } : item),
           })} />
           <button type="button" onClick={() => onChange({ ...signature, parameters: signature.parameters.filter((_, i) => i !== index) })}>Remove</button>
         </div>
+      ))}
+      {suppliedTypes(signature).map((type) => (
+        <p className="quiet" key={type}><code>{type}</code>. {suppliedParameterGuide[type].input} For one argument, enter <code>{JSON.stringify([functionArgumentExample(type)])}</code>.</p>
       ))}
       <button type="button" disabled={signature.parameters.length >= 6} onClick={() => onChange({
         ...signature, parameters: [...signature.parameters, { name: '', type: 'int' }],
@@ -235,7 +242,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                   <label>Submission format<select value={draft.format} onChange={(event) => {
                     const format = event.target.value === 'function' ? 'function' : 'stdio';
                     update({ format, signature: draft.signature ?? { name: 'solve', parameters: [], returnType: 'int' } });
-                  }}><option value="stdio">Standard input and output</option><option value="function">Function signature</option></select></label>
+                  }}><option value="stdio">Standard input and output</option><option value="function">Solution class</option></select></label>
                   <label>Difficulty<select value={draft.difficulty} onChange={(event) => update({ difficulty: event.target.value === 'Medium' ? 'Medium' : 'Easy' })}>
                     <option>Easy</option><option>Medium</option>
                   </select></label>
