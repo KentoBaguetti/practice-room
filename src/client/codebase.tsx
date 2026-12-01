@@ -214,34 +214,36 @@ export function CodebaseScreen({ data, header }: {
             <FileTree files={files} selected={selected} open={openFile} />
           </nav>}
         </aside>
-        {attempt && <div className="editor-shell codebase-editor">
-          <div className="editor-bar">
-            <nav className="codebase-tabs" aria-label="Open files">
-              {[...docs.entries()].map(([path, { source, saved }]) => (
-                <div className="codebase-tab" key={path} data-active={selected === path}>
-                  <button aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
-                    {path.split('/').at(-1)}{source !== saved && ' *'}
-                  </button>
-                  <button aria-label={'Close ' + path} disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
-                </div>
-              ))}
-            </nav>
-            <div className="codebase-actions">
-              <span className="save-state" role="status">
-                {loading ? 'Opening…' : action === 'save' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
-              </span>
-              <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
-              {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
-                onClick={() => saveOrRun('run')}>Run tests</button>}
+        {attempt && <div className="codebase-workbench">
+          <div className="editor-shell codebase-editor">
+            <div className="editor-bar">
+              <nav className="codebase-tabs" aria-label="Open files">
+                {[...docs.entries()].map(([path, { source, saved }]) => (
+                  <div className="codebase-tab" key={path} data-active={selected === path}>
+                    <button aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
+                      {path.split('/').at(-1)}{source !== saved && ' *'}
+                    </button>
+                    <button aria-label={'Close ' + path} disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
+                  </div>
+                ))}
+              </nav>
+              <div className="codebase-actions">
+                <span className="save-state" role="status">
+                  {loading ? 'Opening…' : action === 'save' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
+                </span>
+                <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
+                {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
+                  onClick={() => saveOrRun('run')}>Run tests</button>}
+              </div>
             </div>
+            {active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
+              <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run'}
+                language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
+            </Suspense>}
+            {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
           </div>
-          {active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
-            <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run'}
-              language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
-          </Suspense>}
-          {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
-          {testResult && <section className="codebase-test-result" aria-label="Project test results">
-            <div className="workspace-heading">
+          {testResult && <section className="results codebase-test-result" aria-label="Project test results">
+            <div className="result-bar">
               <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
               <span className="quiet">{testResult.durationMs} ms</span>
             </div>
