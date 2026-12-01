@@ -48,13 +48,17 @@ From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-te
 
 Choose **Generate test cases** to request additional cases. Source examples and generated suggestions count toward a submission once you approve them. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
 
-To enable model drafting and test generation, set `PRACTICE_ROOM_MODEL` to a chat model that supports JSON output. Use one of these configurations:
+To enable AI drafting and test generation, install a recent Codex CLI and sign in with ChatGPT using `codex login`. From the checkout on your Mac, use this in place of `docker compose up --build`:
 
-- **OpenAI:** Set `OPENAI_API_KEY` and `PRACTICE_ROOM_MODEL`.
-- **Ollama on your Mac:** Start Ollama, set `PRACTICE_ROOM_MODEL` to an installed model, and set `PRACTICE_ROOM_MODEL_BASE_URL=http://host.docker.internal:11434/v1` for OrbStack. Use `http://127.0.0.1:11434/v1` when running the API directly on your Mac.
-- **Another compatible endpoint:** Set `PRACTICE_ROOM_MODEL_BASE_URL` to its API base URL and `PRACTICE_ROOM_MODEL_API_KEY` if it needs authentication.
+```sh
+npm run codex:compose
+```
 
-For Compose, put those values in the checkout's Git-ignored `.env` and run `docker compose up --build`. For a direct run, export them, then start the server. Model actions send the source or draft to the configured provider. **Start manual draft** and **Add case** work locally without model configuration.
+The command starts Compose and a loopback bridge that runs `codex exec` on your Mac. Codex uses your ChatGPT sign-in. Practice Room does not require an API key, and Codex credentials stay outside Docker. Stop both with Ctrl+C. If Practice Room is already running on the same port, stop the existing instance first.
+
+In **Import a problem**, choose **Codex default**, a model from your CLI's cached catalog, or **Enter a model ID**. The selection applies to **Preview draft** and **Generate test cases**. Tests are generated only when requested. The CLI sends the source or edited draft to the selected model.
+
+For a direct run on your Mac, use `npm run codex:start` after building, or `npm run codex:dev` for live reload. Regular Compose, **Start manual draft**, and **Add case** work without Codex.
 
 ## Development checks
 

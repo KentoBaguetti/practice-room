@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
+import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
 import type { ImportAvailability, ImportCase, ImportSource, ProblemDraft } from '../import-domain.ts';
 import type { FunctionSignature, FunctionValueType } from '../domain.ts';
 import { api, errorText } from './api.ts';
@@ -78,7 +78,11 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
   const [file, setFile] = useState<File | null>(null);
   const [fileText, setFileText] = useState('');
   const [draft, setDraft] = useState<ProblemDraft | null>(null);
-  const [provider, setProvider] = useState<string | null>(null);
+  const [availability, setAvailability] = useState<ImportAvailability>({ provider: null, models: [] });
+  const [modelChoice, setModelChoice] = useState('');
+  const [customModel, setCustomModel] = useState('');
+  const { provider, models } = availability;
+  const model = modelChoice === ':custom' ? customModel.trim() : modelChoice;
   const [checking, setChecking] = useState(true);
   const [operation, setOperation] = useState<'preview' | 'generate' | 'save' | null>(null);
   const [issue, setIssue] = useState('');
@@ -88,8 +92,8 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
   useEffect(() => {
     let active = true;
     api<ImportAvailability>('/import/status').then(
-      (result) => { if (active) setProvider(result.provider); },
-      () => { if (active) setIssue('Could not check the model configuration. You can still start a manual draft.'); },
+      (result) => { if (active) setAvailability(result); },
+      () => { if (active) setIssue('Could not check the Codex connection. You can still start a manual draft.'); },
     ).finally(() => { if (active) setChecking(false); });
     return () => { active = false; };
   }, []);
@@ -119,7 +123,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     try {
       const source = await readSource();
       setDraft(await api<ProblemDraft>('/import/preview', {
-        method: 'POST', body: JSON.stringify({ source, manual }),
+        method: 'POST', body: JSON.stringify({ source, manual, model: manual ? undefined : model }),
       }));
       setStatus('Draft ready for review.');
     } catch (error) {
@@ -140,7 +144,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     setOperation('generate');
     try {
       const result = await api<{ cases: ImportCase[] }>('/import/tests', {
-        method: 'POST', body: JSON.stringify(draft),
+        method: 'POST', body: JSON.stringify({ ...draft, model }),
       });
       update({ cases: [...draft.cases, ...result.cases] });
       setStatus(result.cases.length + (result.cases.length === 1 ? ' case added. Review it before approving.' : ' cases added. Review them before approving.'));
@@ -168,6 +172,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
 
   const sourceReady = kind === 'file' ? Boolean(file) : Boolean(texts[kind].trim());
   const busy = operation !== null;
+  const modelReady = modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
   return (
     <main className="page-width">
       <div className="page-heading"><h1>Import a problem</h1></div>
@@ -198,13 +203,23 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                   placeholder={kind === 'prompt' ? 'Give me an easy array problem that returns an integer.' : undefined} />
               </label>
             )}
+            {provider && <>
+              <label>Codex model<select value={modelChoice} onChange={(event) => setModelChoice(event.target.value)}>
+                <option value="">Codex default</option>
+                {models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                <option value=":custom">Enter a model ID</option>
+              </select></label>
+              {modelChoice === ':custom' && <label>Model ID
+                <input value={customModel} maxLength={100} onChange={(event) => setCustomModel(event.target.value)} />
+              </label>}
+            </>}
             <div className="import-actions">
-              <button type="button" className="primary" disabled={!sourceReady || !provider} onClick={() => void preview(false)}>Preview draft</button>
+              <button type="button" className="primary" disabled={!sourceReady || !provider || !modelReady} onClick={() => void preview(false)}>Preview draft</button>
               <button type="button" disabled={!sourceReady} onClick={() => void preview(true)}>Start manual draft</button>
             </div>
             {!checking && <p className="quiet">{provider
-              ? 'AI drafting sends the source to ' + provider + '.'
-              : 'Configure a model to draft problems and generate test cases. Manual import is available.'}</p>}
+              ? 'Codex CLI sends the source to the selected model.'
+              : 'Start with npm run codex:compose to enable Codex. You can also import manually.'}</p>}
           </fieldset>
         </section>
         <section className="import-panel" aria-labelledby="draft-heading">
@@ -235,12 +250,12 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                 <div className="import-cases">
                   <div className="import-actions">
                     <h3>Test cases</h3>
-                    <button type="button" disabled={!provider || draft.cases.length >= MAX_IMPORT_CASES} onClick={() => void generate()}>Generate test cases</button>
+                    <button type="button" disabled={!provider || !modelReady || draft.cases.length >= MAX_IMPORT_CASES} onClick={() => void generate()}>Generate test cases</button>
                     <button type="button" disabled={draft.cases.length >= MAX_IMPORT_CASES} onClick={() => update({
                       cases: [...draft.cases, { input: '', output: '', visibility: 'hidden', origin: 'manual', approved: false }],
                     })}>Add case</button>
                   </div>
-                  {provider && <p className="quiet">Generating tests sends the edited draft to {provider}.</p>}
+                  {provider && <p className="quiet">Generating tests sends the edited draft to the selected model.</p>}
                   <p className="quiet">{draft.cases.some(({ approved }) => approved)
                     ? draft.cases.filter(({ approved }) => approved).length + ' approved for judging.'
                     : 'You can save this problem with zero approved tests.'}</p>

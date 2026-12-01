@@ -25,13 +25,14 @@ const definition = {
 const source = { kind: 'file', name: 'double.md', content: '# Double a number\nWhen the input is 2, return 4.' };
 
 test('retains source examples and generates unchecked tests only on explicit request', async (t) => {
-  const calls: Array<{ instructions: string; input: unknown }> = [];
+  const calls: Array<{ instructions: string; input: unknown; model?: string }> = [];
   const { app } = createApp({
     databasePath: ':memory:',
     importAgent: {
-      provider: 'model.local',
-      async complete(instructions, input) {
-        calls.push({ instructions, input });
+      provider: 'Codex CLI',
+      async models() { return [{ id: 'selected-model', name: 'Selected model' }]; },
+      async complete(instructions, input, model) {
+        calls.push({ instructions, input, model });
         if (instructions.startsWith('Generate')) return {
           cases: [{ input: '[0]', output: '0', approved: true, visibility: 'sample' }],
         };
@@ -44,12 +45,19 @@ test('retains source examples and generates unchecked tests only on explicit req
     },
   });
   t.after(() => app.close());
-  const preview = await app.inject({ method: 'POST', url: '/api/import/preview', headers, payload: { source } });
+  const status = await app.inject({ url: '/api/import/status', headers });
+  assert.deepEqual(status.json(), { provider: 'Codex CLI', models: [{ id: 'selected-model', name: 'Selected model' }] });
+  const previewRoute = { method: 'POST' as const, url: '/api/import/preview', headers };
+  const invalidModel = await app.inject({ ...previewRoute, payload: { source, model: '--invalid' } });
+  assert.equal(invalidModel.statusCode, 400);
+  assert.equal(calls.length, 0);
+  const preview = await app.inject({ ...previewRoute, payload: { source, model: 'selected-model' } });
   assert.equal(preview.statusCode, 200, preview.body);
   const draft = preview.json<ProblemDraft>();
   assert.deepEqual(draft.cases, [{ input: '[2]', output: '4', origin: 'source', visibility: 'sample', approved: false }]);
   assert.equal(calls.length, 1);
   assert.deepEqual(calls[0].input, source);
+  assert.equal(calls[0].model, 'selected-model');
 
   const noTests = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload: draft });
   assert.equal(noTests.statusCode, 201);
@@ -63,10 +71,11 @@ test('retains source examples and generates unchecked tests only on explicit req
   assert.equal(submit.statusCode, 422);
   assert.equal(calls.length, 1);
 
-  const generated = await app.inject({ method: 'POST', url: '/api/import/tests', headers, payload: draft });
+  const generated = await app.inject({ method: 'POST', url: '/api/import/tests', headers, payload: { ...draft, model: 'another-model' } });
   assert.equal(generated.statusCode, 200, generated.body);
   assert.deepEqual(generated.json().cases, [{ input: '[0]', output: '0', origin: 'generated', visibility: 'hidden', approved: false }]);
   assert.equal(calls.length, 2);
+  assert.equal(calls[1].model, 'another-model');
 
   draft.cases.push({ ...generated.json().cases[0], approved: true });
   const saved = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload: draft });

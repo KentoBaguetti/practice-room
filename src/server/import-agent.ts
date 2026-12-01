@@ -1,71 +1,64 @@
+import { createConnection } from 'node:net';
+import type { ImportModel } from '../import-domain.ts';
 import { InvalidImport } from './import-draft.ts';
 
 export interface ImportAgent {
   provider: string;
-  complete(instructions: string, input: unknown): Promise<unknown>;
+  models?(): Promise<ImportModel[]>;
+  complete(instructions: string, input: unknown, model?: string): Promise<unknown>;
 }
 
-const MAX_RESPONSE_BYTES = 256 * 1024;
+export class ImportAgentError extends Error {}
 
-async function readResponse(response: Response) {
-  const reader = response.body?.getReader();
-  if (!reader) throw new Error('No model response body.');
-  const decoder = new TextDecoder();
-  let bytes = 0;
-  let text = '';
-  while (true) {
-    const { value, done } = await reader.read();
-    if (done) return text + decoder.decode();
-    bytes += value.byteLength;
-    if (bytes > MAX_RESPONSE_BYTES) {
-      await reader.cancel();
-      throw new Error('The model response was too large.');
-    }
-    text += decoder.decode(value, { stream: true });
-  }
+interface BridgeReply {
+  models?: ImportModel[];
+  result?: unknown;
+  invalidJson?: boolean;
+  error?: string;
 }
+
+const MAX_RESPONSE_BYTES = 512 * 1024;
 
 export function createImportAgent(env: NodeJS.ProcessEnv = process.env): ImportAgent | null {
-  const model = env.PRACTICE_ROOM_MODEL?.trim();
-  if (!model) return null;
+  const host = env.PRACTICE_ROOM_CODEX_HOST;
+  const port = Number(env.PRACTICE_ROOM_CODEX_PORT);
+  const token = env.PRACTICE_ROOM_CODEX_TOKEN;
+  if ((host !== '127.0.0.1' && host !== 'host.docker.internal') || !Number.isInteger(port)
+      || port < 1 || port > 65535 || !token || !/^[0-9a-f]{64}$/.test(token)) return null;
 
-  const base = env.PRACTICE_ROOM_MODEL_BASE_URL?.trim()
-    || (env.OPENAI_API_KEY?.trim() ? 'https://api.openai.com/v1' : '');
-  if (!base) return null;
-  let endpoint: URL;
-  try { endpoint = new URL(base.replace(/\/+$/, '') + '/chat/completions'); } catch { return null; }
-  if (!['https:', 'http:'].includes(endpoint.protocol) || endpoint.username || endpoint.password
-      || endpoint.search || endpoint.hash) return null;
-  const key = env.PRACTICE_ROOM_MODEL_API_KEY?.trim()
-    || (endpoint.origin === 'https://api.openai.com' ? env.OPENAI_API_KEY?.trim() : undefined);
+  function request(message: object, timeout: number) {
+    return new Promise<BridgeReply>((resolve, reject) => {
+      const socket = createConnection({ host, port, signal: AbortSignal.timeout(timeout) });
+      const chunks: Buffer[] = [];
+      let bytes = 0;
+      socket.once('connect', () => socket.end(JSON.stringify({ ...message, token })));
+      socket.once('error', () => reject(new ImportAgentError('Could not reach Codex CLI. Restart Practice Room with Codex enabled.')));
+      socket.on('data', (chunk: Buffer) => {
+        bytes += chunk.length;
+        if (bytes > MAX_RESPONSE_BYTES) socket.destroy(new Error('Bridge response too large'));
+        else chunks.push(chunk);
+      });
+      socket.once('end', () => {
+        try {
+          const response = JSON.parse(Buffer.concat(chunks).toString('utf8')) as BridgeReply;
+          if (response.error) reject(new ImportAgentError(response.error));
+          else resolve(response);
+        } catch {
+          reject(new ImportAgentError('Codex CLI returned an unreadable response.'));
+        }
+      });
+    });
+  }
 
   return {
-    provider: endpoint.host,
-    async complete(instructions, input) {
-      const response = await fetch(endpoint, {
-        method: 'POST',
-        redirect: 'error',
-        headers: {
-          'Content-Type': 'application/json',
-          ...(key ? { Authorization: 'Bearer ' + key } : {}),
-        },
-        body: JSON.stringify({
-          model,
-          messages: [{ role: 'system', content: instructions }, { role: 'user', content: JSON.stringify(input) }],
-          response_format: { type: 'json_object' },
-        }),
-        signal: AbortSignal.timeout(90_000),
-      });
-      if (!response.ok) {
-        await response.body?.cancel();
-        throw new Error('The model returned HTTP ' + response.status + '.');
-      }
-      const data = JSON.parse(await readResponse(response)) as { choices?: { message?: { content?: unknown } }[] };
-      const content = data?.choices?.[0]?.message?.content;
-      if (typeof content === 'string') {
-        try { return JSON.parse(content) as unknown; } catch { /* Ask again with a formatting reminder. */ }
-      }
-      throw new InvalidImport('The model returned invalid JSON.');
+    provider: 'Codex CLI',
+    async models() {
+      return (await request({ action: 'status' }, 2_000)).models ?? [];
+    },
+    async complete(instructions, input, model) {
+      const response = await request({ action: 'complete', instructions, input, model }, 125_000);
+      if (response.invalidJson) throw new InvalidImport('Codex CLI returned invalid JSON.');
+      return response.result;
     },
   };
 }
