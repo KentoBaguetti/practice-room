@@ -185,3 +185,60 @@ test('imports persist after restart and a v1 database retains its existing draft
     await reopened.close();
   }
 });
+
+test('deleting a library problem removes its history and stays deleted after restart', async (t) => {
+  const dir = mkdtempSync(join(tmpdir(), 'practice-delete-'));
+  t.after(() => rmSync(dir, { recursive: true, force: true }));
+  const databasePath = join(dir, 'practice.sqlite');
+  const options = {
+    databasePath, importAgent: null,
+    run: async () => ({ status: 'completed' as const, stdout: '', stderr: '', durationMs: 1, returnValue: 4 }),
+  };
+  const { app } = createApp(options);
+  const request = { headers };
+  const post = { ...request, method: 'POST' as const };
+  const source = { source: 'def doubleIt(value): return value * 2' };
+  let importedId: string;
+  try {
+    const created = await app.inject({
+      ...post, url: '/api/import/problems',
+      payload: { ...definition, cases: [{ ...definition.examples[0], origin: 'manual', visibility: 'sample', approved: true }] },
+    });
+    assert.equal(created.statusCode, 201, created.body);
+    importedId = created.json().id;
+    const imported = '/api/problems/' + importedId;
+    for (const id of [imported, '/api/problems/pair-sum']) {
+      const saved = await app.inject({ ...request, method: 'PUT', url: id + '/draft?language=javascript', payload: source });
+      assert.equal(saved.statusCode, 200, saved.body);
+      const submitted = await app.inject({ ...post, url: id + '/submit', payload: source });
+      assert.equal(submitted.statusCode, 200, submitted.body);
+      const rejected = await app.inject({ method: 'DELETE', url: id, headers: { host, origin: 'https://example.org' } });
+      assert.equal(rejected.statusCode, 403);
+      assert.equal((await app.inject({ ...request, url: id })).statusCode, 200);
+      assert.equal((await app.inject({ ...request, url: id, method: 'DELETE' })).statusCode, 200);
+      assert.equal((await app.inject({ ...request, url: id })).statusCode, 404);
+      assert.equal((await app.inject({ ...request, method: 'PUT', url: id + '/draft', payload: source })).statusCode, 404);
+    }
+  } finally {
+    await app.close();
+  }
+
+  const reopened = createApp(options).app;
+  try {
+    const remaining = (await reopened.inject({ ...request, url: '/api/problems' })).json();
+    assert.ok(remaining.some((problem: { id: string }) => problem.id === 'two-sum'));
+    assert.ok(!remaining.some((problem: { id: string }) => problem.id === importedId || problem.id === 'pair-sum'));
+    assert.equal((await reopened.inject({ ...request, url: '/api/problems/pair-sum' })).statusCode, 404);
+  } finally {
+    await reopened.close();
+  }
+
+  const db = new DatabaseSync(databasePath);
+  try {
+    assert.equal(db.prepare('SELECT count(*) AS n FROM imported_problems').get()?.n, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM drafts').get()?.n, 0);
+    assert.equal(db.prepare('SELECT count(*) AS n FROM submissions').get()?.n, 0);
+  } finally {
+    db.close();
+  }
+});

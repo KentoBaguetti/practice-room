@@ -69,7 +69,9 @@ export function createApp(options: Options) {
   let busy = false;
 
   function findProblem(id: string) {
-    return findSeedProblem(id) ?? store.getProblem(id);
+    const seeded = findSeedProblem(id);
+    if (seeded) return store.isDeletedSeed(id) ? undefined : seeded;
+    return store.getProblem(id);
   }
 
   function judgingCases(problem: SeedProblem) {
@@ -119,13 +121,24 @@ export function createApp(options: Options) {
     return availability(language);
   });
   registerImportRoutes(app, store, options.importAgent === undefined ? createImportAgent() : options.importAgent);
-  app.get('/api/problems', async () => [...problems, ...store.problems()].map(summary));
+  app.get('/api/problems', async () => {
+    const availableSeeds = problems.filter(({ id }) => !store.isDeletedSeed(id));
+    return [...availableSeeds, ...store.problems()].map(summary);
+  });
   app.get<ProblemRoute>('/api/problems/:id', async (request, reply) => {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
     const language = request.query.language ?? 'python';
     if (!isLanguage(language)) return unsupported(reply);
     return { problem: details(problem, language), draft: store.getDraft(problem.id, language), submissions: store.submissions(problem.id, language) };
+  });
+
+  app.delete<ProblemRoute>('/api/problems/:id', async (request, reply) => {
+    const { id } = request.params;
+    if (!findProblem(id)) return missing(reply);
+    if (busy) return reply.code(409).send({ message: 'Wait for the current code job to finish before deleting a problem.' });
+    store.deleteProblem(id, Boolean(findSeedProblem(id)));
+    return { deleted: true };
   });
 
   app.put<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/draft', async (request, reply) => {

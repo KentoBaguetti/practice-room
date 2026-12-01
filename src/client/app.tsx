@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import type { KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ImportScreen } from './import.tsx';
+import { PaneDivider } from './pane-divider.tsx';
 import { isLanguage, languages } from '../domain.ts';
 import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
@@ -37,6 +38,38 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
   const [progress, setProgress] = useState('');
   const [issue, setIssue] = useState('');
   const [attempt, setAttempt] = useState(0);
+  const [pendingDelete, setPendingDelete] = useState<ProblemSummary | null>(null);
+  const [deleting, setDeleting] = useState(false);
+  const [deleteIssue, setDeleteIssue] = useState('');
+  const [libraryStatus, setLibraryStatus] = useState('');
+  const deleteDialog = useRef<HTMLDialogElement>(null);
+  const libraryTitle = useRef<HTMLHeadingElement>(null);
+
+  function confirmDelete(problem: ProblemSummary) {
+    setPendingDelete(problem);
+    setDeleteIssue('');
+    deleteDialog.current?.showModal();
+  }
+
+  async function deleteProblem() {
+    if (!pendingDelete || deleting) return;
+    setDeleting(true);
+    setDeleteIssue('');
+    try {
+      await api('/problems/' + encodeURIComponent(pendingDelete.id), { method: 'DELETE' });
+      const remaining = problems?.filter(({ id }) => id !== pendingDelete.id) ?? [];
+      setProblems(remaining);
+      if (topic && !remaining.some(({ topics }) => topics.includes(topic))) setTopic('');
+      deleteDialog.current?.close();
+      libraryTitle.current?.focus();
+      setLibraryStatus(pendingDelete.title + ' deleted.');
+    } catch (error) {
+      setDeleteIssue(errorText(error));
+    } finally {
+      setDeleting(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     api<ProblemSummary[]>('/problems').then(
@@ -54,7 +87,23 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
     <>
       <Header />
       <main className="library page-width">
-        <div className="page-heading workspace-heading"><h1>Problem library</h1><button className="primary" onClick={startImport}>Import problem</button></div>
+        <div className="page-heading workspace-heading">
+          <h1 ref={libraryTitle} tabIndex={-1}>Problem library</h1>
+          <button className="primary" onClick={startImport}>Import problem</button>
+        </div>
+        {libraryStatus && <p className="library-status quiet" role="status">{libraryStatus}</p>}
+        <dialog className="delete-dialog" ref={deleteDialog} aria-labelledby="delete-title" aria-describedby="delete-description"
+          onCancel={(event) => { if (deleting) event.preventDefault(); }} onClose={() => setPendingDelete(null)}>
+          <h2 id="delete-title">{pendingDelete ? 'Delete ' + pendingDelete.title + '?' : 'Delete problem?'}</h2>
+          <p id="delete-description">This permanently removes the problem, its drafts, and its submission history.</p>
+          {deleteIssue && <p className="bad" role="alert">{deleteIssue}</p>}
+          <div className="actions">
+            <button onClick={() => deleteDialog.current?.close()} disabled={deleting}>Cancel</button>
+            <button className="danger" onClick={() => void deleteProblem()} disabled={deleting}>
+              {deleting ? 'Deleting…' : 'Delete problem'}
+            </button>
+          </div>
+        </dialog>
         {issue ? (
           <div className="notice" role="alert">{issue} <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button></div>
         ) : !filtered ? <p role="status">Loading problems…</p> : (
@@ -78,10 +127,14 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
                     <p>{problem.difficulty} · {formatLabels[problem.format]}</p>
                   </div>
                   <div className="tags">{problem.topics.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
-                  <span className={problem.progress === 'Solved' ? 'good' : 'quiet'}>{problem.progress}</span>
+                  <div className="record-actions">
+                    <span className={problem.progress === 'Solved' ? 'good' : 'quiet'}>{problem.progress}</span>
+                    <button className="plain delete-link" aria-label={'Delete ' + problem.title}
+                      onClick={() => confirmDelete(problem)}>Delete</button>
+                  </div>
                 </div>
               ))}
-              {!filtered.length && <p className="empty">No problems match these filters.</p>}
+              {!filtered.length && <p className="empty">{problems?.length ? 'No problems match these filters.' : 'The library is empty. Import a problem to get started.'}</p>}
             </div>
           </>
         )}
@@ -119,6 +172,8 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
 function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
   const signature = problem.signature;
+  const [problemWidth, setProblemWidth] = useState<number>();
+  const [editorHeight, setEditorHeight] = useState<number>();
   const argumentExample = signature
     ? JSON.stringify(signature.parameters.map(({ type }) => type === 'int[]' ? [3, 8, 2] : 3)).replaceAll(',', ', ')
     : undefined;
@@ -293,8 +348,8 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         {runner && !runner.ready && (
           <div className="notice"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>Check runner</button></div>
         )}
-        <div className="workspace">
-          <section className="prompt" aria-labelledby="statement">
+        <div className="workspace" style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
+          <section className="prompt" id="problem-pane" aria-labelledby="statement">
             <h2 id="statement">Problem</h2><p className="problem-statement">{problem.statement}</p>
             <h3>{signature ? 'Function' : 'Input'}</h3>
             {signature && <code className="signature">{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
@@ -302,8 +357,11 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
             <h3>{signature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>
-          <section className="workbench" aria-label="Editor and test results">
-            <div className="editor-shell">
+          <PaneDivider orientation="vertical" label="Resize problem pane" controls="problem-pane"
+            minimum={240} otherMinimum={320} onResize={setProblemWidth} />
+          <section className="workbench" aria-label="Editor and test results"
+            style={{ '--editor-height': editorHeight === undefined ? undefined : editorHeight + '%' } as CSSProperties}>
+            <div className="editor-shell" id="editor-pane">
               <div className="editor-bar">
                 <div className="editor-language">
                   <select aria-label="Language" value={language} disabled={Boolean(job) || navigating} onChange={(event) => {
@@ -321,6 +379,8 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                 <Editor initialValue={initial} language={language} onChange={changeDraft} />
               </Suspense>
             </div>
+            <PaneDivider orientation="horizontal" label="Resize code editor" controls="editor-pane"
+              minimum={180} otherMinimum={180} onResize={setEditorHeight} />
             <div className="results">
               <div className="result-bar">
                 <div className="segmented" aria-label="Results view">

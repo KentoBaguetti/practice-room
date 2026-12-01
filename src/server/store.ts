@@ -6,7 +6,7 @@ function migrate(db: DatabaseSync) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 2) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 3) throw new Error('This database was created by a newer version of Practice room.');
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (
@@ -63,6 +63,12 @@ function migrate(db: DatabaseSync) {
         PRAGMA user_version = 2;
       `);
     }
+    if (schema < 3) {
+      db.exec(`
+        CREATE TABLE deleted_seed_problems (id TEXT PRIMARY KEY);
+        PRAGMA user_version = 3;
+      `);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -90,6 +96,11 @@ export function openStore(path: string) {
       AND json_array_length(definition, '$.testCases') = 0
   `);
   const getProblem = db.prepare('SELECT definition FROM imported_problems WHERE id = ?');
+  const deletedSeed = db.prepare('SELECT 1 FROM deleted_seed_problems WHERE id = ?');
+  const removeSeed = db.prepare('INSERT OR IGNORE INTO deleted_seed_problems (id) VALUES (?)');
+  const removeImport = db.prepare('DELETE FROM imported_problems WHERE id = ?');
+  const removeDrafts = db.prepare('DELETE FROM drafts WHERE problem_id = ?');
+  const removeSubmissions = db.prepare('DELETE FROM submissions WHERE problem_id = ?');
   const listProblems = db.prepare('SELECT definition FROM imported_problems ORDER BY rowid DESC');
   const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
   const hasDraft = db.prepare('SELECT 1 FROM drafts WHERE problem_id = ? LIMIT 1');
@@ -123,6 +134,22 @@ export function openStore(path: string) {
     getProblem(id: string): SeedProblem | undefined {
       const row = getProblem.get(id);
       return row && JSON.parse(String(row.definition)) as SeedProblem;
+    },
+    isDeletedSeed(id: string) {
+      return Boolean(deletedSeed.get(id));
+    },
+    deleteProblem(id: string, seeded: boolean) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        if (seeded) removeSeed.run(id);
+        else removeImport.run(id);
+        removeDrafts.run(id);
+        removeSubmissions.run(id);
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
     },
     problems(): SeedProblem[] {
       return listProblems.all().map((row) => JSON.parse(String(row.definition)) as SeedProblem);

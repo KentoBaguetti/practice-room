@@ -33,6 +33,9 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 ## How practice works
 
+- Drag the divider between the statement and editor, or between the editor and results. Focus a divider and use the arrow keys to resize it from the keyboard.
+- Use **Delete** in the library and confirm to remove a problem and its saved practice history. Built-in problems can also be removed from your library.
+
 - Choose Python, JavaScript, or C++ in the editor. Drafts and submission history are specific to the problem and language. The app upgrades existing records to Python in `data/practice.sqlite` on first start. JavaScript solutions use Node.js with CommonJS.
 - Open **Two Sum** to practice a function-signature problem. Implement `two_sum(nums, target)` in Python or `twoSum(nums, target)` in JavaScript or C++ and return the result array. In C++, use `std::vector<int>`. For custom arguments, use a JSON array in signature order, such as `[[2, 7, 11, 15], 9]`.
 - Use **Run** for the selected case or custom input. **Run all** checks every visible example and shows a pass count with the result for each case.
