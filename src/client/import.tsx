@@ -147,7 +147,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
         method: 'POST', body: JSON.stringify({ ...draft, model }),
       });
       update({ cases: [...draft.cases, ...result.cases] });
-      setStatus(result.cases.length + (result.cases.length === 1 ? ' case added. Review it before approving.' : ' cases added. Review them before approving.'));
+      setStatus(result.cases.length + (result.cases.length === 1 ? ' runnable example added.' : ' runnable examples added.'));
     } catch (error) {
       setIssue(errorText(error));
     } finally {
@@ -172,6 +172,8 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
 
   const sourceReady = kind === 'file' ? Boolean(file) : Boolean(texts[kind].trim());
   const busy = operation !== null;
+  const visibleCases = draft?.cases.filter(({ visibility }) => visibility === 'sample').length ?? 0;
+  const approvedCases = draft?.cases.filter(({ approved }) => approved).length ?? 0;
   const modelReady = modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
   return (
     <main className="page-width">
@@ -256,9 +258,9 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                     })}>Add case</button>
                   </div>
                   {provider && <p className="quiet">Generating tests sends the edited draft to the selected model.</p>}
-                  <p className="quiet">{draft.cases.some(({ approved }) => approved)
-                    ? draft.cases.filter(({ approved }) => approved).length + ' approved for judging.'
-                    : 'You can save this problem with zero approved tests.'}</p>
+                  <p className="quiet">{visibleCases} available for Run · {approvedCases} approved for Submit</p>
+                  {draft.cases.some(({ approved, visibility }) => !approved && visibility === 'hidden') &&
+                    <p className="quiet">Approve any hidden tests you want to keep when you save.</p>}
                   {draft.cases.map((item, index) => <CaseEditor key={index} item={item} index={index} functional={draft.format === 'function'}
                     edit={(next) => update({ cases: draft.cases.map((entry, i) => i === index ? next : entry) })}
                     remove={() => update({ cases: draft.cases.filter((_, i) => i !== index) })} />)}

@@ -34,7 +34,7 @@ test('retains source examples and generates unchecked tests only on explicit req
       async complete(instructions, input, model) {
         calls.push({ instructions, input, model });
         if (instructions.startsWith('Generate')) return {
-          cases: [{ input: '[0]', output: '0', approved: true, visibility: 'sample' }],
+          cases: [{ input: '[0]', output: '0', approved: true, visibility: 'hidden' }],
         };
         return { ...definition, examples: [{ ...definition.examples[0], approved: true }] };
       },
@@ -73,11 +73,20 @@ test('retains source examples and generates unchecked tests only on explicit req
 
   const generated = await app.inject({ method: 'POST', url: '/api/import/tests', headers, payload: { ...draft, model: 'another-model' } });
   assert.equal(generated.statusCode, 200, generated.body);
-  assert.deepEqual(generated.json().cases, [{ input: '[0]', output: '0', origin: 'generated', visibility: 'hidden', approved: false }]);
+  assert.deepEqual(generated.json().cases, [{ input: '[0]', output: '0', origin: 'generated', visibility: 'sample', approved: false }]);
   assert.equal(calls.length, 2);
   assert.equal(calls[1].model, 'another-model');
 
-  draft.cases.push({ ...generated.json().cases[0], approved: true });
+  const generatedCase = generated.json().cases[0];
+  const withExample = await app.inject({
+    method: 'POST', url: '/api/import/problems', headers, payload: { ...draft, cases: [...draft.cases, generatedCase] },
+  });
+  assert.equal(withExample.statusCode, 201);
+  const exampleWorkspace = (await app.inject({ url: '/api/problems/' + withExample.json().id, headers })).json();
+  assert.equal(exampleWorkspace.problem.testCount, 0);
+  assert.deepEqual(exampleWorkspace.problem.examples, [...definition.examples, { input: '[0]', output: '0' }]);
+
+  draft.cases.push({ ...generatedCase, approved: true, visibility: 'hidden' });
   const saved = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload: draft });
   const savedUrl = '/api/problems/' + saved.json().id;
   const savedWorkspace = (await app.inject({ url: savedUrl, headers })).json();

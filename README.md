@@ -46,7 +46,7 @@ C++ uses GCC in C++20 mode. Run compiles once for the selected input. Submit com
 
 From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Review and edit the statement, format, and source examples before saving.
 
-Choose **Generate test cases** to request additional cases. Source examples and generated suggestions count toward a submission once you approve them. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
+Choose **Generate test cases** to request additional cases. Generated cases default to public examples that you can select in the workspace and run. To include a case in **Submit**, approve it during review. Set a case to **Hidden test** to keep its input and answer out of the workspace. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
 
 To enable AI drafting and test generation, install a recent Codex CLI and sign in with ChatGPT using `codex login`. From the checkout on your Mac, use this in place of `docker compose up --build`:
 

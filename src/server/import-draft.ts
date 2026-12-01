@@ -179,6 +179,6 @@ export function casesFromAgent(response: unknown, draft: ProblemDraft, limit: nu
     throw new InvalidImport('The model did not return a usable batch of test cases.');
   }
   return cases.map((entry, index) => parseCase(
-    { ...record(entry), origin: 'generated', visibility: 'hidden', approved: false }, index, draft.signature,
+    { ...record(entry), origin: 'generated', visibility: 'sample', approved: false }, index, draft.signature,
   ));
 }
