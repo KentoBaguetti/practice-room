@@ -50,7 +50,7 @@ C++ uses GCC in C++20 mode. Run compiles once for the selected input. Submit com
 
 ## Import problems
 
-From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Review and edit the statement, format, signature, and source examples before saving.
+From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Choose **Auto-detect** or **Class design** before **Preview draft**. Review and edit the statement, API, and source examples before saving. For a class-design draft, review the constructor, methods, and any call sequences. Imported class problems run in Python. Use **Generate test cases** when you want additional cases, or save directly.
 
 Function arguments can be integers, numbers, booleans, strings, typed arrays such as `string[]` and `int[][]`, `TreeNode`, `ListNode`, `GraphNode`, `Graph`, or arbitrary JSON. The importer chooses a type from the description. Use JSON for shapes such as weighted graphs and custom records. Python receives Python values, JavaScript receives JavaScript values, and C++ receives native types or `nlohmann::json` for a JSON parameter.
 
@@ -88,7 +88,6 @@ The API tests in `tests/server/` cover draft persistence and migration, runtime 
 
 ## Planned milestones
 
-- Class design import. Add Auto-detect and Class design choices before draft preview for pasted prompts and uploaded files. Keep test generation optional and allow review of the class API and call sequences before saving.
 - Class design support for JavaScript and C++ in separate changes.
 
 - More function-signature exercises. TypeScript is on hold.

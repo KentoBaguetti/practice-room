@@ -1,5 +1,5 @@
 import type { ClassSequence, ClassSignature, Language } from '../domain.ts';
-import { validParameterValues } from './function-values.ts';
+import { matchesType, validParameterValues } from './function-values.ts';
 
 export function classSequence(input: string, signature: ClassSignature, language: Language): ClassSequence | undefined {
   let value: unknown;
@@ -21,4 +21,13 @@ export function classSequence(input: string, signature: ClassSignature, language
     validated.push({ method: method.name, args: call.args });
   }
   return { constructorArgs, calls: validated };
+}
+
+export function invalidClassReturn(calls: ClassSequence['calls'], outputs: unknown[], signature: ClassSignature, language: Language) {
+  const types = new Map(signature.methods.map(({ name, returnType }) => [name, returnType]));
+  return calls.findIndex(({ method }, index) => {
+    const type = types.get(method);
+    if (type === 'void') return outputs[index] !== null;
+    return !type || !matchesType(outputs[index], type, language);
+  });
 }

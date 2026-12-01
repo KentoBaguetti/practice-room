@@ -1,5 +1,5 @@
 import { suppliedTypes } from '../domain.ts';
-import type { FunctionSignature, Language } from '../domain.ts';
+import type { ClassSignature, FunctionParameter, FunctionSignature, Language } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
 
 function annotation(type: string, language: Language): string {
@@ -119,18 +119,38 @@ const suppliedDefinitions = {
   },
 } as const;
 
+function documented(parameters: FunctionParameter[], language: Language) {
+  return suppliedTypes({ parameters }).flatMap((type) => {
+    const lines = ['Practice Room provides this type.', ...suppliedDefinitions[type][language]];
+    return language === 'python'
+      ? [...lines.map((line) => '# ' + line), '']
+      : ['/**', ...lines.map((line) => ' * ' + line), ' */', ''];
+  });
+}
+
+function pythonParameters(parameters: FunctionParameter[]) {
+  return ['self', ...parameters.map(({ name, type }) => name + ': ' + annotation(type, 'python'))].join(', ');
+}
+
+export function pythonClassStarter({ name, constructorParameters, methods }: ClassSignature): string {
+  const parameters = [...constructorParameters, ...methods.flatMap((method) => method.parameters)];
+  return [
+    ...documented(parameters, 'python'),
+    'class ' + name + ':',
+    '    def __init__(' + pythonParameters(constructorParameters) + ') -> None:',
+    '        pass',
+    ...methods.flatMap(({ name, parameters, returnType }) => [
+      '',
+      '    def ' + name + '(' + pythonParameters(parameters) + ') -> ' + (returnType === 'void' ? 'None' : annotation(returnType, 'python')) + ':',
+      '        raise NotImplementedError',
+    ]),
+    '',
+  ].join('\n');
+}
+
 export function solutionStarters(signature: FunctionSignature): SeedProblem['starters'] {
   const { name, parameters, returnType } = signature;
-  function documented(language: Language) {
-    return suppliedTypes(signature).flatMap((type) => {
-      const lines = ['Practice Room provides this type.', ...suppliedDefinitions[type][language]];
-      return language === 'python'
-        ? [...lines.map((line) => '# ' + line), '']
-        : ['/**', ...lines.map((line) => ' * ' + line), ' */', ''];
-    });
-  }
-
-  const pyParams = ['self', ...parameters.map(({ name, type }) => name + ': ' + annotation(type, 'python'))].join(', ');
+  const pyParams = pythonParameters(parameters);
   const jsParams = parameters.map((parameter) => parameter.name).join(', ');
   const cppParams = parameters.map(({ name, type }) => {
     const valueType = annotation(type, 'cpp');
@@ -145,13 +165,13 @@ export function solutionStarters(signature: FunctionSignature): SeedProblem['sta
 
   return {
     python: [
-      ...documented('python'),
+      ...documented(parameters, 'python'),
       'class Solution:',
       '    def ' + name + '(' + pyParams + ') -> ' + annotation(returnType, 'python') + ':',
       '        return ' + (array ? '[]' : '0'), '',
     ].join('\n'),
     javascript: [
-      ...documented('javascript'),
+      ...documented(parameters, 'javascript'),
       'class Solution {',
       '  /**',
       ...parameters.map(({ name, type }) => '   * @param {' + annotation(type, 'javascript') + '} ' + name),
@@ -163,7 +183,7 @@ export function solutionStarters(signature: FunctionSignature): SeedProblem['sta
       '}', '',
     ].join('\n'),
     cpp: [
-      ...documented('cpp'),
+      ...documented(parameters, 'cpp'),
       ...(cppIncludes.length ? [...cppIncludes, ''] : []),
       'class Solution {',
       'public:',

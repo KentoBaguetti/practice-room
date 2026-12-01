@@ -1,9 +1,8 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES } from '../import-domain.ts';
-import type { ImportAvailability, ImportCase, ImportSource, ProblemDraft } from '../import-domain.ts';
-import { functionArgumentExample, functionParameterTypes, functionValueTypes, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { FunctionParameterType, FunctionSignature } from '../domain.ts';
+import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature } from '../import-domain.ts';
+import type { ImportAvailability, ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
+import { ClassSignatureEditor, SignatureEditor } from './import-signature.tsx';
 import { api, errorText } from './api.ts';
 
 const sources: Array<{ kind: ImportSource['kind']; label: string }> = [
@@ -13,51 +12,14 @@ const sources: Array<{ kind: ImportSource['kind']; label: string }> = [
 ];
 const originLabels = { source: 'From source', generated: 'Generated', manual: 'Manual' } as const;
 
-function ValueType<T extends FunctionParameterType>({ label, value, options, onChange }: {
-  label: string; value: T; options: readonly T[]; onChange: (value: T) => void;
+function CaseEditor({ item, index, format, edit, remove }: {
+  item: ImportCase; index: number; format: ProblemDraft['format']; edit: (value: ImportCase) => void; remove: () => void;
 }) {
-  return <label>{label}<select value={value} onChange={(event) => {
-    const selected = options.find((option) => option === event.target.value);
-    if (selected) onChange(selected);
-  }}>
-    {options.map((option) => <option key={option}>{option}</option>)}
-  </select></label>;
-}
-
-function SignatureEditor({ signature, onChange }: {
-  signature: FunctionSignature; onChange: (signature: FunctionSignature) => void;
-}) {
-  return (
-    <fieldset className="import-signature">
-      <legend>Solution method signature</legend>
-      <div className="import-fields">
-        <label>Function name<input value={signature.name} onChange={(event) => onChange({ ...signature, name: event.target.value })} required /></label>
-        <ValueType label="Return type" options={functionValueTypes} value={signature.returnType} onChange={(returnType) => onChange({ ...signature, returnType })} />
-      </div>
-      {signature.parameters.map((parameter, index) => (
-        <div className="import-parameter" key={index}>
-          <label>Parameter {index + 1}<input value={parameter.name} onChange={(event) => onChange({
-            ...signature, parameters: signature.parameters.map((item, i) => i === index ? { ...item, name: event.target.value } : item),
-          })} required /></label>
-          <ValueType label="Parameter type" options={functionParameterTypes} value={parameter.type} onChange={(type) => onChange({
-            ...signature, parameters: signature.parameters.map((item, i) => i === index ? { ...item, type } : item),
-          })} />
-          <button type="button" onClick={() => onChange({ ...signature, parameters: signature.parameters.filter((_, i) => i !== index) })}>Remove</button>
-        </div>
-      ))}
-      {suppliedTypes(signature).map((type) => (
-        <p className="quiet" key={type}><code>{type}</code>. {suppliedParameterGuide[type].input} For one argument, enter <code>{JSON.stringify([functionArgumentExample(type)])}</code>.</p>
-      ))}
-      <button type="button" disabled={signature.parameters.length >= 6} onClick={() => onChange({
-        ...signature, parameters: [...signature.parameters, { name: '', type: 'int' }],
-      })}>Add parameter</button>
-    </fieldset>
-  );
-}
-
-function CaseEditor({ item, index, functional, edit, remove }: {
-  item: ImportCase; index: number; functional: boolean; edit: (value: ImportCase) => void; remove: () => void;
-}) {
+  const labels = {
+    stdio: ['Input', 'Expected output'],
+    function: ['Arguments (JSON array)', 'Expected return value'],
+    class: ['Call sequence (JSON object)', 'Expected method results (JSON array)'],
+  }[format];
   return (
     <fieldset className="import-case">
       <legend>Case {index + 1}</legend>
@@ -66,8 +28,8 @@ function CaseEditor({ item, index, functional, edit, remove }: {
         <button type="button" className="plain" onClick={remove} aria-label={'Remove case ' + (index + 1)}>Remove</button>
       </div>
       <div className="import-fields">
-        <label>{functional ? 'Arguments (JSON array)' : 'Input'}<textarea rows={2} value={item.input} onChange={(event) => edit({ ...item, input: event.target.value })} /></label>
-        <label>Expected {functional ? 'return value' : 'output'}<textarea rows={2} value={item.output} onChange={(event) => edit({ ...item, output: event.target.value })} /></label>
+        <label>{labels[0]}<textarea rows={2} value={item.input} onChange={(event) => edit({ ...item, input: event.target.value })} /></label>
+        <label>{labels[1]}<textarea rows={2} value={item.output} onChange={(event) => edit({ ...item, output: event.target.value })} /></label>
       </div>
       <div className="import-actions">
         <label className="import-inline">Visibility<select value={item.visibility} onChange={(event) => edit({
@@ -80,6 +42,7 @@ function CaseEditor({ item, index, functional, edit, remove }: {
 }
 
 export function ImportScreen({ openProblem }: { openProblem: (id: string) => void }) {
+  const [previewFormat, setPreviewFormat] = useState<ImportFormat>('auto');
   const [kind, setKind] = useState<ImportSource['kind']>('file');
   const [texts, setTexts] = useState({ statement: '', prompt: '' });
   const [file, setFile] = useState<File | null>(null);
@@ -130,7 +93,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     try {
       const source = await readSource();
       setDraft(await api<ProblemDraft>('/import/preview', {
-        method: 'POST', body: JSON.stringify({ source, manual, model: manual ? undefined : model }),
+        method: 'POST', body: JSON.stringify({ source, manual, format: previewFormat, model: manual ? undefined : model }),
       }));
       setStatus('Draft ready for review.');
     } catch (error) {
@@ -222,6 +185,12 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                 <input value={customModel} maxLength={100} onChange={(event) => setCustomModel(event.target.value)} />
               </label>}
             </>}
+            <label>Problem format<select value={previewFormat} onChange={(event) => setPreviewFormat(
+              event.target.value === 'class' ? 'class' : 'auto',
+            )}>
+              <option value="auto">Auto-detect</option>
+              <option value="class">Class design</option>
+            </select></label>
             <div className="import-actions">
               <button type="button" className="primary" disabled={!sourceReady || !provider || !modelReady} onClick={() => void preview(false)}>Preview draft</button>
               <button type="button" disabled={!sourceReady} onClick={() => void preview(true)}>Start manual draft</button>
@@ -240,14 +209,20 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                 <label>Statement<textarea rows={5} value={draft.statement} required onChange={(event) => update({ statement: event.target.value })} /></label>
                 <div className="import-fields">
                   <label>Submission format<select value={draft.format} onChange={(event) => {
-                    const format = event.target.value === 'function' ? 'function' : 'stdio';
-                    update({ format, signature: draft.signature ?? { name: 'solve', parameters: [], returnType: 'int' } });
-                  }}><option value="stdio">Standard input and output</option><option value="function">Solution class</option></select></label>
+                    switch (event.target.value) {
+                      case 'class': update({ format: 'class', classSignature: draft.classSignature ?? emptyClassSignature() }); break;
+                      case 'function': update({ format: 'function', signature: draft.signature ?? { name: 'solve', parameters: [], returnType: 'int' } }); break;
+                      default: update({ format: 'stdio' });
+                    }
+                  }}><option value="stdio">Standard input and output</option><option value="function">Function (Solution class)</option>
+                    <option value="class">Class design</option></select></label>
                   <label>Difficulty<select value={draft.difficulty} onChange={(event) => update({ difficulty: event.target.value === 'Medium' ? 'Medium' : 'Easy' })}>
                     <option>Easy</option><option>Medium</option>
                   </select></label>
                 </div>
                 {draft.format === 'function' && draft.signature && <SignatureEditor signature={draft.signature} onChange={(signature) => update({ signature })} />}
+                {draft.format === 'class' && draft.classSignature && <ClassSignatureEditor signature={draft.classSignature}
+                  onChange={(classSignature) => update({ classSignature })} />}
                 <div className="import-fields">
                   <label>Input description<textarea rows={2} value={draft.inputFormat} onChange={(event) => update({ inputFormat: event.target.value })} /></label>
                   <label>Output description<textarea rows={2} value={draft.outputFormat} onChange={(event) => update({ outputFormat: event.target.value })} /></label>
@@ -265,10 +240,14 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                     })}>Add case</button>
                   </div>
                   {provider && <p className="quiet">Generating tests sends the edited draft to the selected model.</p>}
+                  {draft.format === 'class' && draft.cases.length > 0 && <p className="quiet">
+                    Enter an object with <code>constructorArgs</code> and <code>calls</code>. Each call needs <code>method</code> and <code>args</code>.
+                    Give one expected result per method call, using <code>null</code> for void methods.
+                  </p>}
                   <p className="quiet">{visibleCases} available for Run · {approvedCases} approved for Submit</p>
                   {draft.cases.some(({ approved, visibility }) => !approved && visibility === 'hidden') &&
                     <p className="quiet">Approve any hidden tests you want to keep when you save.</p>}
-                  {draft.cases.map((item, index) => <CaseEditor key={index} item={item} index={index} functional={draft.format === 'function'}
+                  {draft.cases.map((item, index) => <CaseEditor key={index} item={item} index={index} format={draft.format}
                     edit={(next) => update({ cases: draft.cases.map((entry, i) => i === index ? next : entry) })}
                     remove={() => update({ cases: draft.cases.filter((_, i) => i !== index) })} />)}
                 </div>

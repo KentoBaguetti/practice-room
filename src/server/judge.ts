@@ -1,5 +1,6 @@
 import { isDeepStrictEqual } from 'node:util';
 import type { ClassSequence, ClassSignature, Example, FunctionSignature, Language, RunResult, Verdict } from '../domain.ts';
+import { invalidClassReturn } from './class-values.ts';
 import { matchesType } from './function-values.ts';
 import type { RunOptions, compileCpp, runSolution } from './runner.ts';
 
@@ -40,16 +41,11 @@ function checkClassReturns(result: RunResult, input: string, signature: ClassSig
   const values = result.returnValue;
   if (!Array.isArray(values) || values.length !== calls.length) return runnerFailure();
 
-  const methods = new Map(signature.methods.map(({ name, returnType }) => [name, returnType]));
-  const failedIndex = calls.findIndex(({ method }, index) => {
-    const expected = methods.get(method);
-    if (expected === 'void') return values[index] !== null;
-    return !expected || !matchesType(values[index], expected, language);
-  });
+  const failedIndex = invalidClassReturn(calls, values, signature, language);
   if (failedIndex === -1) return result;
 
   const method = calls[failedIndex].method;
-  const expected = methods.get(method);
+  const expected = signature.methods.find(({ name }) => name === method)?.returnType;
   return {
     ...result, status: 'runtime_error', failedStep: failedIndex + 1,
     message: method + '() must return ' + (expected === 'void' ? 'None.' : 'a value of type ' + expected + '.'),

@@ -1,7 +1,10 @@
-import type { Example, FunctionSignature, ProblemSummary } from './domain.ts';
+import type { ClassSignature, Example, FunctionSignature, ProblemSummary } from './domain.ts';
 
 export const MAX_IMPORT_BYTES = 128 * 1024;
 export const MAX_IMPORT_CASES = 12;
+export const MAX_CLASS_METHODS = 12;
+
+export type ImportFormat = 'auto' | 'class';
 export const CODEX_MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/;
 
 export type ImportSource =
@@ -24,6 +27,7 @@ export interface ProblemDraft {
   constraints: string[];
   format: ProblemSummary['format'];
   signature?: FunctionSignature;
+  classSignature?: ClassSignature;
   cases: ImportCase[];
 }
 
@@ -35,4 +39,12 @@ export interface ImportModel {
 export interface ImportAvailability {
   provider: string | null;
   models: ImportModel[];
+}
+
+export function emptyClassSignature(): ClassSignature {
+  return {
+    name: '',
+    constructorParameters: [],
+    methods: [{ name: '', parameters: [], returnType: 'int' }],
+  };
 }

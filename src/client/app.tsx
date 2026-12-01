@@ -188,13 +188,20 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
 function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
   const { signature, classSignature } = problem;
-  const classInputExample = classSignature ? problem.examples[0]?.input : undefined;
+  const classInputExample = classSignature ? problem.examples[0]?.input ?? JSON.stringify({
+    constructorArgs: classSignature.constructorParameters.map(({ type }) => functionArgumentExample(type)),
+    calls: classSignature.methods.slice(0, 1).map(({ name, parameters }) => ({
+      method: name, args: parameters.map(({ type }) => functionArgumentExample(type)),
+    })),
+  }) : undefined;
   const [problemWidth, setProblemWidth] = useState<number>();
   const [editorHeight, setEditorHeight] = useState<number>();
   const argumentExample = signature
     ? JSON.stringify(signature.parameters.map(({ type }) => functionArgumentExample(type))).replaceAll(',', ', ')
     : undefined;
-  const supplied = suppliedTypes(signature);
+  const supplied = suppliedTypes(classSignature ? {
+    parameters: [...classSignature.constructorParameters, ...classSignature.methods.flatMap(({ parameters }) => parameters)],
+  } : signature);
   const endpoint = '/problems/' + encodeURIComponent(problem.id);
   const languageQuery = '?language=' + language;
   const languageName = languages[language].label;
@@ -483,6 +490,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                         {classSignature && <p className="quiet" id="argument-hint">
                           Enter a JSON object with <code>constructorArgs</code> and <code>calls</code>.
                           Each call needs a <code>method</code> and an <code>args</code> array.
+                          {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
                         </p>}
                         {signature && <p className="quiet" id="argument-hint">
                           Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.

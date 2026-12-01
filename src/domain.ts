@@ -86,7 +86,7 @@ export interface ClassSequence {
   calls: { method: string; args: unknown[] }[];
 }
 
-export function suppliedTypes(signature?: FunctionSignature) {
+export function suppliedTypes(signature?: Pick<FunctionSignature, 'parameters'>) {
   return suppliedParameterTypes.filter((type) => signature?.parameters.some((parameter) => parameter.type === type));
 }
 

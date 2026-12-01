@@ -242,6 +242,9 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
 .import-signature legend, .import-case legend { font-size: .87rem; font-weight: 700; }
 .import-parameter { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, .65fr) auto; align-items: end; gap: .5rem; margin: .45rem 0; }
 .import-signature > button { margin-top: .5rem; }
+.import-class-api { display: grid; gap: .65rem; }
+.import-method-actions > button { margin-top: .5rem; }
+.import-method-actions > button + button { margin-left: .5rem; }
 .import-case > div + div { margin-top: .45rem; }
 .import-case .import-inline { display: flex; align-items: center; gap: .4rem; }
 .import-inline select { width: auto; }

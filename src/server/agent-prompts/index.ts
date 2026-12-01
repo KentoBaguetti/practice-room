@@ -6,9 +6,9 @@ function readPrompt(file: string): string {
   return content;
 }
 
-const functionCases = readPrompt('./function-cases.md');
+const caseFormats = [readPrompt('./function-cases.md'), readPrompt('./class-cases.md')];
 
 export const agentPrompts = {
-  problemDraft: [readPrompt('./problem-draft.md'), functionCases].join('\n\n'),
-  testCases: [readPrompt('./test-cases.md'), functionCases].join('\n\n'),
+  problemDraft: [readPrompt('./problem-draft.md'), ...caseFormats].join('\n\n'),
+  testCases: [readPrompt('./test-cases.md'), ...caseFormats].join('\n\n'),
 };
