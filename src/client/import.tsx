@@ -29,7 +29,7 @@ function SignatureEditor({ signature, onChange }: {
 }) {
   return (
     <fieldset className="import-signature">
-      <legend>Function signature</legend>
+      <legend>Solution method signature</legend>
       <div className="import-fields">
         <label>Function name<input value={signature.name} onChange={(event) => onChange({ ...signature, name: event.target.value })} required /></label>
         <ValueType label="Return type" options={functionValueTypes} value={signature.returnType} onChange={(returnType) => onChange({ ...signature, returnType })} />
@@ -245,7 +245,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                   <label>Submission format<select value={draft.format} onChange={(event) => {
                     const format = event.target.value === 'function' ? 'function' : 'stdio';
                     update({ format, signature: draft.signature ?? { name: 'solve', parameters: [], returnType: 'int' } });
-                  }}><option value="stdio">Standard input and output</option><option value="function">Function signature</option></select></label>
+                  }}><option value="stdio">Standard input and output</option><option value="function">Solution class</option></select></label>
                   <label>Difficulty<select value={draft.difficulty} onChange={(event) => update({ difficulty: event.target.value === 'Medium' ? 'Medium' : 'Easy' })}>
                     <option>Easy</option><option>Medium</option>
                   </select></label>

@@ -353,8 +353,8 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         <div className="workspace" style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
           <section className="prompt" id="problem-pane" aria-labelledby="statement">
             <h2 id="statement">Problem</h2><p className="problem-statement">{problem.statement}</p>
-            <h3>{signature ? 'Function' : 'Input'}</h3>
-            {signature && <code className="signature">{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
+            <h3>{signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
+            {signature && <code className="signature">{signature.style === 'solution' ? 'Solution.' : ''}{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
             <p>{problem.inputFormat}</p>
             {takesTree && <p className="node-guide">
               Practice Room provides <code>TreeNode</code> with <code>val</code>, <code>left</code>, and <code>right</code>.

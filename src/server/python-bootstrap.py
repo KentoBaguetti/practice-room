@@ -67,9 +67,19 @@ if "entrypoint" in job:
     # Keep print() and native writes to stdout away from the return protocol.
     os.dup2(2, 1)
     with os.fdopen(result_fd, "w", encoding="utf-8") as output:
-        function = runpy.run_path(solution_file, init_globals=provided).get(job["entrypoint"])
-        if not callable(function):
-            raise TypeError(f"Define the function {job['entrypoint']}.")
+        namespace = runpy.run_path(solution_file, init_globals=provided)
+        entrypoint = job["entrypoint"]
+        if job["signature"].get("style") == "solution":
+            solution_type = namespace.get("Solution")
+            if not isinstance(solution_type, type):
+                raise TypeError("Define the Solution class.")
+            function = getattr(solution_type(), entrypoint, None)
+            if not callable(function):
+                raise TypeError(f"Define the method Solution.{entrypoint}.")
+        else:
+            function = namespace.get(entrypoint)
+            if not callable(function):
+                raise TypeError(f"Define the function {entrypoint}.")
         json.dump(function(*arguments), output, allow_nan=False)
 else:
     with open("/tmp/input", "w+", encoding="utf-8") as data:

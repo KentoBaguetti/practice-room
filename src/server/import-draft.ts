@@ -33,11 +33,11 @@ function valueType(value: unknown): FunctionValueType {
 const reserved = new Set(`
   False None True alignas alignof and and_eq arguments as asm assert async auto await bitand bitor bool
   break case catch char char8_t char16_t char32_t class co_await co_return co_yield compl concept const
-  const_cast consteval constexpr constinit continue debugger def del delete do double dynamic_cast elif else
+  const_cast consteval constexpr constinit continue constructor debugger def del delete do double dynamic_cast elif else
   enum eval except explicit export exports extends extern false finally float for friend from function global
   globalThis goto if import in inline int is lambda let long main module mutable namespace new noexcept
   nonlocal not not_eq null nullptr operator or or_eq package pass private protected public raise register
-  reinterpret_cast require requires return short TreeNode ListNode signed sizeof static static_assert static_cast std struct super
+  reinterpret_cast require requires return short TreeNode ListNode Solution signed sizeof static static_assert static_cast std struct super
   switch template this thread_local throw true try typedef typeid typename typeof union unsigned using var
   virtual void volatile wchar_t while with xor xor_eq yield
 `.trim().split(/\s+/));
@@ -59,7 +59,9 @@ function parseSignature(value: unknown): FunctionSignature {
     if (!isFunctionParameterType(type)) {
       throw new InvalidImport('Choose a supported parameter type such as int, string, int[][], TreeNode, ListNode, or json.');
     }
-    return { name: identifier(parameter.name, 'Parameter name'), type };
+    const name = identifier(parameter.name, 'Parameter name');
+    if (name === 'self') throw new InvalidImport('Choose a parameter name other than self, which is supplied in Python.');
+    return { name, type };
   });
   if (new Set(parameters.map(({ name }) => name)).size !== parameters.length) {
     throw new InvalidImport('Use a different name for each parameter.');
@@ -138,17 +140,132 @@ export function manualDraft(source: ImportSource): ProblemDraft {
   };
 }
 
-function annotation(type: string, language: 'python' | 'cpp'): string {
+function annotation(type: string, language: 'python' | 'cpp' | 'javascript'): string {
   if (type.endsWith('[]')) {
     const item = annotation(type.slice(0, -2), language);
-    return language === 'python' ? 'list[' + item + ']' : 'std::vector<' + item + '>';
+    if (language === 'python') return 'list[' + item + ']';
+    if (language === 'cpp') return 'std::vector<' + item + '>';
+    return item + '[]';
   }
-  const types: Record<string, [string, string]> = {
-    int: ['int', 'int'], number: ['float', 'double'], bool: ['bool', 'bool'], string: ['str', 'std::string'],
-    TreeNode: ['TreeNode | None', 'TreeNode*'], ListNode: ['ListNode | None', 'ListNode*'],
-    json: ['object', 'nlohmann::json'],
+  const types: Record<string, Record<typeof language, string>> = {
+    int: { python: 'int', cpp: 'int', javascript: 'number' },
+    number: { python: 'float', cpp: 'double', javascript: 'number' },
+    bool: { python: 'bool', cpp: 'bool', javascript: 'boolean' },
+    string: { python: 'str', cpp: 'std::string', javascript: 'string' },
+    TreeNode: { python: 'TreeNode | None', cpp: 'TreeNode*', javascript: 'TreeNode | null' },
+    ListNode: { python: 'ListNode | None', cpp: 'ListNode*', javascript: 'ListNode | null' },
+    json: { python: 'object', cpp: 'nlohmann::json', javascript: '*' },
   };
-  return types[type][language === 'python' ? 0 : 1];
+  return types[type][language];
+}
+
+const nodeDefinitions = {
+  TreeNode: {
+    python: [
+      'class TreeNode:',
+      '    def __init__(self, val=0, left=None, right=None):',
+      '        self.val = val',
+      '        self.left = left',
+      '        self.right = right',
+    ],
+    javascript: [
+      'class TreeNode {',
+      '  constructor(val = 0, left = null, right = null) {',
+      '    this.val = val;',
+      '    this.left = left;',
+      '    this.right = right;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct TreeNode {',
+      '    int val;',
+      '    TreeNode* left;',
+      '    TreeNode* right;',
+      '    TreeNode(int val = 0, TreeNode* left = nullptr, TreeNode* right = nullptr)',
+      '        : val(val), left(left), right(right) {}',
+      '};',
+    ],
+  },
+  ListNode: {
+    python: [
+      'class ListNode:',
+      '    def __init__(self, val=0, next=None):',
+      '        self.val = val',
+      '        self.next = next',
+    ],
+    javascript: [
+      'class ListNode {',
+      '  constructor(val = 0, next = null) {',
+      '    this.val = val;',
+      '    this.next = next;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct ListNode {',
+      '    int val;',
+      '    ListNode* next;',
+      '    ListNode(int val = 0, ListNode* next = nullptr) : val(val), next(next) {}',
+      '};',
+    ],
+  },
+} as const;
+
+function solutionStarters({ name, parameters, returnType }: FunctionSignature): SeedProblem['starters'] {
+  const nodeTypes = (['TreeNode', 'ListNode'] as const).filter((node) => parameters.some(({ type }) => type === node));
+  function documented(language: keyof SeedProblem['starters']) {
+    return nodeTypes.flatMap((node) => {
+      const lines = ['Practice Room provides this type.', ...nodeDefinitions[node][language]];
+      return language === 'python'
+        ? [...lines.map((line) => '# ' + line), '']
+        : ['/**', ...lines.map((line) => ' * ' + line), ' */', ''];
+    });
+  }
+
+  const pyParams = ['self', ...parameters.map(({ name, type }) => name + ': ' + annotation(type, 'python'))].join(', ');
+  const jsParams = parameters.map((parameter) => parameter.name).join(', ');
+  const cppParams = parameters.map(({ name, type }) => {
+    const valueType = annotation(type, 'cpp');
+    return (type.endsWith('[]') || type === 'string' || type === 'json' ? 'const ' + valueType + '&' : valueType) + ' ' + name;
+  }).join(', ');
+  const array = returnType === 'int[]';
+  const cppIncludes = [
+    ...(array || parameters.some(({ type }) => type.endsWith('[]')) ? ['#include <vector>'] : []),
+    ...(parameters.some(({ type }) => type === 'string' || type.startsWith('string[')) ? ['#include <string>'] : []),
+    ...(parameters.some(({ type }) => type === 'json') ? ['#include <nlohmann/json.hpp>'] : []),
+  ];
+
+  return {
+    python: [
+      ...documented('python'),
+      'class Solution:',
+      '    def ' + name + '(' + pyParams + ') -> ' + annotation(returnType, 'python') + ':',
+      '        return ' + (array ? '[]' : '0'), '',
+    ].join('\n'),
+    javascript: [
+      ...documented('javascript'),
+      'class Solution {',
+      '  /**',
+      ...parameters.map(({ name, type }) => '   * @param {' + annotation(type, 'javascript') + '} ' + name),
+      '   * @returns {' + annotation(returnType, 'javascript') + '}',
+      '   */',
+      '  ' + name + '(' + jsParams + ') {',
+      '    return ' + (array ? '[]' : '0') + ';',
+      '  }',
+      '}', '',
+    ].join('\n'),
+    cpp: [
+      ...documented('cpp'),
+      ...(cppIncludes.length ? [...cppIncludes, ''] : []),
+      'class Solution {',
+      'public:',
+      '    ' + annotation(returnType, 'cpp') + ' ' + name + '(' + cppParams + ') {',
+      '        return ' + (array ? '{}' : '0') + ';',
+      '    }',
+      '};', '',
+    ].join('\n'),
+  };
 }
 
 export function importedProblem(draft: ProblemDraft): SeedProblem {
@@ -168,21 +285,10 @@ export function importedProblem(draft: ProblemDraft): SeedProblem {
     };
   }
   const { name, parameters, returnType } = signature;
-  const jsParams = parameters.map((parameter) => parameter.name).join(', ');
-  const pyParams = parameters.map(({ name, type }) => name + ': ' + annotation(type, 'python')).join(', ');
-  const cppParams = parameters.map(({ name, type }) => {
-    const valueType = annotation(type, 'cpp');
-    return (type.endsWith('[]') || type === 'string' || type === 'json' ? 'const ' + valueType + '&' : valueType) + ' ' + name;
-  }).join(', ');
-  const array = returnType === 'int[]';
   return {
     ...base,
-    signature: { names: { python: name, javascript: name, cpp: name }, parameters, returnType },
-    starters: {
-      python: 'def ' + name + '(' + pyParams + ') -> ' + (array ? 'list[int]' : 'int') + ':\n    return ' + (array ? '[]' : '0') + '\n',
-      javascript: 'function ' + name + '(' + jsParams + ') {\n  return ' + (array ? '[]' : '0') + ';\n}\n',
-      cpp: '#include <vector>\n\n' + (array ? 'std::vector<int>' : 'int') + ' ' + name + '(' + cppParams + ') {\n    return ' + (array ? '{}' : '0') + ';\n}\n',
-    },
+    signature: { names: { python: name, javascript: name, cpp: name }, parameters, returnType, style: 'solution' },
+    starters: solutionStarters(signature),
   };
 }
 

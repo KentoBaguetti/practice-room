@@ -46,14 +46,22 @@ function convertArgument(value, type) {
   return value;
 }
 
-function invoke(entrypoint, parameterTypes) {
+function invoke(signature) {
+  const { name, parameters, style } = signature;
+  const parameterTypes = parameters.map(({ type }) => type);
   if (parameterTypes.includes('TreeNode')) globalThis.TreeNode = TreeNode;
   if (parameterTypes.includes('ListNode')) globalThis.ListNode = ListNode;
   const args = JSON.parse(readFileSync(0, 'utf8')).map((value, index) => convertArgument(value, parameterTypes[index]));
-  const solution = createRequire(import.meta.url)(solutionFile);
-  if (typeof solution !== 'function') throw new TypeError('Define the function ' + entrypoint + '.');
-  const value = JSON.stringify(solution(...args));
-  if (value === undefined) throw new TypeError('Return a value from ' + entrypoint + '.');
+  const exported = createRequire(import.meta.url)(solutionFile);
+  const methodStyle = style === 'solution';
+  if (typeof exported !== 'function') {
+    throw new TypeError(methodStyle ? 'Define the Solution class.' : 'Define the function ' + name + '.');
+  }
+  const instance = methodStyle ? new exported() : undefined;
+  const method = methodStyle ? instance[name] : exported;
+  if (typeof method !== 'function') throw new TypeError('Define the method Solution.' + name + '.');
+  const value = JSON.stringify(method.apply(instance, args));
+  if (value === undefined) throw new TypeError('Return a value from ' + name + '.');
   writeFileSync(3, value);
 }
 
@@ -64,8 +72,9 @@ async function run() {
   process.stdin.pause();
 
   const { source, input, entrypoint, signature } = JSON.parse(line);
-  const exportFunction = entrypoint
-    ? '\n;module.exports = typeof ' + entrypoint + ' === "function" ? ' + entrypoint + ' : undefined;\n'
+  const exportName = signature?.style === 'solution' ? 'Solution' : entrypoint;
+  const exportFunction = exportName
+    ? '\n;module.exports = typeof ' + exportName + ' === "function" ? ' + exportName + ' : undefined;\n'
     : '';
   writeFileSync(solutionFile, source + exportFunction);
   writeFileSync(inputFile, input);
@@ -75,7 +84,7 @@ async function run() {
     // In function mode fd 3 carries the return, and console output goes to stderr.
     const child = entrypoint
       ? spawnSync(process.execPath, [
-        fileURLToPath(import.meta.url), '--invoke', entrypoint, JSON.stringify(signature.parameters.map(({ type }) => type)),
+        fileURLToPath(import.meta.url), '--invoke', JSON.stringify(signature),
       ], { stdio: [stdin, 2, 2, 1] })
       : spawnSync(process.execPath, [solutionFile], { stdio: [stdin, 'inherit', 'inherit'] });
     if (child.error) throw child.error;
@@ -85,5 +94,5 @@ async function run() {
   }
 }
 
-if (process.argv[2] === '--invoke') invoke(process.argv[3], JSON.parse(process.argv[4]));
+if (process.argv[2] === '--invoke') invoke(JSON.parse(process.argv[3]));
 else await run();

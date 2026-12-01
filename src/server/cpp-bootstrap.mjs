@@ -67,6 +67,9 @@ ListNode* read_list(const nlohmann::json& values, std::deque<ListNode>& nodes) {
 
 function harness(signature) {
   const args = signature.parameters.map((_, i) => 'arg' + i);
+  const invocation = signature.style === 'solution'
+    ? 'Solution solution;\n  auto result = solution.' + signature.name
+    : 'auto result = ' + signature.name;
   const takesTree = signature.parameters.some(({ type }) => type === 'TreeNode');
   const takesList = signature.parameters.some(({ type }) => type === 'ListNode');
   const readers = signature.parameters.map(({ type }, i) => {
@@ -110,7 +113,7 @@ int main() {
   nlohmann::json arguments;
   std::cin >> arguments;
   ${readers.join('\n  ')}
-  auto result = ${signature.name}(${args.join(', ')});
+  ${invocation}(${args.join(', ')});
   static_assert(std::is_same_v<decltype(result), ${returnType}>, "Return ${returnType} from ${signature.name}.");
   std::FILE* output = ::fdopen(3, "w");
   if (!output) return 1;

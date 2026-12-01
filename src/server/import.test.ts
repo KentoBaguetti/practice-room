@@ -260,13 +260,15 @@ test('imports and runs node and structured arguments without treating them as in
       provider: 'Codex CLI',
       async complete(instructions) {
         if (instructions.startsWith('Generate')) return { cases: [{ input: JSON.stringify(input), output: '7' }] };
+        assert.match(instructions, /^# Practice Room problem import/);
         assert.match(instructions, /TreeNode.*binary tree/s);
+        assert.match(instructions, /Do not generate class definitions, starter code, or solution code/);
         return { ...definition, signature };
       },
     },
     run: async (_language, _source, serialized, options) => {
       assert.deepEqual(JSON.parse(serialized), input);
-      assert.deepEqual(options?.signature, signature);
+      assert.deepEqual(options?.signature, { ...signature, style: 'solution' });
       return { status: 'completed', stdout: '', stderr: '', durationMs: 1, returnValue: 7 };
     },
   });
@@ -287,7 +289,12 @@ test('imports and runs node and structured arguments without treating them as in
   assert.equal(saved.statusCode, 201, saved.body);
   const workspace = '/api/problems/' + saved.json().id;
   const details = await app.inject({ url: workspace + '?language=cpp', headers });
+  assert.match(details.json().problem.starter, /struct TreeNode.*struct ListNode.*class Solution/s);
   assert.match(details.json().problem.starter, /TreeNode\* root, ListNode\* head, const std::vector<std::vector<std::string>>& words/);
+  const python = await app.inject({ url: workspace, headers });
+  assert.match(python.json().problem.starter, /# class TreeNode:.*class Solution:.*def inspectInput\(self, root: TreeNode/s);
+  const javascript = await app.inject({ url: workspace + '?language=javascript', headers });
+  assert.match(javascript.json().problem.starter, /class Solution.*@param \{TreeNode \| null\} root/s);
   const run = (value: unknown) => app.inject({
     ...post, url: workspace + '/run?language=cpp', payload: { source: '', input: JSON.stringify(value) },
   });

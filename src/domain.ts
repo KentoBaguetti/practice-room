@@ -57,6 +57,7 @@ export interface FunctionSignature {
   name: string;
   parameters: FunctionParameter[];
   returnType: FunctionValueType;
+  style?: 'solution';
 }
 
 export interface ProblemSummary {

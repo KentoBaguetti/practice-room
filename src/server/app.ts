@@ -85,8 +85,8 @@ export function createApp(options: Options) {
 
   function getSignature(problem: SeedProblem, language: Language): FunctionSignature | undefined {
     if (!problem.signature) return undefined;
-    const { names, parameters, returnType } = problem.signature;
-    return { name: names[language], parameters, returnType };
+    const { names, ...signature } = problem.signature;
+    return { name: names[language], ...signature };
   }
 
   async function execute(language: Language, source: string, input: string, signature?: FunctionSignature, executable?: string) {
