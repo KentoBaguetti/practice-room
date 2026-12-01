@@ -21,7 +21,7 @@ The API uses the Docker socket to launch disposable runner containers. Keep this
 You’ll need Node.js 24.15 or newer and a running Docker-compatible engine such as OrbStack. From the project directory:
 
 ```sh
-npm ci
+npm install --no-package-lock
 npm run setup:runner
 npm run build
 npm start
