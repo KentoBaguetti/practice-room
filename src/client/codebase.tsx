@@ -1,10 +1,17 @@
-import { lazy, Suspense, useEffect, useState } from 'react';
-import type { ReactNode } from 'react';
+import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import type { CSSProperties, ReactNode } from 'react';
 import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace, RunResult } from '../domain.ts';
 import { api, errorText } from './api.ts';
 import { InterviewPanel } from './interview.tsx';
+import { PaneDivider } from './pane-divider.tsx';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
+
+const wideHelper = '(min-width: 960px)';
+const problemMinimum = 220;
+const editorMinimum = 310;
+const helperMinimum = 300;
+const dividerSize = 10;
 
 type Document = { source: string; saved: string };
 const testLabels: Record<RunResult['status'], string> = {
@@ -57,12 +64,39 @@ export function CodebaseScreen({ data, header }: {
   const [action, setAction] = useState<'save' | 'run' | null>(null);
   const [testResult, setTestResult] = useState<RunResult | null>(null);
   const [showHelper, setShowHelper] = useState(false);
+  const [showProblem, setShowProblem] = useState(true);
+  const [sideBySide, setSideBySide] = useState(() => window.matchMedia(wideHelper).matches);
+  const [problemSize, setProblemSize] = useState<number>();
+  const [editorWidth, setEditorWidth] = useState<number>();
+  const [editorHeight, setEditorHeight] = useState<number>();
+  const problemToggle = useRef<HTMLButtonElement>(null);
+  const helperToggle = useRef<HTMLButtonElement>(null);
   const [issue, setIssue] = useState('');
   const dirty = [...docs.values()].some(({ source, saved }) => source !== saved);
   const active = selected ? docs.get(selected) : undefined;
+  const helperOpen = problem.aiAssisted === true && showHelper;
+  const helperOnRight = helperOpen && sideBySide;
+  const workbenchMinimum = editorMinimum + (helperOnRight ? helperMinimum + dividerSize : 0);
+  const layoutStyle = {
+    '--codebase-problem-min': problemMinimum + 'px',
+    '--codebase-workbench-min': workbenchMinimum + 'px',
+    '--codebase-editor-min': editorMinimum + 'px',
+    '--codebase-helper-min': helperMinimum + 'px',
+    '--codebase-divider': dividerSize + 'px',
+    '--codebase-problem-size': problemSize === undefined ? undefined : problemSize + '%',
+    '--codebase-editor-width': editorWidth === undefined ? undefined : editorWidth + '%',
+    '--codebase-editor-height': editorHeight === undefined ? undefined : editorHeight + '%',
+  } as CSSProperties;
 
   const attemptUrl = attempt && endpoint + '/' + attempt.id;
   const fileQuery = (path: string) => '/file?path=' + encodeURIComponent(path);
+
+  useEffect(() => {
+    const viewport = window.matchMedia(wideHelper);
+    const update = () => setSideBySide(viewport.matches);
+    viewport.addEventListener('change', update);
+    return () => viewport.removeEventListener('change', update);
+  }, []);
 
   useEffect(() => {
     if (!attemptUrl) return;
@@ -162,10 +196,7 @@ export function CodebaseScreen({ data, header }: {
     if (!attemptUrl || loading || action) return;
     setAction(next);
     setIssue('');
-    if (next === 'run') {
-      setTestResult(null);
-      setShowHelper(false);
-    }
+    if (next === 'run') setTestResult(null);
     try {
       for (const [path, document] of docs) {
         if (document.source === document.saved) continue;
@@ -202,6 +233,8 @@ export function CodebaseScreen({ data, header }: {
           <p className="quiet">{problem.difficulty} · Codebase {problem.aiAssisted && <span className="tag">AI Assisted</span>}</p>
         </div>
         <div className="codebase-actions">
+          {attempt && <button ref={problemToggle} aria-expanded={showProblem} aria-controls="codebase-problem"
+            onClick={() => setShowProblem(!showProblem)}>Problem</button>}
           {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
             const next = attempts.find(({ id }) => id === event.target.value);
             if (next && canLeave()) setAttempt(next);
@@ -216,59 +249,82 @@ export function CodebaseScreen({ data, header }: {
         </div>
       </div>
       {issue && <p className="notice" role="alert">{issue}</p>}
-      <div className="codebase-layout">
-        <aside className="prompt">
-          <h2>Problem</h2>
+      <div className="codebase-layout" style={layoutStyle} data-problem-open={Boolean(attempt && showProblem)}
+        data-helper-side={helperOnRight}>
+        <aside id="codebase-problem" className="prompt" aria-labelledby="codebase-problem-heading" hidden={Boolean(attempt && !showProblem)}>
+          <div className="codebase-pane-heading">
+            <h2 id="codebase-problem-heading">Problem</h2>
+            {attempt && <button className="plain" aria-label="Close problem pane" title="Close problem pane" onClick={() => {
+              setShowProblem(false);
+              problemToggle.current?.focus();
+            }}>×</button>}
+          </div>
           <p>{problem.statement}</p>
           {files.length > 0 && <nav className="project-files" aria-label="Project files">
             <h3>Project files</h3>
             <FileTree files={files} selected={selected} open={openFile} />
           </nav>}
         </aside>
-        {attempt && <div className="codebase-workbench">
-          <div className="editor-shell codebase-editor">
-            <div className="editor-bar">
-              <nav className="codebase-tabs" aria-label="Open files">
-                {[...docs.entries()].map(([path, { source, saved }]) => (
-                  <div className="codebase-tab" key={path} data-active={selected === path}>
-                    <button aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
-                      {path.split('/').at(-1)}{source !== saved && ' *'}
-                    </button>
-                    <button aria-label={'Close ' + path} disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
-                  </div>
-                ))}
-              </nav>
-              <div className="codebase-actions">
-                <span className="save-state" role="status">
-                  {loading ? 'Opening…' : action === 'save' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
-                </span>
-                <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
-                {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
-                  onClick={() => saveOrRun('run')}>Run tests</button>}
-                {problem.aiAssisted && <button className="codebase-helper-button" aria-expanded={showHelper} aria-controls="codebase-helper"
-                  onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
+        {attempt && showProblem && <PaneDivider orientation="vertical" label="Resize problem pane" controls="codebase-problem"
+          minimum={problemMinimum} otherMinimum={workbenchMinimum} onResize={setProblemSize} />}
+        {attempt && <div className="codebase-workbench" data-helper-open={helperOpen} data-helper-side={helperOnRight}>
+          <div className="codebase-editor-group" id="codebase-editor-group">
+            <div className="editor-shell codebase-editor">
+              <div className="editor-bar">
+                <nav className="codebase-tabs" aria-label="Open files">
+                  {[...docs.entries()].map(([path, { source, saved }]) => (
+                    <div className="codebase-tab" key={path} data-active={selected === path}>
+                      <button aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
+                        {path.split('/').at(-1)}{source !== saved && ' *'}
+                      </button>
+                      <button aria-label={'Close ' + path} disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
+                    </div>
+                  ))}
+                </nav>
+                <div className="codebase-actions">
+                  <span className="save-state" role="status">
+                    {loading ? 'Opening…' : action === 'save' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
+                  </span>
+                  <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
+                  {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
+                    onClick={() => saveOrRun('run')}>Run tests</button>}
+                  {problem.aiAssisted && <button ref={helperToggle} className="codebase-helper-button" aria-expanded={helperOpen} aria-controls="codebase-helper"
+                    onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
+                </div>
               </div>
+              {active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
+                <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run'}
+                  language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
+              </Suspense>}
+              {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
             </div>
-            {active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
-              <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run'}
-                language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
-            </Suspense>}
-            {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
+            {testResult && <section className="results codebase-test-result" aria-label="Project test results">
+              <div className="result-bar">
+                <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
+                <span className="quiet">{testResult.durationMs} ms</span>
+              </div>
+              {testResult.message && <p>{testResult.message}</p>}
+              {(testResult.stdout || testResult.stderr) && <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>}
+            </section>}
           </div>
-          {testResult && !showHelper && <section className="results codebase-test-result" aria-label="Project test results">
-            <div className="result-bar">
-              <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
-              <span className="quiet">{testResult.durationMs} ms</span>
+          {helperOpen && <PaneDivider key={helperOnRight ? 'right' : 'below'} orientation={helperOnRight ? 'vertical' : 'horizontal'}
+            label="Resize AI Helper pane" controls="codebase-editor-group"
+            minimum={helperOnRight ? editorMinimum : 200} otherMinimum={helperOnRight ? helperMinimum : 260}
+            onResize={helperOnRight ? setEditorWidth : setEditorHeight} />}
+          {problem.aiAssisted && attemptUrl && <aside id="codebase-helper" className="results codebase-helper"
+            hidden={!helperOpen} aria-labelledby="codebase-helper-heading">
+            <div className="codebase-pane-heading">
+              <h2 id="codebase-helper-heading">AI Helper</h2>
+              <button className="plain" aria-label="Close AI Helper" title="Close AI Helper" onClick={() => {
+                setShowHelper(false);
+                helperToggle.current?.focus();
+              }}>×</button>
             </div>
-            {testResult.message && <p>{testResult.message}</p>}
-            {(testResult.stdout || testResult.stderr) && <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>}
-          </section>}
-          {problem.aiAssisted && attemptUrl && <div id="codebase-helper" className="results codebase-helper" hidden={!showHelper}>
-            <InterviewPanel key={attempt.id} endpoint={attemptUrl + '/helper'} shown={showHelper} project={{
+            <InterviewPanel key={attempt.id} endpoint={attemptUrl + '/helper'} shown={helperOpen} project={{
               activeFile: selected ?? undefined,
               testOutput: testResult ? outputForHelper(testResult) : undefined,
             }} />
-          </div>}
+          </aside>}
         </div>}
       </div>
     </main>
