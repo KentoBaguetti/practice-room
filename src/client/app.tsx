@@ -1,13 +1,14 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, KeyboardEvent } from 'react';
+import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { ClassCase } from './class-case.tsx';
 import { ImportScreen } from './import.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
+import { SettingsScreen } from './settings.tsx';
 import { saveTheme } from './theme.ts';
-import { functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { Language, ProblemProgress, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import { functionArgumentExample, isLanguage, languages, problemDifficulties, problemProgressOptions, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
+import type { Language, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const verdicts = {
@@ -24,13 +25,29 @@ function caseLabel(testCase: RunBatchResult['cases'][number]) {
 const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design' } as const;
 
 const languageOptions = Object.keys(languages).filter(isLanguage);
-const progressOptions: ProblemProgress[] = ['Unattempted', 'In progress', 'Solved'];
+const sortOptions = {
+  default: 'Library order',
+  format: 'Problem format',
+  easier: 'Difficulty, easy first',
+  harder: 'Difficulty, hard first',
+} as const;
+const progressTone = { Unattempted: 'idle', 'In progress': 'draft', Attempted: 'attempted', Solved: 'solved' } as const;
 
-function Header({ onLibrary, wide }: { onLibrary?: () => void; wide?: boolean }) {
+function Header({ onLibrary, onSettings, activePage, wide }: {
+  onLibrary?: () => void;
+  onSettings?: () => void;
+  activePage?: 'library' | 'settings';
+  wide?: boolean;
+}) {
   return (
     <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
       <span className="brand"><span className="mark" aria-hidden="true">[ ]</span> Practice room</span>
-      {onLibrary && <nav aria-label="Practice room"><button className="plain" onClick={onLibrary}>Problem library</button></nav>}
+      {(onLibrary || onSettings) && <nav className="app-nav" aria-label="Practice room">
+        {onLibrary && <button className="plain" aria-current={activePage === 'library' ? 'page' : undefined}
+          onClick={onLibrary}>Problem library</button>}
+        {onSettings && <button className="plain" aria-current={activePage === 'settings' ? 'page' : undefined}
+          onClick={onSettings}>Settings</button>}
+      </nav>}
       <label className="theme-control">Theme
         <select defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={(event) => {
           const theme = event.target.value;
@@ -49,6 +66,11 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
   const [topic, setTopic] = useState('');
   const [progress, setProgress] = useState('');
+  const [sort, setSort] = useState<keyof typeof sortOptions>('default');
+  const [companyProblem, setCompanyProblem] = useState<ProblemSummary | null>(null);
+  const [companyText, setCompanyText] = useState('');
+  const [companyIssue, setCompanyIssue] = useState('');
+  const [savingCompanies, setSavingCompanies] = useState(false);
   const [issue, setIssue] = useState('');
   const [attempt, setAttempt] = useState(0);
   const [pendingDelete, setPendingDelete] = useState<ProblemSummary | null>(null);
@@ -56,6 +78,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
   const [deleteIssue, setDeleteIssue] = useState('');
   const [libraryStatus, setLibraryStatus] = useState('');
   const deleteDialog = useRef<HTMLDialogElement>(null);
+  const companyDialog = useRef<HTMLDialogElement>(null);
   const libraryTitle = useRef<HTMLHeadingElement>(null);
 
   function confirmDelete(problem: ProblemSummary) {
@@ -83,6 +106,32 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
     }
   }
 
+  function editCompanies(problem: ProblemSummary) {
+    setCompanyProblem(problem);
+    setCompanyText(problem.companies.join('\n'));
+    setCompanyIssue('');
+    companyDialog.current?.showModal();
+  }
+
+  async function saveCompanies(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    if (!companyProblem || savingCompanies) return;
+    setSavingCompanies(true);
+    setCompanyIssue('');
+    try {
+      const { companies } = await api<{ companies: string[] }>('/problems/' + encodeURIComponent(companyProblem.id) + '/companies', {
+        method: 'PATCH', body: JSON.stringify({ companies: companyText.split('\n') }),
+      });
+      setProblems((items) => items?.map((item) => item.id === companyProblem.id ? { ...item, companies } : item) ?? null);
+      companyDialog.current?.close();
+      setLibraryStatus('Companies updated for ' + companyProblem.title + '.');
+    } catch (error) {
+      setCompanyIssue(errorText(error));
+    } finally {
+      setSavingCompanies(false);
+    }
+  }
+
   useEffect(() => {
     let active = true;
     api<ProblemSummary[]>('/problems').then(
@@ -95,10 +144,19 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
   const filtered = problems?.filter((item) =>
     (!topic || item.topics.includes(topic)) && (!progress || item.progress === progress),
   );
+  if (sort !== 'default') {
+    filtered?.sort((a, b) => {
+      const difficulty = problemDifficulties.indexOf(a.difficulty) - problemDifficulties.indexOf(b.difficulty);
+      if (sort === 'format') {
+        const format = formatLabels[a.format].localeCompare(formatLabels[b.format]);
+        if (format) return format;
+      }
+      return (sort === 'harder' ? -difficulty : difficulty) || a.title.localeCompare(b.title);
+    });
+  }
 
   return (
     <>
-      <Header />
       <main className="library page-width">
         <div className="page-heading workspace-heading">
           <h1 ref={libraryTitle} tabIndex={-1}>Problem library</h1>
@@ -117,6 +175,20 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
             </button>
           </div>
         </dialog>
+        <dialog className="company-dialog" ref={companyDialog} aria-labelledby="company-title"
+          onCancel={(event) => { if (savingCompanies) event.preventDefault(); }} onClose={() => setCompanyProblem(null)}>
+          <form onSubmit={(event) => void saveCompanies(event)}>
+            <h2 id="company-title">{companyProblem ? 'Edit companies for ' + companyProblem.title : 'Edit companies'}</h2>
+            <label>Company names, one per line
+              <textarea rows={4} value={companyText} disabled={savingCompanies} onChange={(event) => setCompanyText(event.target.value)} />
+            </label>
+            {companyIssue && <p className="bad" role="alert">{companyIssue}</p>}
+            <div className="actions">
+              <button type="button" onClick={() => companyDialog.current?.close()} disabled={savingCompanies}>Cancel</button>
+              <button type="submit" className="primary" disabled={savingCompanies}>{savingCompanies ? 'Saving…' : 'Save companies'}</button>
+            </div>
+          </form>
+        </dialog>
         {issue ? (
           <div className="notice" role="alert">{issue} <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button></div>
         ) : !filtered ? <p role="status">Loading problems…</p> : (
@@ -128,20 +200,36 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
               </select></label>
               <label>Progress<select value={progress} onChange={(event) => setProgress(event.target.value)}>
                 <option value="">Any progress</option>
-                {progressOptions.map((state) => <option key={state}>{state}</option>)}
+                {problemProgressOptions.map((state) => <option key={state}>{state}</option>)}
+              </select></label>
+              <label>Sort by<select value={sort} onChange={(event) => {
+                const option = event.target.value;
+                if (Object.hasOwn(sortOptions, option)) setSort(option as keyof typeof sortOptions);
+              }}>
+                {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
               </select></label>
             </div>
             <div className="records">
-              <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topic</span><span>Progress</span></div>
+              <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span><span>Companies</span><span>Progress</span></div>
               {filtered.map((problem) => (
                 <div className="record" key={problem.id}>
                   <div className="record-name">
                     <button className="problem-link" onClick={() => open(problem.id)}>{problem.title}</button>
-                    <p>{problem.difficulty} · {formatLabels[problem.format]}</p>
+                    <p className="record-meta">
+                      <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
+                      <span>{formatLabels[problem.format]}</span>
+                    </p>
                   </div>
                   <div className="tags">{problem.topics.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
+                  <div className="record-companies">
+                    {problem.companies.length > 0 && <div className="tags" aria-label="Companies">
+                      {problem.companies.map((company) => <span key={company} className="company-tag">{company}</span>)}
+                    </div>}
+                    <button className="plain company-link" aria-label={'Edit companies for ' + problem.title}
+                      onClick={() => editCompanies(problem)}>{problem.companies.length ? 'Edit companies' : 'Add companies'}</button>
+                  </div>
                   <div className="record-actions">
-                    <span className={problem.progress === 'Solved' ? 'good' : 'quiet'}>{problem.progress}</span>
+                    <span className="progress-badge" data-state={progressTone[problem.progress]}>{problem.progress}</span>
                     <button className="plain delete-link" aria-label={'Delete ' + problem.title}
                       onClick={() => confirmDelete(problem)}>Delete</button>
                   </div>
@@ -562,18 +650,23 @@ export function App() {
     };
   });
   function navigate(id: string | null, language: Language = route.language) {
-    const hash = language === 'python' || id === 'import' ? id : id + '/' + language;
+    const hash = language === 'python' || id === 'import' || id === 'settings' ? id : id + '/' + language;
     window.history.replaceState(null, '', id ? '#' + hash : window.location.pathname);
     setRoute({ id, language });
   }
+  if (route.id === null || route.id === 'settings') {
+    const settings = route.id === 'settings';
+    return <>
+      <Header activePage={settings ? 'settings' : 'library'} onLibrary={() => navigate(null)} onSettings={() => navigate('settings')} />
+      {settings ? <SettingsScreen /> : <Library open={navigate} startImport={() => navigate('import')} />}
+    </>;
+  }
   if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} /><ImportScreen openProblem={navigate} /></>;
-  return route.id
-    ? <WorkspaceLoader
-        key={route.id + '/' + route.language}
-        id={route.id}
-        language={route.language}
-        selectLanguage={(language) => navigate(route.id, language)}
-        leave={() => navigate(null)}
-      />
-    : <Library open={navigate} startImport={() => navigate('import')} />;
+  return <WorkspaceLoader
+    key={route.id + '/' + route.language}
+    id={route.id}
+    language={route.language}
+    selectLanguage={(language) => navigate(route.id, language)}
+    leave={() => navigate(null)}
+  />;
 }

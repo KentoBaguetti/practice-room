@@ -98,8 +98,9 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
 
   app.post('/api/import/problems', largeBody, async (request, reply) => {
     try {
-      const problem = importedProblem(parseProblemDraft(request.body));
-      store.addProblem(problem);
+      const draft = parseProblemDraft(request.body);
+      const problem = importedProblem(draft);
+      store.addProblem(problem, draft.companies);
       return reply.code(201).send({ id: problem.id });
     } catch (error) {
       return badDraft(reply, error);

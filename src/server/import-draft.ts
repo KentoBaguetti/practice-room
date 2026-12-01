@@ -1,6 +1,6 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { isFunctionParameterType, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
+import { isFunctionParameterType, problemDifficulties, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { ClassSignature, FunctionParameter, FunctionSignature, FunctionValueType } from '../domain.ts';
 import { MAX_CLASS_METHODS, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature } from '../import-domain.ts';
 import type { ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
@@ -26,6 +26,22 @@ function stringField(value: unknown, name: string, limit: number, required = fal
 function strings(value: unknown, name: string, count: number, limit: number): string[] {
   if (!Array.isArray(value) || value.length > count) throw new InvalidImport(name + ' can have up to ' + count + ' entries.');
   return [...new Set(value.map((entry) => stringField(entry, name, limit).trim()).filter(Boolean))];
+}
+
+export function parseCompanies(value: unknown): string[] {
+  if (!Array.isArray(value)) throw new InvalidImport('Enter a list of company names.');
+  const companies = new Map<string, string>();
+  for (const entry of value) {
+    if (typeof entry !== 'string') throw new InvalidImport('Company names must be text.');
+    const name = entry.trim();
+    if (Buffer.byteLength(name) > 100 || /[\r\n]/.test(name)) {
+      throw new InvalidImport('Each company name must fit on one line and be up to 100 bytes.');
+    }
+    const key = name.toLowerCase();
+    if (name && !companies.has(key)) companies.set(key, name);
+  }
+  if (companies.size > 20) throw new InvalidImport('Enter up to 20 company names.');
+  return [...companies.values()];
 }
 
 function valueType(value: unknown): FunctionValueType {
@@ -157,9 +173,10 @@ function parseCase(value: unknown, index: number, { signature, classSignature }:
 
 export function parseProblemDraft(value: unknown): ProblemDraft {
   const draft = record(value);
-  const { format, difficulty } = draft;
+  const { format } = draft;
+  const difficulty = problemDifficulties.find((option) => option === draft.difficulty);
   if (format !== 'stdio' && format !== 'function' && format !== 'class') throw new InvalidImport('Choose a submission format.');
-  if (difficulty !== 'Easy' && difficulty !== 'Medium') throw new InvalidImport('Choose Easy or Medium.');
+  if (!difficulty) throw new InvalidImport('Choose Easy, Medium, or Hard.');
   const signature = format === 'function' ? parseSignature(draft.signature) : undefined;
   const classSignature = format === 'class' ? parseClassSignature(draft.classSignature) : undefined;
   if (!Array.isArray(draft.cases) || draft.cases.length > MAX_IMPORT_CASES) {
@@ -171,6 +188,7 @@ export function parseProblemDraft(value: unknown): ProblemDraft {
     inputFormat: stringField(draft.inputFormat, 'Input description', 4096).trim(),
     outputFormat: stringField(draft.outputFormat, 'Output description', 4096).trim(),
     difficulty, format, signature, classSignature,
+    companies: draft.companies === undefined ? [] : parseCompanies(draft.companies),
     topics: strings(draft.topics, 'Topics', 8, 48),
     constraints: strings(draft.constraints, 'Constraints', 12, 300),
     cases: draft.cases.map((entry, index) => parseCase(entry, index, { signature, classSignature })),
@@ -185,7 +203,7 @@ export function manualDraft(source: ImportSource, format: ImportFormat): Problem
   // Keep the original text together so hand-written examples are visible during review.
   return {
     title: [...title].slice(0, 30).join(''), statement, inputFormat: '', outputFormat: '',
-    difficulty: 'Easy', topics: [], constraints: [], format: format === 'class' ? 'class' : 'stdio', cases: [],
+    difficulty: 'Easy', topics: [], companies: [], constraints: [], format: format === 'class' ? 'class' : 'stdio', cases: [],
     ...(format === 'class' && { classSignature: emptyClassSignature() }),
   };
 }
@@ -224,6 +242,7 @@ export function draftFromAgent(response: unknown, source: ImportSource, format: 
   if (!Array.isArray(examples)) throw new InvalidImport('The model did not return source examples in the expected format.');
   return parseProblemDraft({
     ...draft,
+    companies: [],
     cases: examples.map((example) => ({ ...record(example), origin: 'source', visibility: 'sample', approved: false })),
   });
 }

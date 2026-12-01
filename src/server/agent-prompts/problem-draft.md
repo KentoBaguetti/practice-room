@@ -19,7 +19,7 @@ Return a single JSON object with these fields:
 | Field | Shape |
 | --- | --- |
 | `title`, `statement`, `inputFormat`, `outputFormat` | Strings |
-| `difficulty` | `"Easy"` or `"Medium"` |
+| `difficulty` | `"Easy"`, `"Medium"`, or `"Hard"` |
 | `topics`, `constraints` | Arrays of strings |
 | `format` | `"function"`, `"stdio"`, or `"class"` |
 | `signature` | `null` unless `format` is `"function"`. Otherwise an object with `name`, `parameters` (an array of objects with `name` and `type`), and `returnType` |

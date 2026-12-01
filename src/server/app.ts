@@ -3,7 +3,7 @@ import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { FunctionSignature, Language, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
+import type { FunctionSignature, Language, LibrarySettings, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
 import { compileCpp, runnerAvailability, runSolution } from './runner.ts';
@@ -13,11 +13,13 @@ import type { ImportAgent } from './import-agent.ts';
 import { createInterviewAgent } from './interview-agent.ts';
 import type { InterviewAgent } from './interview-agent.ts';
 import { registerInterviewRoutes } from './interview-routes.ts';
+import { InvalidImport, parseCompanies } from './import-draft.ts';
 import { registerImportRoutes } from './import-routes.ts';
 import { validArguments } from './function-values.ts';
 import { classSequence, fitsCppClassCase } from './class-values.ts';
 import { cppClassStarter, javascriptClassStarter } from './solution-starters.ts';
 import { createJudge } from './judge.ts';
+import { storageUsage } from './storage-usage.ts';
 
 interface Options {
   databasePath: string;
@@ -87,6 +89,10 @@ export function createApp(options: Options) {
     return store.getProblem(id);
   }
 
+  function visibleSeeds() {
+    return problems.filter(({ id }) => !store.isDeletedSeed(id));
+  }
+
   function judgingCases(problem: SeedProblem) {
     return problem.testCases ?? [...problem.examples, ...problem.hidden];
   }
@@ -96,7 +102,7 @@ export function createApp(options: Options) {
     const supported = availableLanguages(problem);
     const format = problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
     return {
-      id, title, difficulty, topics, progress: store.progress(id), format,
+      id, title, difficulty, topics, companies: store.companies(id), progress: store.progress(id), format,
       ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),
     };
   }
@@ -144,10 +150,11 @@ export function createApp(options: Options) {
   const interviewPending = registerInterviewRoutes(
     app, store.interviews, findProblem, options.interviewAgent === undefined ? createInterviewAgent() : options.interviewAgent,
   );
-  app.get('/api/problems', async () => {
-    const availableSeeds = problems.filter(({ id }) => !store.isDeletedSeed(id));
-    return [...availableSeeds, ...store.problems()].map(summary);
-  });
+  app.get('/api/problems', async () => [...visibleSeeds(), ...store.problems()].map(summary));
+  app.get('/api/settings', async (): Promise<LibrarySettings> => ({
+    problems: { builtIn: visibleSeeds().length, imported: store.problemCount() },
+    storage: await storageUsage(options.databasePath).catch(() => null),
+  }));
   app.get<ProblemRoute>('/api/problems/:id', async (request, reply) => {
     const problem = findProblem(request.params.id);
     if (!problem) return missing(reply);
@@ -163,6 +170,19 @@ export function createApp(options: Options) {
       submissions: store.submissions(problem.id, selected),
       ...(selected !== language && { language: selected }),
     };
+  });
+
+  app.patch<ProblemRoute & { Body: { companies?: unknown } }>('/api/problems/:id/companies', async (request, reply) => {
+    const { id } = request.params;
+    if (!findProblem(id)) return missing(reply);
+    try {
+      const companies = parseCompanies(request.body?.companies);
+      store.setCompanies(id, companies);
+      return { companies };
+    } catch (error) {
+      if (!(error instanceof InvalidImport)) throw error;
+      return reply.code(400).send({ message: error.message });
+    }
   });
 
   app.delete<ProblemRoute>('/api/problems/:id', async (request, reply) => {
