@@ -13,6 +13,7 @@ import type { ImportAgent } from './import-agent.ts';
 import { createInterviewAgent } from './interview-agent.ts';
 import type { InterviewAgent } from './interview-agent.ts';
 import { registerInterviewRoutes } from './interview-routes.ts';
+import { InvalidImport, parseCompanies } from './import-draft.ts';
 import { registerImportRoutes } from './import-routes.ts';
 import { validArguments } from './function-values.ts';
 import { classSequence, fitsCppClassCase } from './class-values.ts';
@@ -96,7 +97,7 @@ export function createApp(options: Options) {
     const supported = availableLanguages(problem);
     const format = problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
     return {
-      id, title, difficulty, topics, progress: store.progress(id), format,
+      id, title, difficulty, topics, companies: store.companies(id), progress: store.progress(id), format,
       ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),
     };
   }
@@ -163,6 +164,19 @@ export function createApp(options: Options) {
       submissions: store.submissions(problem.id, selected),
       ...(selected !== language && { language: selected }),
     };
+  });
+
+  app.patch<ProblemRoute & { Body: { companies?: unknown } }>('/api/problems/:id/companies', async (request, reply) => {
+    const { id } = request.params;
+    if (!findProblem(id)) return missing(reply);
+    try {
+      const companies = parseCompanies(request.body?.companies);
+      store.setCompanies(id, companies);
+      return { companies };
+    } catch (error) {
+      if (!(error instanceof InvalidImport)) throw error;
+      return reply.code(400).send({ message: error.message });
+    }
   });
 
   app.delete<ProblemRoute>('/api/problems/:id', async (request, reply) => {

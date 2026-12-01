@@ -10,7 +10,10 @@ export function isLanguage(value: unknown): value is Language {
   return typeof value === 'string' && Object.hasOwn(languages, value);
 }
 
-export type ProblemProgress = 'Unattempted' | 'In progress' | 'Solved';
+export const problemDifficulties = ['Easy', 'Medium', 'Hard'] as const;
+export type ProblemDifficulty = (typeof problemDifficulties)[number];
+export const problemProgressOptions = ['Unattempted', 'In progress', 'Attempted', 'Solved'] as const;
+export type ProblemProgress = (typeof problemProgressOptions)[number];
 
 export interface Example {
   input: string;
@@ -106,7 +109,8 @@ export function suppliedTypes(signature?: Pick<FunctionSignature, 'parameters'>)
 export interface ProblemSummary {
   id: string;
   title: string;
-  difficulty: 'Easy' | 'Medium';
+  difficulty: ProblemDifficulty;
+  companies: string[];
   topics: string[];
   progress: ProblemProgress;
   format: 'stdio' | 'function' | 'class';

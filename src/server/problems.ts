@@ -1,6 +1,6 @@
 import type { ClassSequence, Example, FunctionSignature, Language, Problem } from '../domain.ts';
 
-export interface SeedProblem extends Omit<Problem, 'progress' | 'starter' | 'format' | 'signature' | 'testCount' | 'supportedLanguages'> {
+export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'supportedLanguages'> {
   hidden: Example[];
   testCases?: Example[];
   starters: Partial<Record<Language, string>>;

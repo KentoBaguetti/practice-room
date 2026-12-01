@@ -7,7 +7,7 @@ function migrate(db: DatabaseSync) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 4) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 5) throw new Error('This database was created by a newer version of Practice room.');
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (
@@ -90,6 +90,15 @@ function migrate(db: DatabaseSync) {
         PRAGMA user_version = 4;
       `);
     }
+    if (schema < 5) {
+      db.exec(`
+        CREATE TABLE problem_companies (
+          problem_id TEXT PRIMARY KEY,
+          companies TEXT NOT NULL
+        );
+        PRAGMA user_version = 5;
+      `);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -111,6 +120,12 @@ export function openStore(path: string) {
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
   const addProblem = db.prepare('INSERT INTO imported_problems (id, definition) VALUES (?, ?)');
+  const findCompanies = db.prepare('SELECT companies FROM problem_companies WHERE problem_id = ?');
+  const saveCompanies = db.prepare(`
+    INSERT INTO problem_companies (problem_id, companies) VALUES (?, ?)
+    ON CONFLICT(problem_id) DO UPDATE SET companies = excluded.companies
+  `);
+  const removeCompanies = db.prepare('DELETE FROM problem_companies WHERE problem_id = ?');
   const approveExamples = db.prepare(`
     UPDATE imported_problems
     SET definition = json_set(definition, '$.testCases', json_extract(definition, '$.examples'))
@@ -148,8 +163,24 @@ export function openStore(path: string) {
 
   return {
     interviews,
-    addProblem(problem: SeedProblem) {
-      addProblem.run(problem.id, JSON.stringify(problem));
+    addProblem(problem: SeedProblem, companies: string[] = []) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        addProblem.run(problem.id, JSON.stringify(problem));
+        if (companies.length) saveCompanies.run(problem.id, JSON.stringify(companies));
+        db.exec('COMMIT');
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    },
+    companies(id: string): string[] {
+      const row = findCompanies.get(id);
+      return row ? JSON.parse(String(row.companies)) as string[] : [];
+    },
+    setCompanies(id: string, companies: string[]) {
+      if (companies.length) saveCompanies.run(id, JSON.stringify(companies));
+      else removeCompanies.run(id);
     },
     approveExamples(id: string) {
       approveExamples.run(id);
@@ -167,6 +198,7 @@ export function openStore(path: string) {
         if (seeded) removeSeed.run(id);
         else removeImport.run(id);
         interviews.remove(id);
+        removeCompanies.run(id);
         removeDrafts.run(id);
         removeSubmissions.run(id);
         db.exec('COMMIT');
@@ -187,7 +219,8 @@ export function openStore(path: string) {
     },
     progress(id: string): ProblemProgress {
       if (accepted.get(id)) return 'Solved';
-      if (hasDraft.get(id) || attempted.get(id)) return 'In progress';
+      if (attempted.get(id)) return 'Attempted';
+      if (hasDraft.get(id)) return 'In progress';
       return 'Unattempted';
     },
     submissions(id: string, language: Language): Submission[] {

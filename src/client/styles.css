@@ -71,7 +71,7 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .filters select { min-width: 150px; font-size: .94rem; }
 .records { border: 1px solid var(--line); border-radius: 9px; overflow: hidden; }
 .record {
-  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, .65fr);
+  display: grid; grid-template-columns: minmax(0, 1.5fr) minmax(0, 1fr) minmax(0, 1fr) minmax(0, .85fr);
   gap: .7rem 1rem; align-items: center; padding: .9rem 1rem; background: var(--surface);
 }
 .record + .record { border-top: 1px solid var(--line); }
@@ -79,18 +79,33 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .record-actions { display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: .25rem .5rem; }
 .record-actions button.delete-link { color: var(--bad); font-size: .84rem; padding: .25rem .4rem; }
 .record-name p { font-size: .83rem; color: var(--quiet); }
+.record-meta, .record-companies { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+.record-companies { min-width: 0; }
+.company-tag { padding: .12rem .4rem; border: 1px solid var(--line); border-radius: 4px; font-size: .79rem; overflow-wrap: anywhere; }
+.record-companies .company-link { padding: .25rem .4rem; font-size: .84rem; }
+.difficulty-badge, .progress-badge { display: inline-block; font-weight: 650; font-size: .79rem; white-space: nowrap; }
+.difficulty-badge { padding: .12rem .42rem; border-radius: 4px; }
+.difficulty-badge[data-level="easy"] { color: var(--good); background: light-dark(#e7f5ee, #183a31); }
+.difficulty-badge[data-level="medium"] { color: light-dark(#7b4b00, #ffd587); background: light-dark(#fff2d5, #44331e); }
+.difficulty-badge[data-level="hard"] { color: var(--bad); background: light-dark(#fcebe4, #492a2a); }
+.progress-badge { color: var(--quiet); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .2rem .48rem; }
+.progress-badge[data-state="draft"] { color: var(--accent); background: var(--tint); }
+.progress-badge[data-state="attempted"] { color: light-dark(#7b4b00, #ffd587); background: light-dark(#fff7e7, #44331e); }
+.progress-badge[data-state="solved"] { color: var(--good); background: light-dark(#e7f5ee, #183a31); }
 .problem-link { border: 0; padding: 0; text-align: left; color: var(--accent); font-size: 1rem; font-weight: 730; }
 .problem-link:hover:not(:disabled) { background: none; text-decoration: underline; }
 .empty { padding: 1rem; background: var(--surface); }
 .library-status { margin-bottom: .65rem; }
-.delete-dialog {
+:is(.delete-dialog, .company-dialog) {
   width: min(27rem, calc(100% - 2rem)); padding: 1.25rem; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: 9px;
 }
-.delete-dialog::backdrop { background: light-dark(rgb(24 32 57 / .55), rgb(4 8 16 / .72)); }
-.delete-dialog h2 { overflow-wrap: anywhere; }
-.delete-dialog p { margin-top: .45rem; }
-.delete-dialog .actions { justify-content: flex-end; margin-top: 1rem; }
+:is(.delete-dialog, .company-dialog)::backdrop { background: light-dark(rgb(24 32 57 / .55), rgb(4 8 16 / .72)); }
+:is(.delete-dialog, .company-dialog) h2 { overflow-wrap: anywhere; }
+:is(.delete-dialog, .company-dialog) p { margin-top: .45rem; }
+:is(.delete-dialog, .company-dialog) .actions { justify-content: flex-end; margin-top: 1rem; }
+.company-dialog label { display: grid; gap: .3rem; margin-top: .7rem; font-size: .9rem; }
+.company-dialog textarea { width: 100%; }
 button.danger { background: #9b391e; border-color: #9b391e; color: #fff; }
 button.danger:hover:not(:disabled) { background: #7d2e18; }
 .tags { display: flex; flex-wrap: wrap; gap: .35rem; }
@@ -207,6 +222,8 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
   .record { grid-template-columns: minmax(0, 1fr) auto; gap: .38rem; }
   .record-heading { display: none; }
   .record-name { grid-column: 1 / -1; }
+  .record-companies { grid-row: 3; grid-column: 1 / -1; }
+  .record-actions { grid-column: 2; }
   .record-name p { margin-bottom: .1rem; }
 }
 @media (max-width: 390px) {

@@ -1,3 +1,4 @@
+import { problemDifficulties } from '../domain.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature } from '../import-domain.ts';
@@ -224,8 +225,11 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                     }
                   }}><option value="stdio">Standard input and output</option><option value="function">Function (Solution class)</option>
                     <option value="class">Class design</option></select></label>
-                  <label>Difficulty<select value={draft.difficulty} onChange={(event) => update({ difficulty: event.target.value === 'Medium' ? 'Medium' : 'Easy' })}>
-                    <option>Easy</option><option>Medium</option>
+                  <label>Difficulty<select value={draft.difficulty} onChange={(event) => {
+                    const difficulty = problemDifficulties.find((option) => option === event.target.value);
+                    if (difficulty) update({ difficulty });
+                  }}>
+                    {problemDifficulties.map((difficulty) => <option key={difficulty}>{difficulty}</option>)}
                   </select></label>
                 </div>
                 {draft.format === 'function' && draft.signature && <SignatureEditor signature={draft.signature} onChange={(signature) => update({ signature })} />}
@@ -239,6 +243,10 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                   <label>Topics (comma-separated)<input value={draft.topics.join(',')} onChange={(event) => update({ topics: event.target.value.split(',') })} /></label>
                   <label>Constraints (one per line)<textarea rows={2} value={draft.constraints.join('\n')} onChange={(event) => update({ constraints: event.target.value.split('\n') })} /></label>
                 </div>
+                <label>Companies (optional, one per line)
+                  <textarea rows={2} value={draft.companies?.join('\n') ?? ''}
+                    onChange={(event) => update({ companies: event.target.value.split('\n') })} />
+                </label>
                 <div className="import-cases">
                   <div className="import-actions">
                     <h3>Test cases</h3>

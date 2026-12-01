@@ -24,6 +24,7 @@ export interface ProblemDraft {
   outputFormat: string;
   difficulty: ProblemSummary['difficulty'];
   topics: string[];
+  companies?: string[];
   constraints: string[];
   format: ProblemSummary['format'];
   signature?: FunctionSignature;
