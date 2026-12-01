@@ -1,0 +1,24 @@
+import type { ImportModel } from './import-domain.ts';
+
+export const MAX_INTERVIEW_MESSAGE_BYTES = 8 * 1024;
+export const MAX_INTERVIEW_REPLY_BYTES = 32 * 1024;
+export const CODEX_SESSION_ID = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+
+export interface InterviewMessage {
+  id: number;
+  role: 'candidate' | 'interviewer';
+  text: string;
+  sharedCode: boolean;
+}
+
+export interface Interview {
+  id: number;
+  model: string | null;
+  messages: InterviewMessage[];
+}
+
+export interface InterviewWorkspace {
+  interview: Interview | null;
+  available: boolean;
+  models: ImportModel[];
+}

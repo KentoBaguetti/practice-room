@@ -1,0 +1,119 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { test } from 'node:test';
+import type { Interview, InterviewWorkspace } from '../../src/interview-domain.ts';
+import { createApp } from '../../src/server/app.ts';
+import type { InterviewAgent, InterviewTurn } from '../../src/server/interview-agent.ts';
+
+const host = '127.0.0.1:4174';
+const headers = { host, origin: 'http://' + host };
+const url = '/api/problems/min-stack/interview';
+const firstId = '83cffaed-1020-466c-9a44-2ea4557dc9b1';
+const secondId = '7bafc3ce-04ad-45d9-9072-3f4cbb356066';
+
+function post(app: ReturnType<typeof createApp>['app'], payload: object, suffix = '') {
+  return app.inject({ method: 'POST', url: url + suffix, headers, payload });
+}
+
+test('resumes the saved Codex session after restart and starts a new one on request', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-interview-test-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const databasePath = join(directory, 'practice.sqlite');
+  const turns: InterviewTurn[] = [];
+  const interviewAgent: InterviewAgent = {
+    async models() { return [{ id: 'test-model', name: 'Test model' }]; },
+    async turn(turn) {
+      turns.push(turn);
+      return { sessionId: turns.length === 3 ? secondId : firstId, text: 'What happens with duplicates?' };
+    },
+  };
+  const app = createApp({ databasePath, interviewAgent }).app;
+  let interviewId: number;
+  try {
+    const before = (await app.inject({ url, headers })).json<InterviewWorkspace>();
+    assert.equal(before.interview, null);
+    assert.equal(before.available, true);
+    assert.equal(before.models[0].id, 'test-model');
+    const first = await post(app, { interviewId: null, model: 'test-model', message: 'I would store the current minimum.' });
+    assert.equal(first.statusCode, 200, first.body);
+    const interview = first.json<Interview>();
+    interviewId = interview.id;
+    assert.deepEqual(interview.messages.map(({ role }) => role), ['candidate', 'interviewer']);
+    assert.equal('sessionId' in interview, false);
+    assert.equal(turns[0].sessionId, undefined);
+    assert.equal(turns[0].model, 'test-model');
+    assert.match(turns[0].instructions ?? '', /Technical interviewer/);
+    assert.match(JSON.stringify(turns[0].problem), /Min Stack/);
+    assert.equal('hidden' in (turns[0].problem as object), false);
+    assert.equal(turns[0].code, undefined);
+  } finally {
+    await app.close();
+  }
+
+  const reopened = createApp({ databasePath, interviewAgent }).app;
+  t.after(() => reopened.close());
+  const after = (await reopened.inject({ url, headers })).json<InterviewWorkspace>();
+  assert.equal(after.interview?.id, interviewId);
+  assert.equal(after.interview?.messages.length, 2);
+  const code = { language: 'python', source: 'class MinStack: pass' };
+  const followup = await post(reopened, { interviewId, model: 'another-model', message: 'Duplicates keep the same minimum.', code });
+  assert.equal(followup.statusCode, 200, followup.body);
+  assert.deepEqual(turns[1], {
+    sessionId: firstId, model: 'test-model', message: 'Duplicates keep the same minimum.', code,
+  });
+  assert.equal(followup.json<Interview>().messages[2].sharedCode, true);
+  assert.equal(followup.json<Interview>().messages.length, 4);
+
+  const fresh = (await post(reopened, { interviewId }, '/new')).json<Interview>();
+  assert.notEqual(fresh.id, interviewId);
+  assert.deepEqual(fresh.messages, []);
+  assert.equal((await post(reopened, { interviewId, message: 'Old tab' })).statusCode, 409);
+  const restarted = await post(reopened, { interviewId: fresh.id, message: 'New approach' });
+  assert.equal(restarted.statusCode, 200, restarted.body);
+  assert.equal(turns[2].sessionId, undefined);
+  assert.equal(restarted.json<Interview>().messages.length, 2);
+});
+
+test('blocks duplicate turns and remembers a session ID returned with a failed first turn', async (t) => {
+  let complete!: (response: { sessionId: string; error: string }) => void;
+  let begin!: () => void;
+  const started = new Promise<void>((resolve) => { begin = resolve; });
+  const finishing = new Promise<{ sessionId: string; error: string }>((resolve) => { complete = resolve; });
+  const turns: InterviewTurn[] = [];
+  const app = createApp({
+    databasePath: ':memory:',
+    interviewAgent: {
+      async models() { return []; },
+      async turn(turn) {
+        turns.push(turn);
+        if (turns.length > 1) return { sessionId: firstId, text: 'Continue.' };
+        begin();
+        return finishing;
+      },
+    },
+  }).app;
+  t.after(() => app.close());
+  const rejected = await post(app, { interviewId: null, message: ' ' });
+  assert.equal(rejected.statusCode, 400);
+  const first = post(app, { interviewId: null, message: 'My approach' });
+  await started;
+  try {
+    const { interview } = (await app.inject({ url, headers })).json<InterviewWorkspace>();
+    assert.equal((await post(app, { interviewId: interview?.id, message: 'Duplicate' })).statusCode, 409);
+    assert.equal((await post(app, { interviewId: interview?.id }, '/new')).statusCode, 409);
+    assert.equal((await app.inject({ method: 'DELETE', url: '/api/problems/min-stack', headers })).statusCode, 409);
+  } finally {
+    complete({ sessionId: firstId, error: 'Codex temporarily failed.' });
+    assert.equal((await first).statusCode, 502);
+  }
+
+  const { interview } = (await app.inject({ url, headers })).json<InterviewWorkspace>();
+  assert.deepEqual(interview?.messages, []);
+  const resumed = await post(app, { interviewId: interview?.id, message: 'My approach again' });
+  assert.equal(resumed.statusCode, 200, resumed.body);
+  assert.equal(turns[1].sessionId, firstId);
+  assert.equal((await app.inject({ method: 'DELETE', url: '/api/problems/min-stack', headers })).statusCode, 200);
+  assert.equal((await app.inject({ url, headers })).statusCode, 404);
+});

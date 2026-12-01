@@ -10,6 +10,9 @@ import { compileCpp, runnerAvailability, runSolution } from './runner.ts';
 import { openStore } from './store.ts';
 import { createImportAgent } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
+import { createInterviewAgent } from './interview-agent.ts';
+import type { InterviewAgent } from './interview-agent.ts';
+import { registerInterviewRoutes } from './interview-routes.ts';
 import { registerImportRoutes } from './import-routes.ts';
 import { validArguments } from './function-values.ts';
 import { classSequence, fitsCppClassCase } from './class-values.ts';
@@ -21,6 +24,7 @@ interface Options {
   port?: number;
   staticRoot?: string;
   importAgent?: ImportAgent | null;
+  interviewAgent?: InterviewAgent | null;
   run?: typeof runSolution;
   compile?: typeof compileCpp;
   availability?: (language: Language) => Promise<RunnerAvailability>;
@@ -137,6 +141,9 @@ export function createApp(options: Options) {
     return availability(language);
   });
   registerImportRoutes(app, store, options.importAgent === undefined ? createImportAgent() : options.importAgent);
+  const interviewPending = registerInterviewRoutes(
+    app, store.interviews, findProblem, options.interviewAgent === undefined ? createInterviewAgent() : options.interviewAgent,
+  );
   app.get('/api/problems', async () => {
     const availableSeeds = problems.filter(({ id }) => !store.isDeletedSeed(id));
     return [...availableSeeds, ...store.problems()].map(summary);
@@ -162,6 +169,7 @@ export function createApp(options: Options) {
     const { id } = request.params;
     if (!findProblem(id)) return missing(reply);
     if (busy) return reply.code(409).send({ message: 'Wait for the current code job to finish before deleting a problem.' });
+    if (interviewPending(id)) return reply.code(409).send({ message: 'Wait for the current interview reply before deleting this problem.' });
     store.deleteProblem(id, Boolean(findSeedProblem(id)));
     return { deleted: true };
   });
