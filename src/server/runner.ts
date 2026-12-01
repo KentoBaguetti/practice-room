@@ -1,6 +1,6 @@
 import { Worker } from 'node:worker_threads';
 import type { ClassSignature, FunctionSignature, Language, RunResult, RunStatus } from '../domain.ts';
-import type { RunnerJob, WorkerResult } from './runner-worker.ts';
+import type { ProjectTestFile, RunnerJob, WorkerResult } from './runner-worker.ts';
 
 export { runnerAvailability } from './runner-worker.ts';
 
@@ -24,6 +24,10 @@ function runWorker(job: RunnerJob): Promise<WorkerResult> {
     worker.once('error', () => resolve(failure));
     worker.once('exit', () => resolve(failure));
   });
+}
+
+export function runPythonProject(files: ProjectTestFile[]): Promise<RunResult> {
+  return runWorker({ phase: 'project', language: 'python', files });
 }
 
 export async function compileCpp(source: string, signature?: FunctionSignature, classSignature?: ClassSignature): Promise<Compilation> {

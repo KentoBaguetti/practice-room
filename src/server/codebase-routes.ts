@@ -4,14 +4,16 @@ import {
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import type { FastifyInstance } from 'fastify';
+import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { CodebaseAttempt } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
+import type { runPythonProject } from './runner.ts';
 import { isRelativeProjectPath, validateStarterProject } from './question-bank.ts';
 import type { openStore } from './store.ts';
 
 const starters = fileURLToPath(new URL('../../starter-projects/', import.meta.url));
 const maxFileBytes = 64 * 1024;
+const maxProjectBytes = 1024 * 1024;
 
 function visibleEntry(name: string) {
   return !name.startsWith('.') && name !== '__pycache__';
@@ -56,6 +58,8 @@ export function registerCodebaseRoutes(
   store: ReturnType<typeof openStore>,
   findProblem: (id: string) => SeedProblem | undefined,
   databasePath: string,
+  runProject: typeof runPythonProject,
+  withRunner: <T>(reply: FastifyReply, task: () => Promise<T>) => Promise<T | FastifyReply>,
 ) {
   const attemptsRoot = databasePath && databasePath !== ':memory:'
     ? resolve(dirname(databasePath), 'codebase-attempts') : null;
@@ -114,6 +118,31 @@ export function registerCodebaseRoutes(
     const root = findAttemptRoot(params.id, params.attempt);
     if (!root) return reply.code(404).send({ message: 'Codebase attempt not found.' });
     return { files: projectFiles(root).sort() };
+  });
+
+  app.post<AttemptRoute>(endpoint + '/:attempt/run-tests', async ({ params }, reply) => {
+    const root = findAttemptRoot(params.id, params.attempt);
+    if (!root) return reply.code(404).send({ message: 'Codebase attempt not found.' });
+    if (findProblem(params.id)?.starterProject?.testFramework !== 'python-unittest') {
+      return reply.code(422).send({ message: 'This project has no configured test suite.' });
+    }
+    return withRunner(reply, async () => {
+      const files: Parameters<typeof runProject>[0] = [];
+      let bytes = Buffer.byteLength('{"phase":"project","language":"python","files":[]}');
+      for (const path of projectFiles(root).sort()) {
+        const file = visibleFile(root, path);
+        if (!file) return reply.code(409).send({ message: 'A project file changed. Try running tests again.' });
+        const size = lstatSync(file).size;
+        if (size > maxFileBytes || bytes + size > maxProjectBytes) {
+          return reply.code(413).send({ message: 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.' });
+        }
+        const entry = { path, source: readFileSync(file, 'utf8') };
+        bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
+        if (bytes > maxProjectBytes) return reply.code(413).send({ message: 'The project test snapshot exceeds 1 MiB.' });
+        files.push(entry);
+      }
+      return runProject(files);
+    });
   });
 
   app.route<AttemptRoute>({

@@ -5,6 +5,8 @@ import os
 import runpy
 import sys
 import traceback
+import unittest
+from pathlib import Path, PurePosixPath
 
 class TreeNode:
     def __init__(self, val=0, left=None, right=None):
@@ -134,7 +136,31 @@ def run_class(job):
     return {"outputs": outputs}
 
 
-job = json.loads(sys.stdin.buffer.readline(262144))
+def run_project(files):
+    root = Path("/tmp/project")
+    root.mkdir()
+    for file in files:
+        relative = PurePosixPath(file["path"])
+        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+            raise ValueError("Expected a project-relative file path")
+        destination = root / relative
+        destination.parent.mkdir(parents=True, exist_ok=True)
+        destination.write_text(file["source"], encoding="utf-8")
+
+    os.chdir(root)
+    sys.path.insert(0, str(root))
+    suite = unittest.defaultTestLoader.discover("tests")
+    if suite.countTestCases() == 0:
+        print("No tests were discovered.", file=sys.stderr)
+        return 1
+    result = unittest.TextTestRunner(verbosity=2).run(suite)
+    return 0 if result.wasSuccessful() else 1
+
+
+job = json.loads(sys.stdin.buffer.readline(1_048_577))
+if job.get("phase") == "project":
+    sys.exit(run_project(job["files"]))
+
 solution_file = "/tmp/solution.py"
 with open(solution_file, "w", encoding="utf-8") as source:
     source.write(job["source"])

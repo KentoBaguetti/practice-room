@@ -1,11 +1,19 @@
 import { lazy, Suspense, useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
-import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace } from '../domain.ts';
+import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace, RunResult } from '../domain.ts';
 import { api, errorText } from './api.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 
 type Document = { source: string; saved: string };
+const testLabels: Record<RunResult['status'], string> = {
+  completed: 'Tests passed',
+  runtime_error: 'Tests failed',
+  compile_error: 'Build failed',
+  timeout: 'Tests timed out',
+  output_limit: 'Test output limit reached',
+  runner_error: 'Runner unavailable',
+};
 
 function FileTree({ files, path = '', selected, open }: {
   files: string[]; path?: string; selected: string | null; open: (file: string) => void;
@@ -39,7 +47,8 @@ export function CodebaseScreen({ data, header }: {
   const [docs, setDocs] = useState<Map<string, Document>>(new Map());
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [saving, setSaving] = useState(false);
+  const [action, setAction] = useState<'save' | 'run' | null>(null);
+  const [testResult, setTestResult] = useState<RunResult | null>(null);
   const [issue, setIssue] = useState('');
   const dirty = [...docs.values()].some(({ source, saved }) => source !== saved);
   const active = selected ? docs.get(selected) : undefined;
@@ -55,6 +64,7 @@ export function CodebaseScreen({ data, header }: {
     setIssue('');
     setFiles([]);
     setDocs(new Map());
+    setTestResult(null);
     setSelected(null);
     async function load() {
       try {
@@ -90,7 +100,7 @@ export function CodebaseScreen({ data, header }: {
   }, [dirty]);
 
   function canLeave() {
-    if (saving) return false;
+    if (action) return false;
     return !dirty || window.confirm('Leave this attempt with unsaved changes?');
   }
 
@@ -109,7 +119,7 @@ export function CodebaseScreen({ data, header }: {
   }
 
   async function openFile(path: string) {
-    if (!attemptUrl || loading) return;
+    if (!attemptUrl || loading || action) return;
     if (docs.has(path)) {
       setSelected(path);
       return;
@@ -129,7 +139,7 @@ export function CodebaseScreen({ data, header }: {
 
   function closeFile(path: string) {
     const document = docs.get(path);
-    if (!document || loading || saving) return;
+    if (!document || loading || action) return;
     if (document.source !== document.saved && !window.confirm('Close this file and discard its unsaved changes?')) return;
 
     const open = [...docs.keys()];
@@ -140,10 +150,11 @@ export function CodebaseScreen({ data, header }: {
     if (selected === path) setSelected(open[index + 1] ?? open[index - 1] ?? null);
   }
 
-  async function saveFiles() {
-    if (!attemptUrl || saving) return;
-    setSaving(true);
+  async function saveOrRun(next: 'save' | 'run') {
+    if (!attemptUrl || loading || action) return;
+    setAction(next);
     setIssue('');
+    if (next === 'run') setTestResult(null);
     try {
       for (const [path, document] of docs) {
         if (document.source === document.saved) continue;
@@ -153,14 +164,18 @@ export function CodebaseScreen({ data, header }: {
           return latest ? new Map(current).set(path, { ...latest, saved: document.source }) : current;
         });
       }
+      if (next === 'run') {
+        setTestResult(await api<RunResult>(attemptUrl + '/run-tests', { method: 'POST' }));
+      }
     } catch (error) {
       setIssue(errorText(error));
     } finally {
-      setSaving(false);
+      setAction(null);
     }
   }
 
   function editFile(path: string, source: string) {
+    setTestResult(null);
     setDocs((current) => {
       const document = current.get(path);
       return document ? new Map(current).set(path, { ...document, source }) : current;
@@ -176,7 +191,7 @@ export function CodebaseScreen({ data, header }: {
           <p className="quiet">{problem.difficulty} · Codebase {problem.aiAssisted && <span className="tag">AI Assisted</span>}</p>
         </div>
         <div className="codebase-actions">
-          {attempt && <label>Attempt <select value={attempt.id} disabled={loading || saving} onChange={(event) => {
+          {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
             const next = attempts.find(({ id }) => id === event.target.value);
             if (next && canLeave()) setAttempt(next);
           }}>
@@ -184,7 +199,7 @@ export function CodebaseScreen({ data, header }: {
               {attempts.length - index} · {revision}
             </option>)}
           </select></label>}
-          <button className={attempt ? undefined : 'primary'} disabled={loading || saving} onClick={newAttempt}>
+          <button className={attempt ? undefined : 'primary'} disabled={loading || action !== null} onClick={newAttempt}>
             {attempt ? 'New attempt' : 'Start attempt'}
           </button>
         </div>
@@ -207,22 +222,32 @@ export function CodebaseScreen({ data, header }: {
                   <button aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
                     {path.split('/').at(-1)}{source !== saved && ' *'}
                   </button>
-                  <button aria-label={'Close ' + path} disabled={loading || saving} onClick={() => closeFile(path)}>×</button>
+                  <button aria-label={'Close ' + path} disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
                 </div>
               ))}
             </nav>
             <div className="codebase-actions">
               <span className="save-state" role="status">
-                {loading ? 'Opening…' : saving ? 'Saving…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
+                {loading ? 'Opening…' : action === 'save' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
               </span>
-              <button className="primary" disabled={!dirty || loading || saving} onClick={saveFiles}>Save files</button>
+              <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
+              {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
+                onClick={() => saveOrRun('run')}>Run tests</button>}
             </div>
           </div>
           {active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
-            <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading}
+            <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run'}
               language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
           </Suspense>}
           {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
+          {testResult && <section className="codebase-test-result" aria-label="Project test results">
+            <div className="workspace-heading">
+              <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
+              <span className="quiet">{testResult.durationMs} ms</span>
+            </div>
+            {testResult.message && <p>{testResult.message}</p>}
+            {(testResult.stdout || testResult.stderr) && <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>}
+          </section>}
         </div>}
       </div>
     </main>

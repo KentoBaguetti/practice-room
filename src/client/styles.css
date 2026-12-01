@@ -1,6 +1,7 @@
 :root {
   font-family: -apple-system, BlinkMacSystemFont, system-ui, "Segoe UI", sans-serif;
-  color-scheme: light dark;
+  --app-color-scheme: light dark;
+  color-scheme: var(--app-color-scheme);
   color: var(--ink);
   background: var(--paper);
   font-synthesis: none;
@@ -23,8 +24,8 @@
   --app-bar-height: 64px;
   --workspace-gutter: clamp(1rem, 2.5vw, 2.5rem);
 }
-:root[data-theme="light"] { color-scheme: light; }
-:root[data-theme="dark"] { color-scheme: dark; }
+:root[data-theme="light"] { --app-color-scheme: light; }
+:root[data-theme="dark"] { --app-color-scheme: dark; }
 * { box-sizing: border-box; }
 body { margin: 0; min-width: 300px; font-size: 16px; line-height: 1.55; }
 button, select, textarea { font: inherit; }
@@ -329,3 +330,16 @@ button.danger:hover:not(:disabled) { background: #7d2e18; }
   .codebase-layout { grid-template-columns: minmax(0, 1fr); }
   .codebase-editor { min-height: 32rem; }
 }
+
+.codebase-test-result {
+  flex: 0 1 auto;
+  max-height: 38%;
+  overflow: auto;
+  padding: .65rem .85rem;
+  color-scheme: var(--app-color-scheme);
+  background: var(--surface);
+  color: var(--ink);
+  border-top: 1px solid var(--line);
+}
+.workspace-page .codebase-test-result .workspace-heading { padding: 0 0 .35rem; }
+.codebase-test-result pre { margin: .4rem 0 0; white-space: pre-wrap; overflow-wrap: anywhere; }

@@ -182,7 +182,7 @@ export interface CodebaseAttempt {
 }
 
 export interface CodebaseWorkspace {
-  problem: ProblemSummary & { statement: string };
+  problem: ProblemSummary & { statement: string; canRunTests: boolean };
   attempts: CodebaseAttempt[];
 }
 
