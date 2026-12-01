@@ -54,7 +54,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
   const { provider, models } = availability;
   const model = modelChoice === ':custom' ? customModel.trim() : modelChoice;
   const [checking, setChecking] = useState(true);
-  const [operation, setOperation] = useState<'preview' | 'generate' | 'save' | null>(null);
+  const [operation, setOperation] = useState<'preview' | 'manual' | 'generate' | 'save' | null>(null);
   const [issue, setIssue] = useState('');
   const [status, setStatus] = useState('');
   const issueAlert = useRef<HTMLParagraphElement>(null);
@@ -89,7 +89,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
   async function preview(manual: boolean) {
     setIssue('');
     setStatus('');
-    setOperation('preview');
+    setOperation(manual ? 'manual' : 'preview');
     try {
       const source = await readSource();
       setDraft(await api<ProblemDraft>('/import/preview', {
@@ -142,6 +142,13 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
 
   const sourceReady = kind === 'file' ? Boolean(file) : Boolean(texts[kind].trim());
   const busy = operation !== null;
+  const generating = operation === 'preview' || operation === 'generate';
+  const operationLabels = {
+    preview: 'Preparing draft…',
+    manual: 'Preparing draft…',
+    generate: 'Generating test cases…',
+    save: 'Saving problem…',
+  };
   const visibleCases = draft?.cases.filter(({ visibility }) => visibility === 'sample').length ?? 0;
   const approvedCases = draft?.cases.filter(({ approved }) => approved).length ?? 0;
   const modelReady = modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
@@ -149,9 +156,6 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     <main className="page-width">
       <div className="page-heading"><h1>Import a problem</h1></div>
       {issue && <p className="notice" role="alert" ref={issueAlert}>{issue}</p>}
-      <p className="import-status quiet" role="status">
-        {operation === 'preview' ? 'Preparing draft…' : operation === 'generate' ? 'Generating test cases…' : operation === 'save' ? 'Saving problem…' : status}
-      </p>
       <div className="import-layout">
         <section className="import-panel" aria-labelledby="source-heading">
           <h2 id="source-heading">Source</h2>
@@ -202,6 +206,10 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
         </section>
         <section className="import-panel" aria-labelledby="draft-heading">
           <h2 id="draft-heading">Review draft</h2>
+          <p className="import-status quiet" role="status">
+            {generating && <span className="import-spinner" aria-hidden="true" />}
+            {operation ? operationLabels[operation] : status}
+          </p>
           {draft ? (
             <form onSubmit={save}>
               <fieldset className="import-controls" disabled={busy}>
@@ -254,7 +262,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                 <div><button type="submit" className="primary">Save problem</button></div>
               </fieldset>
             </form>
-          ) : <p className="quiet import-empty">Preview a source or start a manual draft.</p>}
+          ) : !busy && <p className="quiet import-empty">Preview a source or start a manual draft.</p>}
         </section>
       </div>
     </main>
