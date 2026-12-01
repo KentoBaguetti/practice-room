@@ -16,12 +16,26 @@ export interface Example {
   output: string;
 }
 
+export type FunctionValueType = 'int' | 'int[]';
+
+export interface FunctionParameter {
+  name: string;
+  type: FunctionValueType;
+}
+
+export interface FunctionSignature {
+  name: string;
+  parameters: FunctionParameter[];
+  returnType: FunctionValueType;
+}
+
 export interface ProblemSummary {
   id: string;
   title: string;
   difficulty: 'Easy' | 'Medium';
   topics: string[];
   progress: ProblemProgress;
+  format: 'stdio' | 'function';
 }
 
 export interface Problem extends ProblemSummary {
@@ -31,6 +45,7 @@ export interface Problem extends ProblemSummary {
   constraints: string[];
   examples: Example[];
   starter: string;
+  signature?: FunctionSignature;
 }
 
 export type RunStatus = 'completed' | 'runtime_error' | 'timeout' | 'output_limit' | 'runner_error';
@@ -38,6 +53,7 @@ export type RunStatus = 'completed' | 'runtime_error' | 'timeout' | 'output_limi
 export interface RunResult {
   status: RunStatus;
   stdout: string;
+  returnValue?: unknown;
   stderr: string;
   durationMs: number;
   message?: string;

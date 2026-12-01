@@ -74,6 +74,7 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .prompt { padding: 1.1rem; }
 .prompt h2 { margin-bottom: .42rem; }
 .prompt h3 { margin: 1rem 0 .25rem; }
+.signature { display: block; color: var(--accent); font-size: .88rem; overflow-wrap: anywhere; margin-bottom: .3rem; }
 .prompt p, .prompt ul { font-size: .97rem; }
 .prompt ul { padding-left: 1.1rem; }
 .workbench { min-width: 0; }

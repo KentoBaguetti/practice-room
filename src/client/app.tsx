@@ -9,6 +9,8 @@ const verdicts = {
   runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
   runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
 } as const;
+const formatLabels = { stdio: 'Standard input and output', function: 'Function signature' } as const;
+
 const languageOptions = Object.keys(languages).filter(isLanguage);
 const progressOptions: ProblemProgress[] = ['Unattempted', 'In progress', 'Solved'];
 
@@ -65,7 +67,7 @@ function Library({ open }: { open: (id: string) => void }) {
                 <div className="record" key={problem.id}>
                   <div className="record-name">
                     <button className="problem-link" onClick={() => open(problem.id)}>{problem.title}</button>
-                    <p>{problem.difficulty} · Standard input and output</p>
+                    <p>{problem.difficulty} · {formatLabels[problem.format]}</p>
                   </div>
                   <div className="tags">{problem.topics.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
                   <span className={problem.progress === 'Solved' ? 'good' : 'quiet'}>{problem.progress}</span>
@@ -108,6 +110,7 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
 
 function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
+  const signature = problem.signature;
   const endpoint = '/problems/' + encodeURIComponent(problem.id);
   const languageQuery = '?language=' + language;
   const languageName = languages[language].label;
@@ -234,7 +237,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
       <Header onLibrary={() => void afterSave(leave)} />
       <main className="page-width">
         <div className="page-heading workspace-heading">
-          <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · Standard input and output</p></div>
+          <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>
           <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
         </div>
         {runner && !runner.ready && (
@@ -243,8 +246,10 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         <div className="workspace">
           <section className="prompt" aria-labelledby="statement">
             <h2 id="statement">Problem</h2><p>{problem.statement}</p>
-            <h3>Input</h3><p>{problem.inputFormat}</p>
-            <h3>Output</h3><p>{problem.outputFormat}</p>
+            <h3>{signature ? 'Function' : 'Input'}</h3>
+            {signature && <code className="signature">{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
+            <p>{problem.inputFormat}</p>
+            <h3>{signature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>
           <section className="workbench" aria-label="Editor and test results">
@@ -288,18 +293,21 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                     <option value={-1}>Custom input</option>
                   </select></label>
                   {chosen ? <div className="io-grid">
-                    <div><h3>Input</h3><pre>{chosen.input}</pre></div>
-                    <div><h3>Expected output</h3><pre>{chosen.output}</pre></div>
+                    <div><h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre></div>
+                    <div><h3>{signature ? 'Expected return value' : 'Expected output'}</h3><pre>{chosen.output}</pre></div>
                   </div> : (
-                    <label>Custom input<textarea rows={3} value={customInput} disabled={Boolean(job)} onChange={(event) => { setCustomInput(event.target.value); setResult(null); }} /></label>
+                    <label>{signature ? 'Arguments (JSON array)' : 'Custom input'}<textarea rows={3}
+                      placeholder={signature ? problem.examples[0]?.input : undefined} value={customInput} disabled={Boolean(job)} onChange={(event) => { setCustomInput(event.target.value); setResult(null); }} /></label>
                   )}
                   {result && (
                     <div className="run-output" role="status">
                       <h3 className={result.status === 'completed' ? 'good' : 'bad'}>{verdicts[result.status]}</h3>
                       {result.message && <p>{result.message}</p>}
                       <div className="io-grid">
-                        <div><h3>Output</h3><pre>{result.stdout || 'No output'}</pre></div>
-                        {result.stderr && <div><h3>Stderr</h3><pre>{result.stderr}</pre></div>}
+                        {signature ? (
+                          result.status === 'completed' && <div><h3>Return value</h3><pre>{JSON.stringify(result.returnValue)}</pre></div>
+                        ) : <div><h3>Output</h3><pre>{result.stdout || 'No output'}</pre></div>}
+                        {result.stderr && <div><h3>{signature ? 'Console output and errors' : 'Stderr'}</h3><pre>{result.stderr}</pre></div>}
                       </div>
                     </div>
                   )}
