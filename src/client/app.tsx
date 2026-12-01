@@ -112,6 +112,9 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
 function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
   const signature = problem.signature;
+  const argumentExample = signature
+    ? JSON.stringify(signature.parameters.map(({ type }) => type === 'int[]' ? [3, 8, 2] : 3)).replaceAll(',', ', ')
+    : undefined;
   const endpoint = '/problems/' + encodeURIComponent(problem.id);
   const languageQuery = '?language=' + language;
   const languageName = languages[language].label;
@@ -298,8 +301,16 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                     <div><h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre></div>
                     <div><h3>{signature ? 'Expected return value' : 'Expected output'}</h3><pre>{chosen.output}</pre></div>
                   </div> : (
-                    <label>{signature ? 'Arguments (JSON array)' : 'Custom input'}<textarea rows={3}
-                      placeholder={signature ? problem.examples[0]?.input : undefined} value={customInput} disabled={Boolean(job)} onChange={(event) => { setCustomInput(event.target.value); setResult(null); }} /></label>
+                    <div>
+                      <label htmlFor="custom-input">{signature ? 'Arguments (JSON array)' : 'Custom input'}</label>
+                      {signature && <p className="quiet" id="argument-hint">
+                        Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
+                      </p>}
+                      <textarea id="custom-input" rows={3}
+                        aria-describedby={signature ? 'argument-hint' : undefined}
+                        placeholder={argumentExample} value={customInput} disabled={Boolean(job)}
+                        onChange={(event) => { setCustomInput(event.target.value); setResult(null); }} />
+                    </div>
                   )}
                   {result && (
                     <div className="run-output" role="status">
