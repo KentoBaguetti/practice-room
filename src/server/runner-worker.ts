@@ -2,9 +2,13 @@ import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
-import type { RunResult, RunnerAvailability } from '../domain.ts';
+import { languages } from '../domain.ts';
+import type { Language, RunResult, RunnerAvailability } from '../domain.ts';
 
-const IMAGE = 'practice-room-python:0.1';
+const images: Record<Language, string> = {
+  python: 'practice-room-python:0.1',
+  javascript: 'practice-room-javascript:0.1',
+};
 const OUTPUT_LIMIT = 64 * 1024;
 
 interface DockerResult {
@@ -51,20 +55,21 @@ function docker(args: string[], timeout: number, input?: string): Promise<Docker
   });
 }
 
-export async function runnerAvailability(): Promise<RunnerAvailability> {
+export async function runnerAvailability(language: Language): Promise<RunnerAvailability> {
   const engine = await docker(['version', '--format', '{{.Server.Version}}'], 2500);
   if (engine.code !== 0 || engine.failure) {
     return { ready: false, message: 'Start your Docker engine (for example, OrbStack), then check again.' };
   }
-  const image = await docker(['image', 'inspect', '--format', '{{.Id}}', IMAGE], 2500);
+  const image = await docker(['image', 'inspect', '--format', '{{.Id}}', images[language]], 2500);
   return image.code === 0 && !image.failure
-    ? { ready: true, message: 'Python runner ready' }
+    ? { ready: true, message: languages[language].label + ' runner ready' }
     : { ready: false, message: 'Run npm run setup:runner in the project, then check again.' };
 }
 
-interface Job { source: string; input: string }
+interface Job { language: Language; source: string; input: string }
 
-async function runPython(job: Job): Promise<RunResult> {
+async function runSolution({ language, source, input }: Job): Promise<RunResult> {
+  const label = languages[language].label;
   const name = 'practice-room-' + randomUUID();
   const started = performance.now();
   const result = (status: RunResult['status'], stdout = '', stderr = '', message?: string): RunResult => ({
@@ -78,13 +83,13 @@ async function runPython(job: Job): Promise<RunResult> {
       '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--pids-limit', '32',
       '--cpus', '1', '--memory', '256m', '--memory-swap', '256m', '--log-driver', 'none',
       '--tmpfs', '/tmp:rw,noexec,nosuid,nodev,size=16m,mode=1777',
-      IMAGE,
+      images[language],
     ], 6000);
     if (created.code !== 0 || created.failure) {
-      return result('runner_error', '', '', 'The Docker sandbox could not be created. Check that Docker and the Python image are ready.');
+      return result('runner_error', '', '', 'The Docker sandbox could not be created. Check that Docker and the ' + label + ' image are ready.');
     }
 
-    const ran = await docker(['start', '--attach', '--interactive', name], 3000, JSON.stringify(job) + '\n');
+    const ran = await docker(['start', '--attach', '--interactive', name], 3000, JSON.stringify({ source, input }) + '\n');
     if (ran.failure === 'timeout') return result('timeout', ran.stdout, ran.stderr, 'The run exceeded 3 seconds.');
     if (ran.failure === 'output_limit') return result('output_limit', ran.stdout, ran.stderr, 'The run exceeded 64 KiB of output.');
     if (ran.code === 0 && !ran.failure) return result('completed', ran.stdout, ran.stderr);
@@ -92,10 +97,10 @@ async function runPython(job: Job): Promise<RunResult> {
     const state = await docker(['inspect', '--format', '{{.State.Status}} {{.State.ExitCode}} {{.State.OOMKilled}}', name], 2000);
     const [, exitCode, outOfMemory] = state.stdout.trim().split(' ');
     if (state.code === 0 && state.stdout.startsWith('exited ')) {
-      const message = outOfMemory === 'true' ? 'The run exceeded its memory limit.' : 'Python exited with code ' + exitCode + '.';
+      const message = outOfMemory === 'true' ? 'The run exceeded its memory limit.' : label + ' exited with code ' + exitCode + '.';
       return result('runtime_error', ran.stdout, ran.stderr, message);
     }
-    return result('runner_error', '', '', 'Docker could not start the Python sandbox.');
+    return result('runner_error', '', '', 'Docker could not start the ' + label + ' sandbox.');
   } finally {
     await docker(['rm', '--force', name], 3000);
   }
@@ -103,8 +108,8 @@ async function runPython(job: Job): Promise<RunResult> {
 
 if (parentPort) {
   const port = parentPort;
-  runPython(workerData as Job).then(
+  runSolution(workerData as Job).then(
     (result) => port.postMessage(result),
-    () => port.postMessage({ status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message: 'The Python runner failed.' }),
+    () => port.postMessage({ status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message: 'The solution runner failed.' }),
   );
 }
