@@ -33,7 +33,7 @@ test('retains source examples and generates unchecked tests only on explicit req
       async models() { return [{ id: 'selected-model', name: 'Selected model' }]; },
       async complete(instructions, input, model) {
         calls.push({ instructions, input, model });
-        if (instructions.startsWith('Generate')) return {
+        if (instructions.startsWith('# Generate test cases')) return {
           cases: [{ input: '[0]', output: '0', approved: true, visibility: 'hidden' }],
         };
         return { ...definition, examples: [{ ...definition.examples[0], approved: true }] };
@@ -259,7 +259,7 @@ test('imports and runs node and structured arguments without treating them as in
     importAgent: {
       provider: 'Codex CLI',
       async complete(instructions) {
-        if (instructions.startsWith('Generate')) return { cases: [{ input: JSON.stringify(input), output: '7' }] };
+        if (instructions.startsWith('# Generate test cases')) return { cases: [{ input: JSON.stringify(input), output: '7' }] };
         assert.match(instructions, /^# Practice Room problem import/);
         assert.match(instructions, /TreeNode.*binary tree/s);
         assert.match(instructions, /Do not generate class definitions, starter code, or solution code/);
@@ -350,4 +350,37 @@ test('imports graph nodes and whole graphs with distinct input contracts', async
   ]) {
     assert.equal((await run(JSON.stringify(values))).statusCode, 400);
   }
+});
+
+test('retries an all-duplicate batch and drops duplicates within fresh generated cases', async (t) => {
+  let attempts = 0;
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: {
+      provider: 'Codex CLI',
+      async complete(instructions) {
+        assert.match(instructions, /^# Generate test cases/);
+        assert.match(instructions, /## Function case encoding/);
+        attempts++;
+        if (attempts === 1) return { cases: [{ input: '[ 2 ]', output: '4' }] };
+        assert.match(instructions, /duplicate existing cases/);
+        return { cases: [
+          { input: '[2]', output: '4' }, { input: '[3]', output: '6' }, { input: '[ 3 ]', output: '6' },
+        ] };
+      },
+    },
+  });
+  t.after(() => app.close());
+  const response = await app.inject({
+    method: 'POST', url: '/api/import/tests', headers,
+    payload: {
+      ...definition,
+      cases: [{ ...definition.examples[0], origin: 'source', visibility: 'sample', approved: false }],
+    },
+  });
+  assert.equal(response.statusCode, 200, response.body);
+  assert.deepEqual(response.json().cases, [
+    { input: '[3]', output: '6', origin: 'generated', visibility: 'sample', approved: false },
+  ]);
+  assert.equal(attempts, 2);
 });

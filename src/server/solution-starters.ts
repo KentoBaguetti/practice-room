@@ -1,0 +1,176 @@
+import { suppliedTypes } from '../domain.ts';
+import type { FunctionSignature, Language } from '../domain.ts';
+import type { SeedProblem } from './problems.ts';
+
+function annotation(type: string, language: Language): string {
+  if (type.endsWith('[]')) {
+    const item = annotation(type.slice(0, -2), language);
+    if (language === 'python') return 'list[' + item + ']';
+    if (language === 'cpp') return 'std::vector<' + item + '>';
+    return item + '[]';
+  }
+  const types: Record<string, Record<typeof language, string>> = {
+    int: { python: 'int', cpp: 'int', javascript: 'number' },
+    number: { python: 'float', cpp: 'double', javascript: 'number' },
+    bool: { python: 'bool', cpp: 'bool', javascript: 'boolean' },
+    string: { python: 'str', cpp: 'std::string', javascript: 'string' },
+    TreeNode: { python: 'TreeNode | None', cpp: 'TreeNode*', javascript: 'TreeNode | null' },
+    ListNode: { python: 'ListNode | None', cpp: 'ListNode*', javascript: 'ListNode | null' },
+    GraphNode: { python: 'GraphNode | None', cpp: 'GraphNode*', javascript: 'GraphNode | null' },
+    Graph: { python: 'Graph', cpp: 'Graph', javascript: 'Graph' },
+    json: { python: 'object', cpp: 'nlohmann::json', javascript: '*' },
+  };
+  return types[type][language];
+}
+
+const suppliedDefinitions = {
+  TreeNode: {
+    python: [
+      'class TreeNode:',
+      '    def __init__(self, val=0, left=None, right=None):',
+      '        self.val = val',
+      '        self.left = left',
+      '        self.right = right',
+    ],
+    javascript: [
+      'class TreeNode {',
+      '  constructor(val = 0, left = null, right = null) {',
+      '    this.val = val;',
+      '    this.left = left;',
+      '    this.right = right;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct TreeNode {',
+      '    int val;',
+      '    TreeNode* left;',
+      '    TreeNode* right;',
+      '    TreeNode(int val = 0, TreeNode* left = nullptr, TreeNode* right = nullptr)',
+      '        : val(val), left(left), right(right) {}',
+      '};',
+    ],
+  },
+  ListNode: {
+    python: [
+      'class ListNode:',
+      '    def __init__(self, val=0, next=None):',
+      '        self.val = val',
+      '        self.next = next',
+    ],
+    javascript: [
+      'class ListNode {',
+      '  constructor(val = 0, next = null) {',
+      '    this.val = val;',
+      '    this.next = next;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct ListNode {',
+      '    int val;',
+      '    ListNode* next;',
+      '    ListNode(int val = 0, ListNode* next = nullptr) : val(val), next(next) {}',
+      '};',
+    ],
+  },
+  GraphNode: {
+    python: [
+      'class GraphNode:',
+      '    def __init__(self, val=0, neighbors=None):',
+      '        self.val = val',
+      '        self.neighbors = [] if neighbors is None else neighbors',
+    ],
+    javascript: [
+      'class GraphNode {',
+      '  constructor(val = 0, neighbors = []) {',
+      '    this.val = val;',
+      '    this.neighbors = neighbors;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct GraphNode {',
+      '    int val;',
+      '    std::vector<GraphNode*> neighbors;',
+      '    GraphNode(int val = 0, std::vector<GraphNode*> neighbors = {})',
+      '        : val(val), neighbors(neighbors) {}',
+      '};',
+    ],
+  },
+  Graph: {
+    python: [
+      'class Graph:',
+      '    def __init__(self, adjacency=None):',
+      '        self.adjacency = [] if adjacency is None else adjacency',
+    ],
+    javascript: [
+      'class Graph {',
+      '  constructor(adjacency = []) {',
+      '    this.adjacency = adjacency;',
+      '  }',
+      '}',
+    ],
+    cpp: [
+      'struct Graph {',
+      '    std::vector<std::vector<int>> adjacency;',
+      '};',
+    ],
+  },
+} as const;
+
+export function solutionStarters(signature: FunctionSignature): SeedProblem['starters'] {
+  const { name, parameters, returnType } = signature;
+  function documented(language: Language) {
+    return suppliedTypes(signature).flatMap((type) => {
+      const lines = ['Practice Room provides this type.', ...suppliedDefinitions[type][language]];
+      return language === 'python'
+        ? [...lines.map((line) => '# ' + line), '']
+        : ['/**', ...lines.map((line) => ' * ' + line), ' */', ''];
+    });
+  }
+
+  const pyParams = ['self', ...parameters.map(({ name, type }) => name + ': ' + annotation(type, 'python'))].join(', ');
+  const jsParams = parameters.map((parameter) => parameter.name).join(', ');
+  const cppParams = parameters.map(({ name, type }) => {
+    const valueType = annotation(type, 'cpp');
+    return (type.endsWith('[]') || type === 'string' || type === 'json' ? 'const ' + valueType + '&' : valueType) + ' ' + name;
+  }).join(', ');
+  const array = returnType === 'int[]';
+  const cppIncludes = [
+    ...(array || parameters.some(({ type }) => type.endsWith('[]')) ? ['#include <vector>'] : []),
+    ...(parameters.some(({ type }) => type === 'string' || type.startsWith('string[')) ? ['#include <string>'] : []),
+    ...(parameters.some(({ type }) => type === 'json') ? ['#include <nlohmann/json.hpp>'] : []),
+  ];
+
+  return {
+    python: [
+      ...documented('python'),
+      'class Solution:',
+      '    def ' + name + '(' + pyParams + ') -> ' + annotation(returnType, 'python') + ':',
+      '        return ' + (array ? '[]' : '0'), '',
+    ].join('\n'),
+    javascript: [
+      ...documented('javascript'),
+      'class Solution {',
+      '  /**',
+      ...parameters.map(({ name, type }) => '   * @param {' + annotation(type, 'javascript') + '} ' + name),
+      '   * @returns {' + annotation(returnType, 'javascript') + '}',
+      '   */',
+      '  ' + name + '(' + jsParams + ') {',
+      '    return ' + (array ? '[]' : '0') + ';',
+      '  }',
+      '}', '',
+    ].join('\n'),
+    cpp: [
+      ...documented('cpp'),
+      ...(cppIncludes.length ? [...cppIncludes, ''] : []),
+      'class Solution {',
+      'public:',
+      '    ' + annotation(returnType, 'cpp') + ' ' + name + '(' + cppParams + ') {',
+      '        return ' + (array ? '{}' : '0') + ';',
+      '    }',
+      '};', '',
+    ].join('\n'),
+  };
+}
