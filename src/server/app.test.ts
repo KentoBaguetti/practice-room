@@ -313,3 +313,17 @@ test('shows C++ compiler diagnostics and skips all cases when compilation fails'
   const history = await app.inject({ url: id + '?language=cpp', headers: { host } });
   assert.equal(history.json().submissions[0].status, 'compile_error');
 });
+
+test('accepts the configured local port and rejects requests from other origins', async (t) => {
+  const { app } = createApp({ databasePath: ':memory:', port: 4184 });
+  t.after(() => app.close());
+
+  const request = { method: 'PUT' as const, url: id + '/draft', payload: { source: '# saved' } };
+  const allowed = await app.inject({ ...request, headers: { host: 'localhost:4184', origin: 'http://localhost:4184' } });
+  assert.equal(allowed.statusCode, 200);
+
+  const denied = await app.inject({ ...request, headers: { host: 'localhost:4184', origin: 'https://example.org' } });
+  assert.equal(denied.statusCode, 403);
+  const previousPort = await app.inject({ url: id, headers: { host: '127.0.0.1:4174' } });
+  assert.equal(previousPort.statusCode, 403);
+});

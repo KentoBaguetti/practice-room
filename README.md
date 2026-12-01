@@ -2,7 +2,21 @@
 
 A personal coding practice workspace. Open a problem in Python, JavaScript, or C++, run sample or custom input, and track judged submissions.
 
-## Run locally
+## Run with OrbStack
+
+Start OrbStack, then run this from the checkout:
+
+```sh
+docker compose up --build
+```
+
+Open http://127.0.0.1:4174. Compose builds the frontend, starts the API, and builds the Python, JavaScript, and C++ runner images. SQLite opens with the API and uses `./data/practice.sqlite` in the checkout. Existing drafts and submissions are loaded from that file.
+
+Stop it with Ctrl+C or `docker compose down`. The data directory stays on your Mac. If the port is busy, run `PRACTICE_ROOM_PORT=4184 docker compose up --build` and open port 4184. Set `PRACTICE_ROOM_DATA_DIR` to use a separate local data folder, such as for testing a branch.
+
+The API uses the Docker socket to launch disposable runner containers. Keep this setup on your own machine. Compose publishes the app on loopback and only the API container receives the socket. If your engine uses a different socket path, set `PRACTICE_ROOM_DOCKER_SOCKET`.
+
+## Run directly on your Mac
 
 You’ll need Node.js 24.15 or newer and a running Docker-compatible engine such as OrbStack. From the project directory:
 
@@ -24,7 +38,7 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 - Use **Run** to see stdout for standard input problems or the return value and console output for function problems.
 - **Submit** checks the samples and hidden cases until the first failure. Standard input problems compare stdout with normalized line endings. Function problems compare integer or integer-array return values. The original **Pair Sum** remains available in standard input and output format.
 
-`Dockerfile` builds `practice-room-python:0.2`, `Dockerfile.javascript` builds `practice-room-javascript:0.2`, and `Dockerfile.cpp` builds `practice-room-cpp:0.1`. The web app and SQLite database run on your Mac. The runner starts a fresh container per case with no networking or host mounts, a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the server bound to loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
+`Dockerfile` builds `practice-room-python:0.2`, `Dockerfile.javascript` builds `practice-room-javascript:0.2`, and `Dockerfile.cpp` builds `practice-room-cpp:0.1`. The web app and SQLite database run on your Mac. The runner starts a fresh container per case with no networking or host mounts, a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
 
 C++ uses GCC in C++20 mode. Run compiles once for the selected input. Submit compiles once and runs the executable in a fresh sandbox for each case. The workspace shows compiler errors before any case runs.
 

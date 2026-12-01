@@ -1,0 +1,68 @@
+x-runner-image: &runner-image
+  # Compose builds the image. Real jobs are launched separately by the API.
+  entrypoint: ["/bin/true"]
+  network_mode: none
+  read_only: true
+  pull_policy: build
+
+services:
+  app:
+    image: practice-room-app:local
+    pull_policy: build
+    build:
+      context: .
+      dockerfile: Dockerfile.app
+    init: true
+    healthcheck:
+      test:
+        - CMD
+        - node
+        - -e
+        - "fetch('http://127.0.0.1:' + process.env.PRACTICE_ROOM_PORT + '/api/problems').then(r => process.exit(r.ok ? 0 : 1), () => process.exit(1))"
+      interval: 2s
+      timeout: 2s
+      start_period: 5s
+      retries: 8
+    depends_on:
+      python-image:
+        condition: service_completed_successfully
+      javascript-image:
+        condition: service_completed_successfully
+      cpp-image:
+        condition: service_completed_successfully
+    environment:
+      PRACTICE_ROOM_BIND_HOST: "0.0.0.0"
+      PRACTICE_ROOM_PORT: "${PRACTICE_ROOM_PORT:-4174}"
+    ports:
+      - "127.0.0.1:${PRACTICE_ROOM_PORT:-4174}:${PRACTICE_ROOM_PORT:-4174}"
+    volumes:
+      - type: bind
+        source: "${PRACTICE_ROOM_DATA_DIR:-./data}"
+        target: /app/data
+      - type: bind
+        source: "${PRACTICE_ROOM_DOCKER_SOCKET:-/var/run/docker.sock}"
+        target: /var/run/docker.sock
+        read_only: true
+        bind:
+          create_host_path: false
+
+  python-image:
+    <<: *runner-image
+    image: practice-room-python:0.2
+    build:
+      context: .
+      dockerfile: Dockerfile
+
+  javascript-image:
+    <<: *runner-image
+    image: practice-room-javascript:0.2
+    build:
+      context: .
+      dockerfile: Dockerfile.javascript
+
+  cpp-image:
+    <<: *runner-image
+    image: practice-room-cpp:0.1
+    build:
+      context: .
+      dockerfile: Dockerfile.cpp

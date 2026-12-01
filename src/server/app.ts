@@ -12,6 +12,7 @@ import { openStore } from './store.ts';
 
 interface Options {
   databasePath: string;
+  port?: number;
   staticRoot?: string;
   run?: typeof runSolution;
   compile?: typeof compileCpp;
@@ -21,10 +22,7 @@ interface Options {
 type LanguageQuery = { language?: unknown };
 type ProblemRoute = { Params: { id: string }; Querystring: LanguageQuery };
 
-const portAllowlist = ['4174', '5173'];
-const localHosts = ['127.0.0.1', 'localhost'];
-const origins = new Set(portAllowlist.flatMap((port) => localHosts.map((host) => 'http://' + host + ':' + port)));
-const hosts = new Set([...origins].map((origin) => new URL(origin).host));
+export const DEFAULT_APP_PORT = 4174;
 
 function validString(value: unknown, limit: number): value is string {
   return typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= limit;
@@ -71,6 +69,10 @@ function asVerdict(result: RunResult, example: Example, signature?: FunctionSign
 
 export function createApp(options: Options) {
   const app = fastify({ bodyLimit: 180 * 1024 });
+  const ports = [options.port ?? DEFAULT_APP_PORT, 5173];
+  const localHosts = ['127.0.0.1', 'localhost'];
+  const origins = new Set(ports.flatMap((port) => localHosts.map((host) => 'http://' + host + ':' + port)));
+  const hosts = new Set([...origins].map((origin) => new URL(origin).host));
   const store = openStore(options.databasePath);
   const run = options.run ?? runSolution;
   const compile = options.compile ?? compileCpp;
