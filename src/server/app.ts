@@ -1,10 +1,9 @@
-import { isDeepStrictEqual } from 'node:util';
 import { existsSync } from 'node:fs';
 import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { Example, FunctionSignature, Language, Problem, ProblemSummary, RunBatchResult, RunResult, RunnerAvailability, Verdict } from '../domain.ts';
+import type { FunctionSignature, Language, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
 import { compileCpp, runnerAvailability, runSolution } from './runner.ts';
@@ -12,7 +11,8 @@ import { openStore } from './store.ts';
 import { createImportAgent } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
 import { registerImportRoutes } from './import-routes.ts';
-import { matchesType, validArguments } from './function-values.ts';
+import { validArguments } from './function-values.ts';
+import { createJudge } from './judge.ts';
 
 interface Options {
   databasePath: string;
@@ -33,10 +33,6 @@ function validString(value: unknown, limit: number): value is string {
   return typeof value === 'string' && Buffer.byteLength(value, 'utf8') <= limit;
 }
 
-function normalize(output: string): string {
-  return output.replaceAll('\r\n', '\n').replace(/\n$/, '');
-}
-
 function missing(reply: FastifyReply) {
   return reply.code(404).send({ message: 'Problem not found.' });
 }
@@ -49,13 +45,6 @@ function invalid(reply: FastifyReply) {
   return reply.code(400).send({ message: 'Send up to 16 KiB of code and 12 KiB of input.' });
 }
 
-function asVerdict(result: RunResult, example: Example, signature?: FunctionSignature): Exclude<Verdict, 'running' | 'interrupted'> {
-  if (result.status !== 'completed') return result.status;
-  const matched = signature ? isDeepStrictEqual(result.returnValue, JSON.parse(example.output))
-    : normalize(result.stdout) === normalize(example.output);
-  return matched ? 'accepted' : 'wrong_answer';
-}
-
 export function createApp(options: Options) {
   const app = fastify({ bodyLimit: 180 * 1024 });
   const ports = [options.port ?? DEFAULT_APP_PORT, 5173];
@@ -63,8 +52,7 @@ export function createApp(options: Options) {
   const origins = new Set(ports.flatMap((port) => localHosts.map((host) => 'http://' + host + ':' + port)));
   const hosts = new Set([...origins].map((origin) => new URL(origin).host));
   const store = openStore(options.databasePath);
-  const run = options.run ?? runSolution;
-  const compile = options.compile ?? compileCpp;
+  const judge = createJudge(options.run ?? runSolution, options.compile ?? compileCpp);
   const availability = options.availability ?? runnerAvailability;
   let busy = false;
 
@@ -89,12 +77,14 @@ export function createApp(options: Options) {
     return { name: names[language], ...signature };
   }
 
-  async function execute(language: Language, source: string, input: string, signature?: FunctionSignature, executable?: string) {
-    const result = await run(language, source, input, { signature, executable });
-    if (signature && result.status === 'completed' && !matchesType(result.returnValue, signature.returnType, language)) {
-      return { ...result, status: 'runtime_error', message: 'Return a value of type ' + signature.returnType + '.' } as const;
+  async function withRunner<T>(reply: FastifyReply, task: () => Promise<T>): Promise<T | FastifyReply> {
+    if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
+    busy = true;
+    try {
+      return await task();
+    } finally {
+      busy = false;
     }
-    return result;
   }
 
   function details(problem: SeedProblem, language: Language): Problem {
@@ -167,13 +157,7 @@ export function createApp(options: Options) {
       const message = ['Enter a JSON array of arguments in order (' + parameters + ').' + range, ...hints].join(' ');
       return reply.code(400).send({ message });
     }
-    if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
-    busy = true;
-    try {
-      return await execute(language, source, input, signature);
-    } finally {
-      busy = false;
-    }
+    return withRunner(reply, () => judge.runCase(language, source, input, signature));
   });
 
   app.post<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/run-all', async (request, reply): Promise<RunBatchResult | FastifyReply> => {
@@ -184,21 +168,14 @@ export function createApp(options: Options) {
     const source = request.body?.source;
     if (!validString(source, 16 * 1024)) return invalid(reply);
     if (!problem.examples.length) return reply.code(422).send({ message: 'This problem has no visible examples to run.' });
-    if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
-    busy = true;
-    try {
+    return withRunner(reply, async () => {
       const signature = getSignature(problem, language);
-      const compilation = language === 'cpp' ? await compile(source, signature) : undefined;
-      if (compilation && !compilation.ok) return { cases: [], compileError: compilation.result };
-      const cases: RunBatchResult['cases'] = [];
-      for (const example of problem.examples) {
-        const result = await execute(language, source, example.input, signature, compilation?.executable);
-        cases.push({ result, passed: asVerdict(result, example, signature) === 'accepted' });
-      }
-      return { cases };
-    } finally {
-      busy = false;
-    }
+      const batch = await judge.evaluateCases({ language, source, signature, examples: problem.examples, stopOnFailure: false });
+      return {
+        cases: batch.cases.map(({ result, verdict }) => ({ result, passed: verdict === 'accepted' })),
+        ...(batch.compileError && { compileError: batch.compileError }),
+      };
+    });
   });
 
   app.post<ProblemRoute>('/api/problems/:id/approve-examples', async (request, reply) => {
@@ -219,37 +196,25 @@ export function createApp(options: Options) {
     if (!validString(source, 16 * 1024)) return invalid(reply);
     const cases = judgingCases(problem);
     if (!cases.length) return reply.code(422).send({ message: 'This problem has no approved test cases. Use Run to try your code.' });
-    if (busy) return reply.code(409).send({ message: 'A code job is already running.' });
-    busy = true;
-    try {
+    return withRunner(reply, async () => {
       const signature = getSignature(problem, language);
       const submission = store.begin(problem.id, language, source, cases.length);
-      let status: Exclude<Verdict, 'running' | 'interrupted'> = 'accepted';
-      let passed = 0;
-      let duration = 0;
+      let batch;
       try {
-        const compilation = language === 'cpp' ? await compile(source, signature) : undefined;
-        if (compilation && !compilation.ok) {
-          const result = compilation.result;
-          const failure = store.finish(submission.id, result.status, 0, result.durationMs);
-          const diagnostics = [result.message, result.stderr].filter(Boolean).join('\n');
-          return { ...failure, diagnostics };
-        }
-        duration += compilation?.durationMs ?? 0;
-        for (const example of cases) {
-          const result = await execute(language, source, example.input, signature, compilation?.executable);
-          duration += result.durationMs;
-          status = asVerdict(result, example, signature);
-          if (status !== 'accepted') break;
-          passed++;
-        }
+        batch = await judge.evaluateCases({ language, source, signature, examples: cases, stopOnFailure: true });
       } catch {
-        status = 'runner_error';
+        return store.finish(submission.id, 'runner_error', 0, 0);
       }
-      return store.finish(submission.id, status, passed, duration);
-    } finally {
-      busy = false;
-    }
+      if (batch.compileError) {
+        const error = batch.compileError;
+        const failure = store.finish(submission.id, error.status, 0, batch.durationMs);
+        const diagnostics = [error.message, error.stderr].filter(Boolean).join('\n');
+        return { ...failure, diagnostics };
+      }
+      const failure = batch.cases.find((item) => item.verdict !== 'accepted');
+      const passed = batch.cases.length - Number(Boolean(failure));
+      return store.finish(submission.id, failure?.verdict ?? 'accepted', passed, batch.durationMs);
+    });
   });
 
   if (options.staticRoot && existsSync(options.staticRoot)) {

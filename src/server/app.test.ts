@@ -348,3 +348,31 @@ test('accepts the configured local port and rejects requests from other origins'
   const previousPort = await app.inject({ url: id, headers: { host: '127.0.0.1:4174' } });
   assert.equal(previousPort.statusCode, 403);
 });
+
+test('returns a case outcome for an unexpected runner failure and releases the job slot', async (t) => {
+  let executed = 0;
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: null,
+    run: async () => {
+      executed++;
+      if (executed === 2) throw new Error('Worker failed unexpectedly.');
+      return completed('0 1\n');
+    },
+  });
+  t.after(() => app.close());
+  const submission = await app.inject({
+    method: 'POST', url: id + '/submit', headers: localHeaders, payload: { source: 'print("0 1")' },
+  });
+  assert.equal(submission.statusCode, 200, submission.body);
+  assert.equal(submission.json().status, 'runner_error');
+  assert.equal(submission.json().passed, 1);
+  assert.equal(submission.json().durationMs, 15);
+  assert.equal(executed, 2);
+  const batch = await app.inject({
+    method: 'POST', url: id + '/run-all', headers: localHeaders, payload: { source: 'print("0 1")' },
+  });
+  assert.equal(batch.statusCode, 200, batch.body);
+  assert.deepEqual(batch.json().cases.map((entry: { passed: boolean }) => entry.passed), [true, true]);
+  assert.equal(executed, 4);
+});

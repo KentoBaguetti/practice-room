@@ -53,7 +53,7 @@ Function arguments can be integers, numbers, booleans, strings, typed arrays suc
 
 For a function such as `countNodes(root)`, select `TreeNode` for `root` and enter `[[1, null, 2, 3]]` as the arguments. The runner supplies the tree node class with `val`, `left`, and `right`. A `ListNode` argument uses an array of values and supplies nodes with `val` and `next`. For either type, use `[null]` or `[[]]` when the function takes one empty tree or list. A `GraphNode` argument such as `[{"values":[10,20],"adjacency":[[1],[0]],"root":0}]` supplies a starting node with `val` and `neighbors`. Neighbor indices and the root index start at zero. A whole `Graph` argument such as `[{"adjacency":[[1],[0],[]]}]` supplies `adjacency` with a row for every vertex. The last vertex in this example is isolated. Function return types are `int` and `int[]`.
 
-New function imports open with a `Solution` class. The starter shows typed parameters and includes commented definitions for node and graph types provided by the runner. Existing problems keep their original entry point. The server reads `src/server/problem-import-instructions.md` and sends it to Codex with the source. Codex returns the problem and signature as JSON, and Practice Room builds the starter for each language.
+New function imports open with a `Solution` class. The starter shows typed parameters and includes commented definitions for node and graph types provided by the runner. Existing problems keep their original entry point. Codex returns the problem and signature as JSON, and Practice Room builds the starter for each language.
 
 Choose **Generate test cases** to request additional cases. Generated cases default to public examples that you can select in the workspace and run. To include a case in **Submit**, approve it during review. If a saved problem has no approved tests, use **Use examples for Submit** in the workspace to approve its visible examples. Set a case to **Hidden test** to keep its input and answer out of the workspace. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
 
@@ -68,6 +68,10 @@ The command starts Compose and a loopback bridge that runs `codex exec` on your 
 In **Import a problem**, choose **Codex default**, a model from your CLI's cached catalog, or **Enter a model ID**. The selection applies to **Preview draft** and **Generate test cases**. Tests are generated only when requested. The CLI sends the source or edited draft to the selected model.
 
 For a direct run on your Mac, use `npm run codex:start` after building, or `npm run codex:dev` for live reload. Regular Compose, **Start manual draft**, and **Add case** work without Codex.
+
+## Agent prompts
+
+Edit the Markdown files in `src/server/agent-prompts/`. `problem-draft.md` defines the import response and `test-cases.md` defines the optional test generation response. Both use `function-cases.md` for argument encoding. The server loads them at startup. Rebuild the app image after editing prompts when using Compose.
 
 ## Development checks
 
