@@ -197,12 +197,14 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
               <option value="class">Class design</option>
             </select></label>
             <div className="import-actions">
-              <button type="button" className="primary" disabled={!sourceReady || !provider || !modelReady} onClick={() => void preview(false)}>Preview draft</button>
-              <button type="button" disabled={!sourceReady} onClick={() => void preview(true)}>Start manual draft</button>
+              {provider && <button type="button" className="primary" disabled={!sourceReady || !modelReady}
+                onClick={() => void preview(false)}>Preview draft</button>}
+              <button type="button" className={provider ? undefined : 'primary'} disabled={!sourceReady}
+                onClick={() => void preview(true)}>Start manual draft</button>
             </div>
             {!checking && <p className="quiet">{provider
               ? 'Codex CLI sends the source to the selected model.'
-              : 'Start with npm run codex:compose to enable Codex. You can also import manually.'}</p>}
+              : 'Start with npm run codex:compose to enable AI drafting.'}</p>}
           </fieldset>
         </section>
         <section className="import-panel" aria-labelledby="draft-heading">
