@@ -7,6 +7,7 @@ import { PaneDivider } from './pane-divider.tsx';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 
+const stackedProblem = '(max-width: 760px)';
 const wideHelper = '(min-width: 960px)';
 const problemMinimum = 220;
 const editorMinimum = 310;
@@ -89,7 +90,7 @@ export function CodebaseScreen({ data, header }: {
   const [showTests, setShowTests] = useState(false);
   const [testView, setTestView] = useState<'suite' | 'output'>('suite');
   const [showHelper, setShowHelper] = useState(false);
-  const [showProblem, setShowProblem] = useState(true);
+  const [showProblem, setShowProblem] = useState(() => !window.matchMedia(stackedProblem).matches);
   const [sideBySide, setSideBySide] = useState(() => window.matchMedia(wideHelper).matches);
   const [problemSize, setProblemSize] = useState<number>();
   const [editorWidth, setEditorWidth] = useState<number>();

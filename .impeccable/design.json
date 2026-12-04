@@ -1,0 +1,454 @@
+{
+  "schemaVersion": 2,
+  "generatedAt": "2026-12-03T18:11:36-07:00",
+  "title": "Design System: Practice Room",
+  "extensions": {
+    "colorMeta": {
+      "primary": {
+        "role": "primary",
+        "displayName": "Primary",
+        "tonalRamp": [
+          "oklch(15% 0.002 271.2)",
+          "oklch(27% 0.004 271.2)",
+          "oklch(39% 0.005 271.2)",
+          "oklch(51% 0.006 271.2)",
+          "oklch(63% 0.006 271.2)",
+          "oklch(75% 0.005 271.2)",
+          "oklch(86% 0.003 271.2)",
+          "oklch(95% 0.001 271.2)"
+        ]
+      },
+      "primary-hover": {
+        "role": "primary",
+        "displayName": "Primary Hover",
+        "tonalRamp": [
+          "oklch(15% 0.003 264.5)",
+          "oklch(27% 0.005 264.5)",
+          "oklch(39% 0.006 264.5)",
+          "oklch(51% 0.007 264.5)",
+          "oklch(63% 0.007 264.5)",
+          "oklch(75% 0.006 264.5)",
+          "oklch(86% 0.004 264.5)",
+          "oklch(95% 0.002 264.5)"
+        ]
+      },
+      "on-primary": {
+        "role": "primary",
+        "displayName": "On Primary",
+        "tonalRamp": [
+          "oklch(15% 0.000 286.4)",
+          "oklch(27% 0.001 286.4)",
+          "oklch(39% 0.001 286.4)",
+          "oklch(51% 0.001 286.4)",
+          "oklch(63% 0.001 286.4)",
+          "oklch(75% 0.001 286.4)",
+          "oklch(86% 0.001 286.4)",
+          "oklch(95% 0.000 286.4)"
+        ]
+      },
+      "canvas": {
+        "role": "neutral",
+        "displayName": "Canvas",
+        "tonalRamp": [
+          "oklch(15% 0.001 247.8)",
+          "oklch(27% 0.001 247.8)",
+          "oklch(39% 0.001 247.8)",
+          "oklch(51% 0.002 247.8)",
+          "oklch(63% 0.002 247.8)",
+          "oklch(75% 0.001 247.8)",
+          "oklch(86% 0.001 247.8)",
+          "oklch(95% 0.000 247.8)"
+        ]
+      },
+      "paper-dot": {
+        "role": "neutral",
+        "displayName": "Paper Dot",
+        "tonalRamp": [
+          "oklch(15% 0.003 264.5)",
+          "oklch(27% 0.006 264.5)",
+          "oklch(39% 0.008 264.5)",
+          "oklch(51% 0.009 264.5)",
+          "oklch(63% 0.009 264.5)",
+          "oklch(75% 0.008 264.5)",
+          "oklch(86% 0.005 264.5)",
+          "oklch(95% 0.002 264.5)"
+        ]
+      },
+      "surface": {
+        "role": "neutral",
+        "displayName": "Surface",
+        "tonalRamp": [
+          "oklch(15% 0.000 286.4)",
+          "oklch(27% 0.001 286.4)",
+          "oklch(39% 0.001 286.4)",
+          "oklch(51% 0.001 286.4)",
+          "oklch(63% 0.001 286.4)",
+          "oklch(75% 0.001 286.4)",
+          "oklch(86% 0.001 286.4)",
+          "oklch(95% 0.000 286.4)"
+        ]
+      },
+      "recessed": {
+        "role": "neutral",
+        "displayName": "Recessed",
+        "tonalRamp": [
+          "oklch(15% 0.001 264.5)",
+          "oklch(27% 0.002 264.5)",
+          "oklch(39% 0.002 264.5)",
+          "oklch(51% 0.003 264.5)",
+          "oklch(63% 0.003 264.5)",
+          "oklch(75% 0.002 264.5)",
+          "oklch(86% 0.002 264.5)",
+          "oklch(95% 0.001 264.5)"
+        ]
+      },
+      "divider": {
+        "role": "neutral",
+        "displayName": "Divider",
+        "tonalRamp": [
+          "oklch(15% 0.002 264.5)",
+          "oklch(27% 0.004 264.5)",
+          "oklch(39% 0.005 264.5)",
+          "oklch(51% 0.006 264.5)",
+          "oklch(63% 0.006 264.5)",
+          "oklch(75% 0.005 264.5)",
+          "oklch(86% 0.003 264.5)",
+          "oklch(95% 0.001 264.5)"
+        ]
+      },
+      "selected": {
+        "role": "neutral",
+        "displayName": "Selected",
+        "tonalRamp": [
+          "oklch(15% 0.008 265.8)",
+          "oklch(27% 0.014 265.8)",
+          "oklch(39% 0.018 265.8)",
+          "oklch(51% 0.022 265.8)",
+          "oklch(63% 0.022 265.8)",
+          "oklch(75% 0.018 265.8)",
+          "oklch(86% 0.012 265.8)",
+          "oklch(95% 0.005 265.8)"
+        ]
+      },
+      "ink": {
+        "role": "neutral",
+        "displayName": "Ink",
+        "tonalRamp": [
+          "oklch(15% 0.002 271.2)",
+          "oklch(27% 0.004 271.2)",
+          "oklch(39% 0.005 271.2)",
+          "oklch(51% 0.006 271.2)",
+          "oklch(63% 0.006 271.2)",
+          "oklch(75% 0.005 271.2)",
+          "oklch(86% 0.003 271.2)",
+          "oklch(95% 0.001 271.2)"
+        ]
+      },
+      "quiet": {
+        "role": "neutral",
+        "displayName": "Quiet",
+        "tonalRamp": [
+          "oklch(15% 0.005 264.4)",
+          "oklch(27% 0.009 264.4)",
+          "oklch(39% 0.012 264.4)",
+          "oklch(51% 0.014 264.4)",
+          "oklch(63% 0.014 264.4)",
+          "oklch(75% 0.012 264.4)",
+          "oklch(86% 0.008 264.4)",
+          "oklch(95% 0.003 264.4)"
+        ]
+      },
+      "accent": {
+        "role": "primary",
+        "displayName": "Accent",
+        "tonalRamp": [
+          "oklch(15% 0.042 261.7)",
+          "oklch(27% 0.078 261.7)",
+          "oklch(39% 0.102 261.7)",
+          "oklch(51% 0.120 261.7)",
+          "oklch(63% 0.120 261.7)",
+          "oklch(75% 0.102 261.7)",
+          "oklch(86% 0.068 261.7)",
+          "oklch(95% 0.030 261.7)"
+        ]
+      },
+      "chrome": {
+        "role": "neutral",
+        "displayName": "Chrome",
+        "tonalRamp": [
+          "oklch(15% 0.001 286.0)",
+          "oklch(27% 0.003 286.0)",
+          "oklch(39% 0.003 286.0)",
+          "oklch(51% 0.004 286.0)",
+          "oklch(63% 0.004 286.0)",
+          "oklch(75% 0.003 286.0)",
+          "oklch(86% 0.002 286.0)",
+          "oklch(95% 0.001 286.0)"
+        ]
+      },
+      "chrome-ink": {
+        "role": "neutral",
+        "displayName": "Chrome Ink",
+        "tonalRamp": [
+          "oklch(15% 0.001 286.3)",
+          "oklch(27% 0.002 286.3)",
+          "oklch(39% 0.002 286.3)",
+          "oklch(51% 0.003 286.3)",
+          "oklch(63% 0.003 286.3)",
+          "oklch(75% 0.002 286.3)",
+          "oklch(86% 0.002 286.3)",
+          "oklch(95% 0.001 286.3)"
+        ]
+      },
+      "chrome-quiet": {
+        "role": "neutral",
+        "displayName": "Chrome Quiet",
+        "tonalRamp": [
+          "oklch(15% 0.003 278.6)",
+          "oklch(27% 0.005 278.6)",
+          "oklch(39% 0.007 278.6)",
+          "oklch(51% 0.008 278.6)",
+          "oklch(63% 0.008 278.6)",
+          "oklch(75% 0.007 278.6)",
+          "oklch(86% 0.005 278.6)",
+          "oklch(95% 0.002 278.6)"
+        ]
+      },
+      "chrome-accent": {
+        "role": "primary",
+        "displayName": "Chrome Accent",
+        "tonalRamp": [
+          "oklch(15% 0.031 266.9)",
+          "oklch(27% 0.058 266.9)",
+          "oklch(39% 0.076 266.9)",
+          "oklch(51% 0.089 266.9)",
+          "oklch(63% 0.089 266.9)",
+          "oklch(75% 0.076 266.9)",
+          "oklch(86% 0.051 266.9)",
+          "oklch(95% 0.022 266.9)"
+        ]
+      },
+      "chrome-divider": {
+        "role": "neutral",
+        "displayName": "Chrome Divider",
+        "tonalRamp": [
+          "oklch(15% 0.003 286.0)",
+          "oklch(27% 0.005 286.0)",
+          "oklch(39% 0.007 286.0)",
+          "oklch(51% 0.008 286.0)",
+          "oklch(63% 0.008 286.0)",
+          "oklch(75% 0.007 286.0)",
+          "oklch(86% 0.005 286.0)",
+          "oklch(95% 0.002 286.0)"
+        ]
+      },
+      "editor": {
+        "role": "neutral",
+        "displayName": "Editor",
+        "tonalRamp": [
+          "oklch(15% 0.001 286.0)",
+          "oklch(27% 0.003 286.0)",
+          "oklch(39% 0.003 286.0)",
+          "oklch(51% 0.004 286.0)",
+          "oklch(63% 0.004 286.0)",
+          "oklch(75% 0.003 286.0)",
+          "oklch(86% 0.002 286.0)",
+          "oklch(95% 0.001 286.0)"
+        ]
+      },
+      "success": {
+        "role": "secondary",
+        "displayName": "Success",
+        "tonalRamp": [
+          "oklch(15% 0.025 162.7)",
+          "oklch(27% 0.047 162.7)",
+          "oklch(39% 0.061 162.7)",
+          "oklch(51% 0.072 162.7)",
+          "oklch(63% 0.072 162.7)",
+          "oklch(75% 0.061 162.7)",
+          "oklch(86% 0.041 162.7)",
+          "oklch(95% 0.018 162.7)"
+        ]
+      },
+      "error": {
+        "role": "tertiary",
+        "displayName": "Error",
+        "tonalRamp": [
+          "oklch(15% 0.054 7.6)",
+          "oklch(27% 0.101 7.6)",
+          "oklch(39% 0.132 7.6)",
+          "oklch(51% 0.156 7.6)",
+          "oklch(63% 0.156 7.6)",
+          "oklch(75% 0.132 7.6)",
+          "oklch(86% 0.089 7.6)",
+          "oklch(95% 0.039 7.6)"
+        ]
+      },
+      "run": {
+        "role": "secondary",
+        "displayName": "Run",
+        "tonalRamp": [
+          "oklch(15% 0.012 176.3)",
+          "oklch(27% 0.023 176.3)",
+          "oklch(39% 0.030 176.3)",
+          "oklch(51% 0.035 176.3)",
+          "oklch(63% 0.035 176.3)",
+          "oklch(75% 0.030 176.3)",
+          "oklch(86% 0.020 176.3)",
+          "oklch(95% 0.009 176.3)"
+        ]
+      },
+      "run-text": {
+        "role": "secondary",
+        "displayName": "Run Text",
+        "tonalRamp": [
+          "oklch(15% 0.008 171.7)",
+          "oklch(27% 0.014 171.7)",
+          "oklch(39% 0.019 171.7)",
+          "oklch(51% 0.022 171.7)",
+          "oklch(63% 0.022 171.7)",
+          "oklch(75% 0.019 171.7)",
+          "oklch(86% 0.013 171.7)",
+          "oklch(95% 0.006 171.7)"
+        ]
+      },
+      "run-all": {
+        "role": "tertiary",
+        "displayName": "Run All",
+        "tonalRamp": [
+          "oklch(15% 0.018 303.9)",
+          "oklch(27% 0.034 303.9)",
+          "oklch(39% 0.044 303.9)",
+          "oklch(51% 0.052 303.9)",
+          "oklch(63% 0.052 303.9)",
+          "oklch(75% 0.044 303.9)",
+          "oklch(86% 0.030 303.9)",
+          "oklch(95% 0.013 303.9)"
+        ]
+      },
+      "run-all-text": {
+        "role": "tertiary",
+        "displayName": "Run All Text",
+        "tonalRamp": [
+          "oklch(15% 0.010 307.1)",
+          "oklch(27% 0.019 307.1)",
+          "oklch(39% 0.025 307.1)",
+          "oklch(51% 0.030 307.1)",
+          "oklch(63% 0.030 307.1)",
+          "oklch(75% 0.025 307.1)",
+          "oklch(86% 0.017 307.1)",
+          "oklch(95% 0.007 307.1)"
+        ]
+      }
+    },
+    "typographyMeta": {
+      "page-heading": {
+        "displayName": "Page heading",
+        "purpose": "Title a library, import, or settings page."
+      },
+      "workspace-heading": {
+        "displayName": "Workspace heading",
+        "purpose": "Introduce the active exercise."
+      },
+      "editor": {
+        "displayName": "Code",
+        "purpose": "Typeset editable code and technical output."
+      }
+    },
+    "breakpoints": [
+      {
+        "name": "library-filter-rail",
+        "value": "1000px"
+      },
+      {
+        "name": "codebase-helper-column",
+        "value": "960px"
+      },
+      {
+        "name": "workspace-stack",
+        "value": "760px"
+      },
+      {
+        "name": "import-stack",
+        "value": "690px"
+      }
+    ]
+  },
+  "components": [
+    {
+      "name": "Primary button",
+      "kind": "button",
+      "refersTo": "button-primary",
+      "description": "Use for the action that advances the current task.",
+      "html": "<button class=\"ds-primary\">Import problem</button>",
+      "css": ".ds-primary{border-radius:var(--radius-control,5px);padding:.43rem .68rem;font:inherit;color:var(--on-primary,light-dark(#fbfbfc, #17171a));background:var(--primary,light-dark(#202124, #e8e9ec));border:1px solid var(--primary,light-dark(#202124, #e8e9ec));font-weight:620}.ds-primary:hover{background:var(--primary-hover,light-dark(#383a3e, #f8f9fa))}.ds-primary:focus-visible{outline:2px solid var(--accent,light-dark(#294d91, #aac3ff));outline-offset:2px;}"
+    },
+    {
+      "name": "Quiet button",
+      "kind": "button",
+      "refersTo": "button-quiet",
+      "description": "Use a ruled button for supplementary actions.",
+      "html": "<button class=\"ds-quiet\">Clear filters</button>",
+      "css": ".ds-quiet{border-radius:var(--radius-control,5px);padding:.43rem .68rem;font:inherit;color:var(--ink,light-dark(#202124, #f4f4f5));background:var(--surface,light-dark(#fcfcfd, #1b1b1e));border:1px solid var(--line,light-dark(#d5d7db, #3b3b40));font-weight:620}.ds-quiet:hover{background:var(--tint,light-dark(#e6edfc, #252f43))}.ds-quiet:focus-visible{outline:2px solid var(--accent,light-dark(#294d91, #aac3ff));outline-offset:2px;}"
+    },
+    {
+      "name": "Text field",
+      "kind": "input",
+      "refersTo": "field",
+      "description": "Keep native labels and a consistent outline.",
+      "html": "<input class=\"ds-field\" aria-label=\"Title\" placeholder=\"Problem title\">",
+      "css": ".ds-field{border-radius:var(--radius-control,5px);padding:.43rem .68rem;font:inherit;border:1px solid var(--line,light-dark(#d5d7db, #3b3b40));color:var(--ink,light-dark(#202124, #f4f4f5));background:var(--surface,light-dark(#fcfcfd, #1b1b1e));min-width:0}.ds-field:focus-visible{outline:2px solid var(--accent,light-dark(#294d91, #aac3ff));outline-offset:2px;}"
+    },
+    {
+      "name": "Topic tag",
+      "kind": "chip",
+      "refersTo": "tag",
+      "description": "Use a quiet label for classification.",
+      "html": "<span class=\"ds-tag\">Arrays</span>",
+      "css": ".ds-tag{display:inline-block;background:var(--recessed,light-dark(#e9eaec, #151517));color:var(--quiet,light-dark(#5a5e66, #b9bbc2));padding:.12rem .42rem;border-radius:4px;font-size:.79rem;font-weight:650}"
+    },
+    {
+      "name": "Global navigation",
+      "kind": "nav",
+      "refersTo": "navigation",
+      "description": "Keep the current destination visible in the ink header.",
+      "html": "<nav class=\"ds-nav\" aria-label=\"Practice room\"><button aria-current=\"page\">Library</button><button>Settings</button></nav>",
+      "css": ".ds-nav{color-scheme:dark;display:flex;gap:.25rem;background:var(--chrome,#101012);padding:.38rem .65rem}.ds-nav button{border-radius:var(--radius-control,5px);padding:.43rem .68rem;font:inherit;background:transparent;color:var(--chrome-quiet,#bebfc5);border:1px solid transparent;font-size:.86rem}.ds-nav button:hover{color:var(--chrome-ink,#f3f3f5);background:#29292d}.ds-nav button[aria-current=page]{color:var(--chrome-accent,#aac3ff);background:#26262a}.ds-nav button:focus-visible{outline:2px solid var(--chrome-accent,#aac3ff);outline-offset:2px}"
+    },
+    {
+      "name": "Workspace pane",
+      "kind": "card",
+      "refersTo": "pane",
+      "description": "Use a single flat surface with internal dividers.",
+      "html": "<section class=\"ds-pane\"><strong>Problem</strong><p>Read the brief before running a case.</p></section>",
+      "css": ".ds-pane{background:var(--surface,light-dark(#fcfcfd, #1b1b1e));color:var(--ink,light-dark(#202124, #f4f4f5));border:1px solid var(--line,light-dark(#d5d7db, #3b3b40));border-radius:var(--radius-surface,12px);padding:1.1rem}.ds-pane p{margin:.45rem 0 0;font-size:.97rem}"
+    },
+    {
+      "name": "Editor action strip",
+      "kind": "custom",
+      "refersTo": "editor-surface",
+      "description": "Keep code actions beside the file.",
+      "html": "<div class=\"ds-commands\"><button>Run</button><button>Run all</button><button>Submit</button></div>",
+      "css": ".ds-commands{color-scheme:dark;display:flex;align-items:center;gap:.4rem;padding:.55rem .82rem;background:var(--chrome,#101012);border-bottom:1px solid var(--chrome-line,#434348)}.ds-commands button{font:inherit;font-size:.88rem;font-weight:620;border:1px solid var(--run-border,#586d65);border-radius:5px;padding:.3rem .55rem;background:var(--run-background,#304b44);color:var(--run-ink,#d5e8e1)}.ds-commands button:nth-child(2){color:#f1e7fc;border-color:#77648b;background:#4b3e5c}.ds-commands button:nth-child(3){background:var(--primary,light-dark(#202124, #e8e9ec));border-color:var(--primary,light-dark(#202124, #e8e9ec));color:var(--on-primary,light-dark(#fbfbfc, #17171a))}.ds-commands button:first-child:hover{background:var(--run-hover,#3b5c52)}.ds-commands button:nth-child(2):hover{background:#605074}.ds-commands button:nth-child(3):hover{background:var(--primary-hover,light-dark(#383a3e, #f8f9fa))}.ds-commands button:focus-visible{outline:2px solid var(--chrome-accent,#aac3ff);outline-offset:2px}"
+    }
+  ],
+  "narrative": {
+    "northStar": "The coding notebook",
+    "overview": "An ink toolbar anchors the interface, with neutral gray surfaces for reading, browsing, and reviewing. Cool blue marks focus and the current selection. Primary actions adapt between charcoal on light surfaces and pale gray on dark surfaces. Straight dividers and compact controls make the next step visible while leaving room for code and feedback.",
+    "keyCharacteristics": [
+      "Dense, legible toolbars and an uncluttered editor.",
+      "A faint 16 px dot grid on the page canvas, with solid reading surfaces in light and dark.",
+      "Cool blue wayfinding with teal and violet for distinct run actions."
+    ],
+    "dos": [
+      "Do use cool blue for focus and selection and adaptive grayscale for primary actions.",
+      "Do keep editor commands close to the file and output close to the editor.",
+      "Do keep the dot grid on the page canvas and use solid surfaces for text, code, and results.",
+      "Do preserve System, Light, and Dark and use readable labels for state."
+    ],
+    "donts": [
+      "Don't use extra cards or decorative labels to separate parts of one task.",
+      "Don't use monospace for ordinary navigation and body copy."
+    ]
+  }
+}

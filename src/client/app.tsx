@@ -42,10 +42,10 @@ function Header({ onLibrary, onSettings, activePage, wide }: {
 }) {
   return (
     <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
-      <span className="brand"><span className="mark" aria-hidden="true">[ ]</span> Practice room</span>
+      <span className="brand">Practice Room</span>
       {(onLibrary || onSettings) && <nav className="app-nav" aria-label="Practice room">
         {onLibrary && <button className="plain" aria-current={activePage === 'library' ? 'page' : undefined}
-          onClick={onLibrary}>Problem library</button>}
+          onClick={onLibrary}>Library</button>}
         {onSettings && <button className="plain" aria-current={activePage === 'settings' ? 'page' : undefined}
           onClick={onSettings}>Settings</button>}
       </nav>}
@@ -80,6 +80,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
   const [libraryStatus, setLibraryStatus] = useState('');
   const deleteDialog = useRef<HTMLDialogElement>(null);
   const companyDialog = useRef<HTMLDialogElement>(null);
+  const companyTrigger = useRef<HTMLElement | null>(null);
   const libraryTitle = useRef<HTMLHeadingElement>(null);
 
   function confirmDelete(problem: ProblemSummary) {
@@ -107,7 +108,8 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
     }
   }
 
-  function editCompanies(problem: ProblemSummary) {
+  function editCompanies(problem: ProblemSummary, trigger: HTMLButtonElement) {
+    companyTrigger.current = trigger.closest('details')?.querySelector('summary') ?? null;
     setCompanyProblem(problem);
     setCompanyText(problem.companies.join('\n'));
     setCompanyIssue('');
@@ -177,7 +179,10 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
           </div>
         </dialog>
         <dialog className="company-dialog" ref={companyDialog} aria-labelledby="company-title"
-          onCancel={(event) => { if (savingCompanies) event.preventDefault(); }} onClose={() => setCompanyProblem(null)}>
+          onCancel={(event) => { if (savingCompanies) event.preventDefault(); }} onClose={() => {
+            setCompanyProblem(null);
+            companyTrigger.current?.focus();
+          }}>
           <form onSubmit={(event) => void saveCompanies(event)}>
             <h2 id="company-title">{companyProblem ? 'Edit companies for ' + companyProblem.title : 'Edit companies'}</h2>
             <label>Company names, one per line
@@ -194,50 +199,66 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
           <div className="notice" role="alert">{issue} <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button></div>
         ) : !filtered ? <p role="status">Loading problems…</p> : (
           <>
-            <div className="filters">
-              <label>Topic<select value={topic} onChange={(event) => setTopic(event.target.value)}>
-                <option value="">All topics</option>
-                {topics.map((name) => <option key={name}>{name}</option>)}
-              </select></label>
-              <label>Progress<select value={progress} onChange={(event) => setProgress(event.target.value)}>
-                <option value="">Any progress</option>
-                {problemProgressOptions.map((state) => <option key={state}>{state}</option>)}
-              </select></label>
-              <label>Sort by<select value={sort} onChange={(event) => {
-                const option = event.target.value;
-                if (Object.hasOwn(sortOptions, option)) setSort(option as keyof typeof sortOptions);
-              }}>
-                {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-              </select></label>
-            </div>
-            <div className="records">
-              <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span><span>Companies</span><span>Progress</span></div>
-              {filtered.map((problem) => (
-                <div className="record" key={problem.id}>
-                  <div className="record-name">
-                    <button className="problem-link" onClick={() => open(problem.id)}>{problem.title}</button>
-                    <p className="record-meta">
-                      <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
-                      <span>{formatLabels[problem.format]}</span>
-                      {problem.aiAssisted && <span className="tag">AI Assisted</span>}
-                    </p>
-                  </div>
-                  <div className="tags">{problem.topics.map((tag) => <span key={tag} className="tag">{tag}</span>)}</div>
-                  <div className="record-companies">
-                    {problem.companies.length > 0 && <div className="tags" aria-label="Companies">
-                      {problem.companies.map((company) => <span key={company} className="company-tag">{company}</span>)}
-                    </div>}
-                    <button className="plain company-link" aria-label={'Edit companies for ' + problem.title}
-                      onClick={() => editCompanies(problem)}>{problem.companies.length ? 'Edit companies' : 'Add companies'}</button>
-                  </div>
-                  <div className="record-actions">
-                    <span className="progress-badge" data-state={progressTone[problem.progress]}>{problem.progress}</span>
-                    <button className="plain delete-link" aria-label={'Delete ' + problem.title}
-                      onClick={() => confirmDelete(problem)}>Delete</button>
-                  </div>
+            <div className="library-index">
+              <aside className="filters" aria-label="Library filters">
+                <h2>Filter problems</h2>
+                <label>Topic<select value={topic} onChange={(event) => setTopic(event.target.value)}>
+                  <option value="">All topics</option>
+                  {topics.map((name) => <option key={name}>{name}</option>)}
+                </select></label>
+                <label>Progress<select value={progress} onChange={(event) => setProgress(event.target.value)}>
+                  <option value="">Any progress</option>
+                  {problemProgressOptions.map((state) => <option key={state}>{state}</option>)}
+                </select></label>
+                <label>Sort by<select value={sort} onChange={(event) => {
+                  const option = event.target.value;
+                  if (Object.hasOwn(sortOptions, option)) setSort(option as keyof typeof sortOptions);
+                }}>
+                  {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                </select></label>
+              </aside>
+              <section className="records" aria-label="Problems">
+                <div className="index-heading">
+                  <p role="status">{filtered.length === problems?.length ? filtered.length : filtered.length + ' of ' + problems?.length} {problems?.length === 1 ? 'problem' : 'problems'}</p>
                 </div>
-              ))}
-              {!filtered.length && <p className="empty">{problems?.length ? 'No problems match these filters.' : 'The library is empty. Import a problem to get started.'}</p>}
+                <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span><span>Companies</span><span>Progress</span></div>
+                {filtered.map((problem) => (
+                  <div className="record" key={problem.id}>
+                    <div className="record-name">
+                      <button className="problem-link" onClick={() => open(problem.id)}>{problem.title}</button>
+                      <p className="record-meta">
+                        <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
+                        <span>{formatLabels[problem.format]}</span>
+                        {problem.aiAssisted && <span className="tag">AI Assisted</span>}
+                      </p>
+                    </div>
+                    <p className="record-topics">{problem.topics.join(' · ') || '—'}</p>
+                    <p className="record-companies">{problem.companies.join(', ')}</p>
+                    <div className="record-actions">
+                      <span className="progress-badge" data-state={progressTone[problem.progress]}>{problem.progress}</span>
+                      <details className="record-menu" onBlur={(event) => {
+                        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                      }} onKeyDown={(event) => {
+                        if (event.key === 'Escape' && event.currentTarget.open) {
+                          event.currentTarget.open = false;
+                          event.currentTarget.querySelector('summary')?.focus();
+                        }
+                      }}>
+                        <summary aria-label={'Actions for ' + problem.title} title={'Actions for ' + problem.title}><span aria-hidden="true" /></summary>
+                        <div className="record-menu-items">
+                          <button className="plain" onClick={(event) => editCompanies(problem, event.currentTarget)}>{problem.companies.length ? 'Edit companies' : 'Add companies'}</button>
+                          <button className="plain delete-link" onClick={() => confirmDelete(problem)}>Delete problem</button>
+                        </div>
+                      </details>
+                    </div>
+                  </div>
+                ))}
+                {!filtered.length && <div className="empty">
+                  <p>{problems?.length ? 'No problems match these filters.' : 'Import a problem to get started.'}</p>
+                  {problems?.length ? <button onClick={() => { setTopic(''); setProgress(''); }}>Clear filters</button>
+                    : <button onClick={startImport}>Import a problem</button>}
+                </div>}
+              </section>
             </div>
           </>
         )}
@@ -506,8 +527,20 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   </select>
                   <code>{languages[language].filename}</code>
                 </div>
-                <span className="save-state" role="status">{saveStatus}</span>
-                {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
+                <div className="editor-commands">
+                  <span className="save-state" role="status">{saveStatus}</span>
+                  {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
+                  <div className="actions" aria-label="Code actions">
+                    <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
+                      title="Run the selected case or custom input">{job === 'run' ? 'Running…' : 'Run'}</button>
+                    {problem.examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
+                      disabled={cannotRun} title="Run every visible case">
+                      {job === 'run-all' ? 'Running all…' : 'Run all'}
+                    </button>}
+                    <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
+                      title="Judge your code using approved tests">{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                  </div>
+                </div>
               </div>
               <Suspense fallback={<div className="code-editor editor-loading">Loading editor…</div>}>
                 <Editor initialValue={initial} language={language} onChange={changeDraft} />
@@ -521,16 +554,6 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Test cases</button>
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
                   <button aria-pressed={panel === 'interview'} onClick={() => setPanel('interview')}>Interviewer</button>
-                </div>
-                <div className="actions" aria-label="Code actions">
-                  <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
-                    title="Run the selected case or custom input">{job === 'run' ? 'Running…' : 'Run'}</button>
-                  {problem.examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
-                    disabled={cannotRun} title="Run every visible case">
-                    {job === 'run-all' ? 'Running all…' : 'Run all'}
-                  </button>}
-                  <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
-                    title="Judge your code using approved tests">{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}

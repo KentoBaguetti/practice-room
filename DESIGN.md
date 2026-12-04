@@ -1,0 +1,152 @@
+---
+name: Practice Room
+description: A near-black notebook for a local coding workspace.
+colors:
+  primary: "light-dark(#202124, #e8e9ec)"
+  primary-hover: "light-dark(#383a3e, #f8f9fa)"
+  on-primary: "light-dark(#fbfbfc, #17171a)"
+  canvas: "light-dark(#f1f2f3, #111113)"
+  paper-dot: "light-dark(#c7cad0, #34343a)"
+  surface: "light-dark(#fcfcfd, #1b1b1e)"
+  recessed: "light-dark(#e9eaec, #151517)"
+  divider: "light-dark(#d5d7db, #3b3b40)"
+  selected: "light-dark(#e6edfc, #252f43)"
+  ink: "light-dark(#202124, #f4f4f5)"
+  quiet: "light-dark(#5a5e66, #b9bbc2)"
+  accent: "light-dark(#294d91, #aac3ff)"
+  chrome: "#101012"
+  chrome-ink: "#f3f3f5"
+  chrome-quiet: "#bebfc5"
+  chrome-accent: "#aac3ff"
+  chrome-divider: "#434348"
+  editor: "#151517"
+  success: "light-dark(#255d45, #9bd5af)"
+  error: "light-dark(#9a2348, #ffadc3)"
+  run: "#304b44"
+  run-text: "#d5e8e1"
+  run-all: "#4b3e5c"
+  run-all-text: "#f1e7fc"
+typography:
+  page-heading:
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Segoe UI, sans-serif"
+    fontSize: "2rem"
+    fontWeight: 745
+    lineHeight: 1.13
+    letterSpacing: "-.035em"
+  workspace-heading:
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Segoe UI, sans-serif"
+    fontSize: "1.55rem"
+    fontWeight: 745
+    lineHeight: 1.13
+    letterSpacing: "-.035em"
+  body:
+    fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Segoe UI, sans-serif"
+    fontSize: "16px"
+    lineHeight: 1.55
+  editor:
+    fontFamily: "SFMono-Regular, Consolas, monospace"
+    fontSize: "14px"
+    lineHeight: "24px"
+rounded:
+  control: "5px"
+  surface: "12px"
+  tag: "4px"
+spacing:
+  rail: "1rem"
+  workspace-gutter: "clamp(.75rem, 1.7vw, 1.5rem)"
+components:
+  button-primary:
+    backgroundColor: "{colors.primary}"
+    textColor: "{colors.on-primary}"
+    rounded: "{rounded.control}"
+    padding: ".43rem .68rem"
+  button-primary-hover:
+    backgroundColor: "{colors.primary-hover}"
+  button-quiet:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    padding: ".43rem .68rem"
+  field:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.control}"
+    padding: ".43rem .68rem"
+  tag:
+    backgroundColor: "{colors.recessed}"
+    textColor: "{colors.quiet}"
+    rounded: "{rounded.tag}"
+    padding: ".12rem .42rem"
+  navigation:
+    backgroundColor: "{colors.chrome}"
+    textColor: "{colors.chrome-quiet}"
+    height: "54px"
+  pane:
+    backgroundColor: "{colors.surface}"
+    textColor: "{colors.ink}"
+    rounded: "{rounded.surface}"
+  editor-surface:
+    backgroundColor: "{colors.editor}"
+    textColor: "{colors.chrome-ink}"
+    typography: "{typography.editor}"
+---
+
+# Design System: Practice Room
+
+## Overview
+
+**Creative North Star: "The coding notebook"**
+
+An ink toolbar anchors the interface, with neutral gray surfaces for reading, browsing, and reviewing. Cool blue marks focus and the current selection. Primary actions adapt between charcoal on light surfaces and pale gray on dark surfaces. Straight dividers and compact controls make the next step visible while leaving room for code and feedback.
+
+**Key Characteristics:**
+
+- Dense, legible toolbars and an uncluttered editor.
+- A faint 16 px dot grid on the page canvas, with solid reading surfaces in light and dark.
+- Cool blue wayfinding with teal and violet for distinct run actions.
+
+## Colors
+
+- **Adaptive grayscale** gives primary actions contrast in each theme. **Cool blue** identifies the selected destination and keyboard focus.
+- **Ink chrome** anchors the header and editor toolbar. The editor uses a slightly deeper tone and its own syntax colors across all three theme choices.
+- **Canvas and paper dots** create the 16 px notebook grid. **Surface and recessed** give reading areas and secondary controls solid backgrounds. The System, Light, and Dark choices apply to the surrounding interface.
+- **Success and error** communicate outcomes with readable text. Difficulty and progress also retain their text labels.
+
+## Typography
+
+San Francisco through the platform stack carries headings, navigation, controls, and prose. The workspace title uses the smaller heading size so the active exercise and editor controls stay in view. SF Mono and its monospace fallbacks mark source code, structured values, and console output.
+
+## Layout
+
+The library puts filters next to the index at wide widths and above it on smaller screens. Topics read as plain text in each row. The row menu keeps company editing and deletion close to their problem. The single-file workspace pairs a brief with a taller editor and keeps the tests beneath it. Codebase practice can add the helper on the right from 960 px, with an adjustable split below that width. At 760 px and below, codebase attempts start with the problem pane collapsed so the editor is visible. The problem and file tree stack above the workbench when opened. The import review uses two adjacent sections that stack on narrow screens. The primary action starts a manual draft when Codex is unavailable. Settings are grouped in a ruled document.
+
+## Elevation & Depth
+
+Tonal changes and one-pixel rules establish hierarchy. Work surfaces stay flat at rest. Native dialogs separate from the underlying page through their backdrop.
+
+## Shapes
+
+Use the 5 px control radius for input and button corners. Use the 12 px surface radius on the outside of a workspace or index, then let straight rules divide its interior. Topic tags use compact 4 px corners.
+
+## Components
+
+### Buttons and fields
+
+Primary buttons use a light foreground on charcoal in light mode and a dark foreground on pale gray in dark mode. Quiet controls use the local surface and a visible border. The editor groups language and file information with save status and code actions, using teal for Run, violet for Run all, and a neutral primary treatment for Submit. Inputs share button corners and use a 2 px focus outline.
+
+### Navigation and tags
+
+The near-black header uses subdued labels and a cool blue active destination. Workspace topic tags use the recessed background and muted text. Keep semantic colors for state badges and preserve their labels.
+
+### Work surfaces
+
+Use paper-backed reading panes and an ink editor. Separate the project tree, editor, and tests with rules or accessible resize handles. The helper takes a dedicated pane, and its composer stays within reach as its transcript scrolls.
+
+## Do's and Don'ts
+
+- Do use cool blue for focus and selection and adaptive grayscale for primary actions.
+- Do keep editor commands close to the file and output close to the editor.
+- Do keep the dot grid on the page canvas and use solid surfaces for text, code, and results.
+- Do preserve System, Light, and Dark and use readable labels for state.
+- Don't use extra cards or decorative labels to separate parts of one task.
+- Don't use monospace for ordinary navigation and body copy.
