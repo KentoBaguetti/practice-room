@@ -2,7 +2,9 @@ node_modules/
 /package-lock.json
 dist/
 /data/*
-!/data/questions.sqlite
+!/data/questions/
+/data/questions/*
+!/data/questions/*.json
 .env
 .env.*
 *.log

@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "id": "imported-ec5f3d8e-d031-490c-a87a-dc88a9454ae2",
+  "problem": {
+    "id": "imported-ec5f3d8e-d031-490c-a87a-dc88a9454ae2",
+    "title": "Grocery Store Inventory",
+    "statement": "Design a GroceryStore class that tracks the inventory of a grocery store. The store starts with no items. Each item has a unique name and a nonnegative quantity.\n\nImplement these operations:\n- addItem(name, quantity): Add quantity units of the named item. If the item is already in the store, increase its quantity by that amount.\n- sellItem(name, quantity): If the store has at least quantity units of the named item, subtract that amount and return 1. Otherwise, leave the inventory unchanged and return 0.\n- getQuantity(name): Return the current quantity of the named item, or 0 if it has never been added.",
+    "inputFormat": "The constructor takes no arguments. Calls are made in sequence. Item names are strings, and quantities are integers.",
+    "outputFormat": "addItem returns no value. sellItem returns 1 for a successful sale and 0 otherwise. getQuantity returns the item's current quantity.",
+    "difficulty": "Easy",
+    "topics": [
+      "Design",
+      "Hash Map"
+    ],
+    "constraints": [
+      "Each item name contains 1 to 100 characters.",
+      "Item names are case-sensitive.",
+      "Each quantity passed to addItem or sellItem is between 1 and 1000000, inclusive.",
+      "The quantity of any item never exceeds 2147483647.",
+      "At most 10000 method calls are made."
+    ],
+    "examples": [
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"getQuantity\",\"args\":[\"apple\"]}]}",
+        "output": "[0]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addItem\",\"args\":[\"apple\",5]},{\"method\":\"addItem\",\"args\":[\"apple\",3]},{\"method\":\"sellItem\",\"args\":[\"apple\",6]},{\"method\":\"getQuantity\",\"args\":[\"apple\"]},{\"method\":\"sellItem\",\"args\":[\"apple\",2]},{\"method\":\"getQuantity\",\"args\":[\"apple\"]},{\"method\":\"sellItem\",\"args\":[\"apple\",1]}]}",
+        "output": "[null,null,1,2,1,0,0]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"sellItem\",\"args\":[\"pear\",1]},{\"method\":\"addItem\",\"args\":[\"pear\",2]},{\"method\":\"sellItem\",\"args\":[\"pear\",3]},{\"method\":\"getQuantity\",\"args\":[\"pear\"]},{\"method\":\"sellItem\",\"args\":[\"pear\",2]},{\"method\":\"addItem\",\"args\":[\"pear\",1]},{\"method\":\"getQuantity\",\"args\":[\"pear\"]}]}",
+        "output": "[0,null,0,2,1,null,1]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addItem\",\"args\":[\"Milk\",4]},{\"method\":\"addItem\",\"args\":[\"milk\",7]},{\"method\":\"sellItem\",\"args\":[\"Milk\",3]},{\"method\":\"getQuantity\",\"args\":[\"milk\"]},{\"method\":\"getQuantity\",\"args\":[\"Milk\"]},{\"method\":\"getQuantity\",\"args\":[\"MILK\"]}]}",
+        "output": "[null,null,1,7,1,0]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addItem\",\"args\":[\"rice\",1000000]},{\"method\":\"addItem\",\"args\":[\"rice\",1000000]},{\"method\":\"sellItem\",\"args\":[\"rice\",999999]},{\"method\":\"getQuantity\",\"args\":[\"rice\"]},{\"method\":\"sellItem\",\"args\":[\"rice\",1000000]},{\"method\":\"getQuantity\",\"args\":[\"rice\"]}]}",
+        "output": "[null,null,1,1000001,1,1]"
+      }
+    ],
+    "testCases": [],
+    "hidden": [],
+    "classSignature": {
+      "name": "GroceryStore",
+      "constructorParameters": [],
+      "methods": [
+        {
+          "name": "addItem",
+          "parameters": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "quantity",
+              "type": "int"
+            }
+          ],
+          "returnType": "void"
+        },
+        {
+          "name": "sellItem",
+          "parameters": [
+            {
+              "name": "name",
+              "type": "string"
+            },
+            {
+              "name": "quantity",
+              "type": "int"
+            }
+          ],
+          "returnType": "int"
+        },
+        {
+          "name": "getQuantity",
+          "parameters": [
+            {
+              "name": "name",
+              "type": "string"
+            }
+          ],
+          "returnType": "int"
+        }
+      ]
+    },
+    "starters": {
+      "python": "class GroceryStore:\n    def __init__(self) -> None:\n        pass\n\n    def addItem(self, name: str, quantity: int) -> None:\n        raise NotImplementedError\n\n    def sellItem(self, name: str, quantity: int) -> int:\n        raise NotImplementedError\n\n    def getQuantity(self, name: str) -> int:\n        raise NotImplementedError\n"
+    }
+  },
+  "companies": []
+}

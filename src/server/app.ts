@@ -169,7 +169,7 @@ export function createApp(options: Options) {
   );
   app.get('/api/problems', async () => [...visibleSeeds(), ...store.problems()].map(summary));
   app.get('/api/settings', async (): Promise<LibrarySettings> => ({
-    problems: { builtIn: visibleSeeds().length, imported: store.problemCount() },
+    problems: { builtIn: visibleSeeds().length, imported: store.problems().length },
     storage: await storageUsage(options.databasePath).catch(() => null),
   }));
   app.get<ProblemRoute>('/api/problems/:id', async (request, reply) => {

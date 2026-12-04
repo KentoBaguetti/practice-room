@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync } from 'node:fs';
+import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -236,8 +236,7 @@ test('deleting a library problem removes its history and stays deleted after res
 
   const db = new DatabaseSync(databasePath);
   try {
-    db.prepare('ATTACH DATABASE ? AS question_bank').run(join(dir, 'questions.sqlite'));
-    assert.equal(db.prepare('SELECT count(*) AS n FROM question_bank.imported_problems').get()?.n, 0);
+    assert.deepEqual(readdirSync(join(dir, 'questions')), []);
     assert.equal(db.prepare('SELECT count(*) AS n FROM drafts').get()?.n, 0);
     assert.equal(db.prepare('SELECT count(*) AS n FROM submissions').get()?.n, 0);
   } finally {

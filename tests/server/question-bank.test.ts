@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { copyFileSync, existsSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
+import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -9,81 +9,77 @@ import { fileURLToPath } from 'node:url';
 import { createApp } from '../../src/server/app.ts';
 import { openStore } from '../../src/server/store.ts';
 
-test('moves legacy questions to a shareable database and keeps drafts, submissions and interviews private', async (t) => {
+const problem = {
+  id: 'imported-sample', title: 'Imported exercise', statement: 'Return the result.', inputFormat: '', outputFormat: '',
+  difficulty: 'Easy' as const, topics: [], constraints: [], examples: [{ input: '1', output: '2' }], hidden: [],
+  testCases: [],
+  starters: { python: 'def solve(): pass' },
+};
+
+const project = {
+  ...problem, id: 'project-sample', title: 'Fix duplicate notifications', starters: {},
+  starterProject: { directory: 'python/duplicate-notifications', revision: 'fixture-v1', entryFile: 'src/worker.py' },
+};
+
+const legacySchema = `
+  CREATE TABLE imported_problems (id TEXT PRIMARY KEY, definition TEXT NOT NULL);
+  CREATE TABLE problem_companies (problem_id TEXT PRIMARY KEY, companies TEXT NOT NULL);
+`;
+
+test('migrates old question banks to JSON and keeps linked practice data private', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'practice-bank-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
-  const local = join(directory, 'practice.sqlite');
-  const questions = join(directory, 'questions.sqlite');
-  const id = 'imported-sample';
-  const seed = {
-    id, title: 'Imported exercise', statement: 'Return the result.', inputFormat: '', outputFormat: '',
-    difficulty: 'Easy' as const, topics: [], constraints: [],
-    examples: [{ input: '1', output: '2' }], hidden: [],
-    starters: { python: 'def solve(): pass' },
-  };
-  const state = openStore(local);
-  state.addProblem(seed, ['Company One']);
-  const project = {
-    ...seed,
-    id: 'project-sample',
-    title: 'Fix duplicate notifications',
-    starters: {},
-    starterProject: {
-      directory: 'python/duplicate-notifications',
-      revision: 'fixture-v1',
-      entryFile: 'src/worker.py',
-    },
-  };
-  for (const [overrides, error] of [
-    [{ directory: '../other-project' }, /Starter project directory/],
-    [{ directory: '/absolute' }, /Starter project directory/],
-    [{ revision: '' }, /Starter project revision/],
-    [{ entryFile: '../other-project/worker.py' }, /Starter project entry file/],
-  ] as const) {
-    assert.throws(() => state.addProblem({
-      ...project,
-      starterProject: { ...project.starterProject, ...overrides },
-    }), error);
-  }
-  state.addProblem(project);
-  state.saveDraft(id, 'python', 'PRIVATE DRAFT');
-  const submission = state.begin(id, 'python', 'PRIVATE SUBMISSION', 1);
+  const privatePath = join(directory, 'practice.sqlite');
+  const oldBank = join(directory, 'questions.sqlite');
+  const questions = join(directory, 'questions');
+  const path = join(questions, problem.id + '.json');
+  const state = openStore(privatePath);
+  state.addProblem(problem, ['Company One']); // Same ID also appears in the migrated shared bank.
+  state.saveDraft(problem.id, 'python', 'PRIVATE DRAFT');
+  const submission = state.begin(problem.id, 'python', 'PRIVATE SUBMISSION', 1);
   state.finish(submission.id, 'accepted', 1, 1);
-  const interview = state.interviews.create(id, null);
+  const interview = state.interviews.create(problem.id, null);
   const sessionId = '10e18855-11d4-4f64-9349-fc28eb00456b';
   state.interviews.finish(interview, sessionId, 'PRIVATE CHAT', 'Next question', false);
   state.close();
 
-  // Recreate the prior on-disk layout, including write-ahead logging.
-  const legacy = new DatabaseSync(local);
-  legacy.prepare('ATTACH DATABASE ? AS question_bank').run(questions);
-  legacy.exec(`
-    CREATE TABLE main.imported_problems (id TEXT PRIMARY KEY, definition TEXT NOT NULL);
-    INSERT INTO main.imported_problems SELECT * FROM question_bank.imported_problems;
-    CREATE TABLE main.problem_companies (problem_id TEXT PRIMARY KEY, companies TEXT NOT NULL);
-    INSERT INTO main.problem_companies SELECT * FROM question_bank.problem_companies;
-    DROP TABLE main.codebase_attempts;
-    DROP INDEX main.interviews_by_scope;
-    ALTER TABLE main.interviews DROP COLUMN attempt_id;
-    CREATE INDEX main.interviews_by_problem ON interviews(problem_id, id DESC);
-    PRAGMA main.user_version = 5;
-    DETACH DATABASE question_bank;
-    PRAGMA main.journal_mode = WAL;
-  `);
-  legacy.close();
-  rmSync(questions);
+  const bank = new DatabaseSync(oldBank);
+  bank.exec(legacySchema + 'PRAGMA application_id = 1347572034; PRAGMA user_version = 1;');
+  bank.prepare('INSERT INTO imported_problems VALUES (?, ?)').run(
+    problem.id, JSON.stringify({ ...problem, testCases: problem.examples }),
+  );
+  bank.prepare('INSERT INTO problem_companies VALUES (?, ?)').run(problem.id, '["Company One"]');
+  bank.prepare('INSERT INTO problem_companies VALUES (?, ?)').run('min-stack', '["Company Two"]');
+  bank.close();
+  const backup = readFileSync(oldBank);
 
-  const app = createApp({ databasePath: local, importAgent: null, interviewAgent: null }).app;
+  const embedded = new DatabaseSync(privatePath);
+  embedded.exec(legacySchema + `
+    DROP TABLE codebase_attempts;
+    DROP INDEX interviews_by_scope;
+    ALTER TABLE interviews DROP COLUMN attempt_id;
+    CREATE INDEX interviews_by_problem ON interviews(problem_id, id DESC);
+    PRAGMA user_version = 5;
+    PRAGMA journal_mode = WAL;
+  `);
+  embedded.prepare('INSERT INTO imported_problems VALUES (?, ?)').run(project.id, JSON.stringify(project));
+  embedded.close();
+
+  const { app } = createApp({ databasePath: privatePath, importAgent: null, interviewAgent: null });
   try {
     const headers = { host: '127.0.0.1:4174' };
-    const result = (await app.inject({ url: '/api/problems/' + id, headers })).json();
+    const result = (await app.inject({ url: '/api/problems/' + problem.id, headers })).json();
     assert.deepEqual(result.problem.companies, ['Company One']);
+    assert.equal(result.problem.testCount, 1);
     assert.equal(result.draft, 'PRIVATE DRAFT');
     assert.equal(result.submissions[0].status, 'accepted');
-    const chat = (await app.inject({ url: '/api/problems/' + id + '/interview', headers })).json();
+    const chat = (await app.inject({ url: '/api/problems/' + problem.id + '/interview', headers })).json();
     assert.equal(chat.interview.messages[0].text, 'PRIVATE CHAT');
+    assert.deepEqual(readdirSync(questions).sort(), ['imported-sample.json', 'min-stack.json', 'project-sample.json']);
+    assert.deepEqual(readFileSync(oldBank), backup);
+    assert.doesNotMatch(readFileSync(path, 'utf8'), /PRIVATE|10e18855/);
 
-    const snapshot = join(directory, 'snapshot.sqlite');
+    const snapshot = join(directory, 'other-device', 'questions');
     const script = fileURLToPath(new URL('../../scripts/export-questions.ts', import.meta.url));
     const exportSnapshot = () => spawnSync(process.execPath, [script, snapshot], {
       env: { ...process.env, PRACTICE_ROOM_DATA_DIR: directory }, encoding: 'utf8',
@@ -91,30 +87,16 @@ test('moves legacy questions to a shareable database and keeps drafts, submissio
     const exported = exportSnapshot();
     assert.equal(exported.status, 0, exported.stderr);
     assert.notEqual(exportSnapshot().status, 0);
+    assert.deepEqual(readFileSync(join(snapshot, problem.id + '.json')), readFileSync(path));
 
-    const exportedBank = new DatabaseSync(snapshot, { readOnly: true });
+    const restored = openStore(join(directory, 'other-device', 'practice.sqlite'));
     try {
-      const tables = exportedBank.prepare("SELECT name FROM sqlite_schema WHERE type = 'table' ORDER BY name").all();
-      assert.deepEqual(tables.map(({ name }) => name), ['imported_problems', 'problem_companies']);
-      assert.equal(exportedBank.prepare('SELECT count(*) AS count FROM imported_problems').get()?.count, 2);
-    } finally {
-      exportedBank.close();
-    }
-    const otherDevice = join(directory, 'other-device');
-    mkdirSync(otherDevice);
-    copyFileSync(snapshot, join(otherDevice, 'questions.sqlite'));
-    const freshPractice = join(otherDevice, 'practice.sqlite');
-    assert.equal(existsSync(freshPractice), false);
-    const restored = openStore(freshPractice);
-    try {
-      assert.equal(existsSync(freshPractice), true);
-      assert.equal(restored.getProblem(id)?.title, seed.title);
-      assert.equal(restored.getProblem(id)?.starterProject, undefined);
+      assert.equal(restored.getProblem(problem.id)?.title, problem.title);
       assert.deepEqual(restored.getProblem(project.id)?.starterProject, project.starterProject);
-      assert.deepEqual(restored.companies(id), ['Company One']);
-      assert.equal(restored.getDraft(id, 'python'), null);
-      assert.deepEqual(restored.submissions(id, 'python'), []);
-      assert.equal(restored.interviews.active(id), null);
+      assert.deepEqual(restored.companies('min-stack'), ['Company Two']);
+      assert.equal(restored.getDraft(problem.id, 'python'), null);
+      assert.deepEqual(restored.submissions(problem.id, 'python'), []);
+      assert.equal(restored.interviews.active(problem.id), null);
     } finally {
       restored.close();
     }
@@ -122,11 +104,55 @@ test('moves legacy questions to a shareable database and keeps drafts, submissio
     await app.close();
   }
 
-  const privateDb = new DatabaseSync(local, { readOnly: true });
+  const migrated = openStore(privatePath);
+  migrated.deleteProblem(problem.id, false);
+  migrated.close();
+  assert.equal(existsSync(path), false);
+  const reopened = openStore(privatePath);
+  assert.equal(reopened.getProblem(problem.id), undefined); // The old backup is not replayed.
+  reopened.close();
+
+  const db = new DatabaseSync(privatePath, { readOnly: true });
   try {
-    assert.equal(privateDb.prepare("SELECT name FROM sqlite_schema WHERE name = 'imported_problems'").get(), undefined);
-    assert.equal(privateDb.prepare('SELECT codex_session_id FROM interviews').get()?.codex_session_id, sessionId);
+    assert.equal(db.prepare("SELECT name FROM sqlite_schema WHERE name = 'imported_problems'").get(), undefined);
   } finally {
-    privateDb.close();
+    db.close();
   }
+});
+
+test('question files validate IDs and project references, and migration protects divergent JSON', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-question-files-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const privatePath = join(directory, 'practice.sqlite');
+  const state = openStore(privatePath);
+  for (const [overrides, error] of [
+    [{ directory: '../other-project' }, /Starter project directory/],
+    [{ revision: '' }, /Starter project revision/],
+    [{ entryFile: '../other-project/worker.py' }, /Starter project entry file/],
+  ] as const) {
+    assert.throws(() => state.addProblem({ ...project, starterProject: { ...project.starterProject, ...overrides } }), error);
+  }
+  assert.throws(() => state.addProblem({ ...problem, id: '../outside' }), /Invalid question file/);
+  state.addProblem(problem);
+  assert.throws(() => state.addProblem(problem), /EEXIST/);
+  state.setCompanies(problem.id, ['Existing']);
+  const path = join(directory, 'questions', problem.id + '.json');
+  const saved = readFileSync(path, 'utf8');
+  const json = JSON.parse(saved);
+  writeFileSync(path, JSON.stringify({ ...json, id: 'other-id' }));
+  assert.throws(() => state.getProblem(problem.id), /Invalid question file/);
+  writeFileSync(path, saved);
+  state.close();
+
+  const legacy = new DatabaseSync(join(directory, 'questions.sqlite'));
+  legacy.exec(legacySchema + 'PRAGMA application_id = 1347572034; PRAGMA user_version = 1;');
+  legacy.prepare('INSERT INTO imported_problems VALUES (?, ?)').run(project.id, JSON.stringify(project));
+  legacy.prepare('INSERT INTO imported_problems VALUES (?, ?)').run(problem.id, JSON.stringify({ ...problem, title: 'Different' }));
+  legacy.close();
+  const db = new DatabaseSync(privatePath);
+  db.exec('PRAGMA user_version = 8');
+  db.close();
+  assert.throws(() => openStore(privatePath), /legacy question bank and JSON differ/);
+  assert.deepEqual(readdirSync(join(directory, 'questions')), [problem.id + '.json']);
+  assert.equal(readFileSync(path, 'utf8'), saved);
 });

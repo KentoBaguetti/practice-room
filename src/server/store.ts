@@ -1,15 +1,16 @@
 import type { CodebaseAttempt } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
-import { migrateQuestionBank, questionBankPath, validateStarterProject } from './question-bank.ts';
+import { openQuestionBank, questionDirectory } from './question-bank.ts';
+import { legacyQuestions } from './legacy-question-bank.ts';
 import type { SeedProblem } from './problems.ts';
 import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
 
-function migrate(db: DatabaseSync) {
+function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQuestionBank>) {
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 8) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 9) throw new Error('This database was created by a newer version of Practice room.');
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (
@@ -101,7 +102,6 @@ function migrate(db: DatabaseSync) {
         PRAGMA user_version = 5;
       `);
     }
-    migrateQuestionBank(db, schema);
     if (schema < 7) {
       db.exec(`
         CREATE TABLE codebase_attempts (
@@ -122,6 +122,11 @@ function migrate(db: DatabaseSync) {
         PRAGMA user_version = 8;
       `);
     }
+    if (schema < 9) {
+      bank.migrate(legacyQuestions(path, schema < 6 ? db : undefined));
+      if (schema < 6) db.exec('DROP TABLE imported_problems; DROP TABLE problem_companies;');
+      db.exec('PRAGMA user_version = 9');
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -130,12 +135,11 @@ function migrate(db: DatabaseSync) {
 }
 
 export function openStore(path: string) {
+  const bank = openQuestionBank(path === ':memory:' ? undefined : questionDirectory(path));
   const db = new DatabaseSync(path, { timeout: 5000 });
   try {
-    db.prepare('ATTACH DATABASE ? AS question_bank').run(questionBankPath(path));
-    // Rollback journals make import, migration, and deletion atomic across attached files.
-    db.exec('PRAGMA main.journal_mode = DELETE; PRAGMA question_bank.journal_mode = DELETE;');
-    migrate(db);
+    db.exec('PRAGMA journal_mode = DELETE;');
+    migrate(db, path, bank);
   } catch (error) {
     db.close();
     throw error;
@@ -150,27 +154,10 @@ export function openStore(path: string) {
   );
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
-  const addProblem = db.prepare('INSERT INTO question_bank.imported_problems (id, definition) VALUES (?, ?)');
-  const findCompanies = db.prepare('SELECT companies FROM question_bank.problem_companies WHERE problem_id = ?');
-  const saveCompanies = db.prepare(`
-    INSERT INTO question_bank.problem_companies (problem_id, companies) VALUES (?, ?)
-    ON CONFLICT(problem_id) DO UPDATE SET companies = excluded.companies
-  `);
-  const removeCompanies = db.prepare('DELETE FROM question_bank.problem_companies WHERE problem_id = ?');
-  const approveExamples = db.prepare(`
-    UPDATE question_bank.imported_problems
-    SET definition = json_set(definition, '$.testCases', json_extract(definition, '$.examples'))
-    WHERE id = ? AND json_array_length(definition, '$.examples') > 0
-      AND json_array_length(definition, '$.testCases') = 0
-  `);
-  const getProblem = db.prepare('SELECT definition FROM question_bank.imported_problems WHERE id = ?');
   const deletedSeed = db.prepare('SELECT 1 FROM deleted_seed_problems WHERE id = ?');
   const removeSeed = db.prepare('INSERT OR IGNORE INTO deleted_seed_problems (id) VALUES (?)');
-  const removeImport = db.prepare('DELETE FROM question_bank.imported_problems WHERE id = ?');
   const removeDrafts = db.prepare('DELETE FROM drafts WHERE problem_id = ?');
   const removeSubmissions = db.prepare('DELETE FROM submissions WHERE problem_id = ?');
-  const countProblems = db.prepare('SELECT count(*) AS total FROM question_bank.imported_problems');
-  const listProblems = db.prepare('SELECT definition FROM question_bank.imported_problems ORDER BY rowid DESC');
   const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
   const hasDraft = db.prepare('SELECT 1 FROM drafts WHERE problem_id = ? LIMIT 1');
   const saveDraft = db.prepare(`
@@ -202,53 +189,51 @@ export function openStore(path: string) {
       insertCodebaseAttempt.run(id, problemId, revision, entryFile);
     },
     addProblem(problem: SeedProblem, companies: string[] = []) {
-      if (problem.starterProject) validateStarterProject(problem.starterProject);
-      db.exec('BEGIN IMMEDIATE');
-      try {
-        addProblem.run(problem.id, JSON.stringify(problem));
-        if (companies.length) saveCompanies.run(problem.id, JSON.stringify(companies));
-        db.exec('COMMIT');
-      } catch (error) {
-        db.exec('ROLLBACK');
-        throw error;
-      }
+      bank.write({ version: 1, id: problem.id, problem, companies, createdAt: now() });
     },
     companies(id: string): string[] {
-      const row = findCompanies.get(id);
-      return row ? JSON.parse(String(row.companies)) as string[] : [];
+      return bank.get(id)?.companies ?? [];
     },
     setCompanies(id: string, companies: string[]) {
-      if (companies.length) saveCompanies.run(id, JSON.stringify(companies));
-      else removeCompanies.run(id);
+      const file = bank.get(id);
+      if (file) bank.write({ ...file, companies }, true);
+      else if (companies.length) bank.write({ version: 1, id, companies });
     },
     approveExamples(id: string) {
-      approveExamples.run(id);
+      const file = bank.get(id);
+      const problem = file?.problem;
+      if (file && problem?.examples.length && problem.testCases?.length === 0) {
+        bank.write({ ...file, problem: { ...problem, testCases: problem.examples } }, true);
+      }
     },
     getProblem(id: string): SeedProblem | undefined {
-      const row = getProblem.get(id);
-      return row && JSON.parse(String(row.definition)) as SeedProblem;
+      return bank.get(id)?.problem;
     },
     isDeletedSeed(id: string) {
       return Boolean(deletedSeed.get(id));
     },
     deleteProblem(id: string, seeded: boolean) {
+      const file = bank.get(id);
+      let removed = false;
       db.exec('BEGIN IMMEDIATE');
       try {
         if (seeded) removeSeed.run(id);
-        else removeImport.run(id);
         interviews.remove(id);
-        removeCompanies.run(id);
         removeDrafts.run(id);
         removeSubmissions.run(id);
+        if (file) {
+          bank.remove(id);
+          removed = true;
+        }
         db.exec('COMMIT');
       } catch (error) {
         db.exec('ROLLBACK');
+        if (removed && file) bank.write(file);
         throw error;
       }
     },
-    problemCount() { return Number(countProblems.get()?.total ?? 0); },
     problems(): SeedProblem[] {
-      return listProblems.all().map((row) => JSON.parse(String(row.definition)) as SeedProblem);
+      return bank.all().flatMap(({ problem }) => problem ? [problem] : []);
     },
     getDraft(id: string, language: Language): string | null {
       const row = findDraft.get(id, language);

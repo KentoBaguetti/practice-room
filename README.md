@@ -10,7 +10,7 @@ Start OrbStack, then run this from the checkout:
 docker compose up --build
 ```
 
-Open http://127.0.0.1:4174. Compose builds the frontend, starts the API, and builds the Python, JavaScript, and C++ runner images. SQLite uses `./data/questions.sqlite` for the question bank and `./data/practice.sqlite` for private practice data. Both files live under the selected data directory.
+Open http://127.0.0.1:4174. Compose builds the frontend, starts the API, and builds the Python, JavaScript, and C++ runner images. Question files live in `./data/questions/`. SQLite uses `./data/practice.sqlite` for private practice data. Both live under the selected data directory.
 
 Stop it with Ctrl+C or `docker compose down`. The data directory stays on your Mac. If the port is busy, run `PRACTICE_ROOM_PORT=4184 docker compose up --build` and open port 4184. Set `PRACTICE_ROOM_DATA_DIR` to use a separate local data folder, such as for testing a branch.
 
@@ -91,20 +91,19 @@ The API tests in `tests/server/` cover draft persistence and migration, runtime 
 
 ## Share the question bank
 
-- `questions.sqlite` contains imported problem statements, examples and tests, starter templates, and company tags. Built-in problem definitions are in the source code.
-- `practice.sqlite` holds drafts, submissions, interview transcripts and session IDs, and which built-in questions you hid. Codex also keeps resumable sessions on the Mac.
+Each imported question is saved as `data/questions/<id>.json`. Its stable ID links the definition to drafts, submissions, interviews, and codebase attempts in the ignored `data/practice.sqlite`. The JSON holds the question, starter code or a project reference, tests, and company tags. Built-in definitions ship with the app. Their shared company tags use a small JSON file with the same built-in ID.
 
-On a fresh checkout, the app creates `data/practice.sqlite` if needed. The first run after upgrading moves question tables from an existing `practice.sqlite` into `questions.sqlite` and preserves problem IDs. Git ignores the private database, SQLite sidecars, and Codex interview working files.
+Share questions by committing just the intended JSON files under `data/questions/` or copying them into another installation’s question directory. Review definitions and hidden tests before sharing. Different question files can merge independently. Review edits to the same question together and keep its ID and filename intact. New imports include their creation time for library ordering. Older definitions with no creation time are ordered by ID.
 
-The project’s `data/questions.sqlite` can be tracked in Git. Stop Practice Room before staging the database so the commit contains a complete file. Review the question bank, including hidden tests, before sharing it. To make a standalone copy while the app is running, use:
+If you changed the old tracked `data/questions.sqlite`, back it up before pulling the upgrade and keep a copy at that same path for the first startup. The app copies questions and company tags from the old bank once, including from older installations that stored them in `practice.sqlite`. It keeps the old standalone SQLite file as an ignored backup. If a question differs between the old bank and JSON, reconcile that question before retrying. Stop the app while manually editing or exchanging question files.
+
+To export a snapshot to a new directory:
 
 ```sh
-npm run export:questions -- question-bank/questions.sqlite
+npm run export:questions -- question-bank
 ```
 
-Set `PRACTICE_ROOM_DATA_DIR` for the command if you run the app with a custom data directory. An existing destination is protected from replacement. A checkout with a tracked question bank is ready to use. For a standalone copy, place it at `data/questions.sqlite` before first startup, or restore it into your selected data directory while the app is stopped. SQLite files are binary in Git.
-
-Question definitions can carry an optional `starterProject` reference for a future multi-file interview. It records a directory relative to `starter-projects/`, a revision, and an optional `entryFile` relative to the project directory. The question bank and its exports contain the references. The project files belong in Git. A future change will open an isolated copy of the referenced directory for each attempt.
+Set `PRACTICE_ROOM_DATA_DIR` if you run Compose with a custom data directory. The export copies only question JSON. An existing destination is protected from replacement.
 
 ## Codebase exercises
 
