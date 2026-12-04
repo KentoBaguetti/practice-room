@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "id": "imported-a7a7038a-3462-461e-847c-62ada0b1c969",
+  "problem": {
+    "id": "imported-a7a7038a-3462-461e-847c-62ada0b1c969",
+    "title": "Design a Bookstore",
+    "statement": "Design a Bookstore class that tracks the inventory of a bookstore. Each book is identified by an integer book ID and has a nonnegative quantity in stock.\n\nImplement the following operations:\n- Bookstore() creates a bookstore with no books in stock.\n- addStock(bookId, quantity) adds quantity copies of the book with the given ID. If the book is not already in the inventory, it is added.\n- sell(bookId, quantity) sells quantity copies if at least that many are in stock. Return 1 if the sale succeeds and 0 otherwise. A failed sale does not change the inventory.\n- getStock(bookId) returns the number of copies currently in stock, or 0 if the book is not in the inventory.",
+    "inputFormat": "A sequence of calls to a Bookstore instance. The constructor takes no arguments. Each method receives its arguments in the order shown in the class signature.",
+    "outputFormat": "addStock returns no value. sell returns 1 for a successful sale and 0 for a failed sale. getStock returns the current stock as an integer. In a class case, return values appear in call order, with null for each addStock call.",
+    "difficulty": "Easy",
+    "topics": [
+      "Design",
+      "Hash Table"
+    ],
+    "constraints": [
+      "1 <= bookId <= 1000000000",
+      "1 <= quantity <= 1000000",
+      "The stock of any book never exceeds 1000000000.",
+      "At most 100000 method calls are made."
+    ],
+    "examples": [],
+    "testCases": [],
+    "hidden": [],
+    "classSignature": {
+      "name": "Bookstore",
+      "constructorParameters": [],
+      "methods": [
+        {
+          "name": "addStock",
+          "parameters": [
+            {
+              "name": "bookId",
+              "type": "int"
+            },
+            {
+              "name": "quantity",
+              "type": "int"
+            }
+          ],
+          "returnType": "void"
+        },
+        {
+          "name": "sell",
+          "parameters": [
+            {
+              "name": "bookId",
+              "type": "int"
+            },
+            {
+              "name": "quantity",
+              "type": "int"
+            }
+          ],
+          "returnType": "int"
+        },
+        {
+          "name": "getStock",
+          "parameters": [
+            {
+              "name": "bookId",
+              "type": "int"
+            }
+          ],
+          "returnType": "int"
+        }
+      ]
+    },
+    "starters": {
+      "python": "class Bookstore:\n    def __init__(self) -> None:\n        pass\n\n    def addStock(self, bookId: int, quantity: int) -> None:\n        raise NotImplementedError\n\n    def sell(self, bookId: int, quantity: int) -> int:\n        raise NotImplementedError\n\n    def getStock(self, bookId: int) -> int:\n        raise NotImplementedError\n"
+    }
+  },
+  "companies": []
+}

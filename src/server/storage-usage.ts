@@ -1,6 +1,6 @@
 import { lstat, readdir } from 'node:fs/promises';
 import { dirname, join } from 'node:path';
-import { questionBankPath } from './question-bank.ts';
+import { questionDirectory } from './question-bank.ts';
 
 async function ifPresent<T>(operation: () => Promise<T>): Promise<T | undefined> {
   try {
@@ -38,7 +38,7 @@ async function sqliteBytes(path: string) {
 export async function storageUsage(databasePath: string) {
   if (!databasePath || databasePath === ':memory:') return { databaseBytes: 0, questionBytes: 0, interviewBytes: 0 };
   const [databaseBytes, questionBytes, interviewBytes] = await Promise.all([
-    sqliteBytes(databasePath), sqliteBytes(questionBankPath(databasePath)),
+    sqliteBytes(databasePath), directoryBytes(questionDirectory(databasePath)),
     directoryBytes(join(dirname(databasePath), 'codex-interviews')),
   ]);
   return { databaseBytes, questionBytes, interviewBytes };

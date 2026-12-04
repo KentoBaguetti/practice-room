@@ -1,27 +1,21 @@
-import { linkSync, mkdirSync, mkdtempSync, rmSync } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
-import { DatabaseSync } from 'node:sqlite';
-import { assertQuestionBank, questionBankPath } from '../src/server/question-bank.ts';
+import { existsSync, mkdirSync, rmSync } from 'node:fs';
+import { dirname, resolve } from 'node:path';
+import { openQuestionBank } from '../src/server/question-bank.ts';
 
 const [target, ...extra] = process.argv.slice(2);
-if (!target || extra.length) throw new Error('Usage: npm run export:questions -- <destination.sqlite>');
+if (!target || extra.length) throw new Error('Usage: npm run export:questions -- <new-directory>');
 
-const source = questionBankPath(resolve(process.env.PRACTICE_ROOM_DATA_DIR || 'data', 'practice.sqlite'));
+const source = resolve(process.env.PRACTICE_ROOM_DATA_DIR || 'data', 'questions');
+if (!existsSync(source)) throw new Error('Question directory is missing. Start Practice Room before exporting.');
+const files = openQuestionBank(source).all();
 const destination = resolve(target);
-const database = new DatabaseSync(source, { readOnly: true, timeout: 5000 });
+mkdirSync(dirname(destination), { recursive: true });
+mkdirSync(destination);
 try {
-  assertQuestionBank(database, 'main');
-  mkdirSync(dirname(destination), { recursive: true });
-  const directory = mkdtempSync(join(dirname(destination), '.practice-questions-'));
-  try {
-    const snapshot = join(directory, 'questions.sqlite');
-    database.prepare('VACUUM INTO ?').run(snapshot);
-    // A hard link publishes the complete snapshot without replacing an existing file.
-    linkSync(snapshot, destination);
-  } finally {
-    rmSync(directory, { recursive: true, force: true });
-  }
-  console.log('Question bank exported to ' + destination);
-} finally {
-  database.close();
+  const snapshot = openQuestionBank(destination);
+  for (const file of files) snapshot.write(file);
+} catch (error) {
+  rmSync(destination, { recursive: true, force: true });
+  throw error;
 }
+console.log('Exported ' + files.length + ' question files to ' + destination);

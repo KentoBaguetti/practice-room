@@ -31,7 +31,7 @@ test('settings counts visible problems and measures database and interview files
     const databaseFiles = ['', '-wal', '-shm'].map((suffix) => databasePath + suffix).filter(existsSync);
     assert.deepEqual(initial.storage, {
       databaseBytes: databaseFiles.reduce((bytes, file) => bytes + statSync(file).size, 0),
-      questionBytes: statSync(join(directory, 'questions.sqlite')).size,
+      questionBytes: 0,
       interviewBytes: 14,
     });
 
@@ -45,7 +45,9 @@ test('settings counts visible problems and measures database and interview files
       },
     });
     assert.equal(imported.statusCode, 201, imported.body);
-    const counts = (await settings()).problems;
+    const afterImport = await settings();
+    assert.equal(afterImport.storage?.questionBytes, statSync(join(directory, 'questions', imported.json().id + '.json')).size);
+    const counts = afterImport.problems;
     assert.deepEqual(counts, { builtIn: initial.problems.builtIn - 1, imported: 1 });
     assert.equal(counts.builtIn + counts.imported, (await library()).length);
   } finally {

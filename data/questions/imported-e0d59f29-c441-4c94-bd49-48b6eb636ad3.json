@@ -1,0 +1,46 @@
+{
+  "version": 1,
+  "id": "imported-e0d59f29-c441-4c94-bd49-48b6eb636ad3",
+  "problem": {
+    "id": "imported-e0d59f29-c441-4c94-bd49-48b6eb636ad3",
+    "title": "Largest Rectangle in a Histogram",
+    "statement": "Given an array of non-negative integers representing the heights of adjacent histogram bars, find the largest rectangular area that can be formed within the histogram. Each bar has width 1. A rectangle must span one or more consecutive bars and cannot extend above any bar it spans.",
+    "inputFormat": "The function receives an integer array heights, where heights[i] is the height of the ith bar.",
+    "outputFormat": "Return the maximum rectangular area as an integer.",
+    "difficulty": "Hard",
+    "topics": [
+      "Arrays",
+      "Dynamic Programming",
+      "Monotonic Stack"
+    ],
+    "constraints": [
+      "1 <= heights.length <= 100000",
+      "0 <= heights[i] <= 10000",
+      "Each bar has width 1."
+    ],
+    "examples": [],
+    "testCases": [],
+    "hidden": [],
+    "signature": {
+      "names": {
+        "python": "largestRectangleArea",
+        "javascript": "largestRectangleArea",
+        "cpp": "largestRectangleArea"
+      },
+      "parameters": [
+        {
+          "name": "heights",
+          "type": "int[]"
+        }
+      ],
+      "returnType": "int",
+      "style": "solution"
+    },
+    "starters": {
+      "python": "class Solution:\n    def largestRectangleArea(self, heights: list[int]) -> int:\n        return 0\n",
+      "javascript": "class Solution {\n  /**\n   * @param {number[]} heights\n   * @returns {number}\n   */\n  largestRectangleArea(heights) {\n    return 0;\n  }\n}\n",
+      "cpp": "#include <vector>\n\nclass Solution {\npublic:\n    int largestRectangleArea(const std::vector<int>& heights) {\n        return 0;\n    }\n};\n"
+    }
+  },
+  "companies": []
+}

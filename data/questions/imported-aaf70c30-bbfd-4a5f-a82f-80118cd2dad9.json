@@ -1,0 +1,72 @@
+{
+  "version": 1,
+  "id": "imported-aaf70c30-bbfd-4a5f-a82f-80118cd2dad9",
+  "problem": {
+    "id": "imported-aaf70c30-bbfd-4a5f-a82f-80118cd2dad9",
+    "title": "Number of Islands",
+    "statement": "Given a matrix of 0s and 1s, return the number of islands. A value of 0 represents water, and a value of 1 represents land. An island is a maximal group of land cells connected horizontally or vertically. Cells connected only diagonally belong to different islands.",
+    "inputFormat": "A function receives one parameter, grid, as a rectangular two-dimensional integer array. Each value is 0 or 1.",
+    "outputFormat": "Return an integer representing the number of islands.",
+    "difficulty": "Medium",
+    "topics": [
+      "Array",
+      "Graph",
+      "Depth-First Search",
+      "Breadth-First Search",
+      "Matrix"
+    ],
+    "constraints": [
+      "1 <= grid.length <= 300",
+      "1 <= grid[i].length <= 300",
+      "Every row has the same length.",
+      "grid[i][j] is 0 or 1."
+    ],
+    "examples": [
+      {
+        "input": "[[[0]]]",
+        "output": "0"
+      },
+      {
+        "input": "[[[1]]]",
+        "output": "1"
+      },
+      {
+        "input": "[[[1,0,1,1,0,1]]]",
+        "output": "3"
+      },
+      {
+        "input": "[[[1,0,1],[0,1,0],[1,0,1]]]",
+        "output": "5"
+      },
+      {
+        "input": "[[[1,1,1,1],[1,0,0,1],[1,0,1,1],[1,1,1,1]]]",
+        "output": "1"
+      }
+    ],
+    "testCases": [],
+    "hidden": [],
+    "signature": {
+      "names": {
+        "python": "countIslands",
+        "javascript": "countIslands",
+        "cpp": "countIslands"
+      },
+      "parameters": [
+        {
+          "name": "grid",
+          "type": "int[][]"
+        }
+      ],
+      "returnType": "int",
+      "style": "solution"
+    },
+    "starters": {
+      "python": "class Solution:\n    def countIslands(self, grid: list[list[int]]) -> int:\n        return 0\n",
+      "javascript": "class Solution {\n  /**\n   * @param {number[][]} grid\n   * @returns {number}\n   */\n  countIslands(grid) {\n    return 0;\n  }\n}\n",
+      "cpp": "#include <vector>\n\nclass Solution {\npublic:\n    int countIslands(const std::vector<std::vector<int>>& grid) {\n        return 0;\n    }\n};\n"
+    }
+  },
+  "companies": [
+    "Apple"
+  ]
+}
