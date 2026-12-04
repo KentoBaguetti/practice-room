@@ -260,8 +260,14 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .segmented button { border-color: transparent; }
 .segmented button[aria-pressed="true"] { color: var(--accent); background: var(--tint); }
 .test-area, .history, .test-approval { padding-top: .7rem; }
+.case-generation { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .55rem; margin-bottom: .75rem; font-size: .85rem; }
+.case-generation label { font-weight: 650; }
+.case-generation input { width: 4.4rem; }
+.case-generation-status { margin-bottom: .65rem; font-size: .85rem; }
 .case-header, .case-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
 .case-header { justify-content: space-between; gap: .55rem 1rem; margin-bottom: .7rem; }
+.case-tabs[data-overflow="true"] { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding: 3px; }
+.case-tabs[data-overflow="true"] button { flex: none; white-space: nowrap; }
 .case-tabs button {
   display: inline-flex; align-items: center; gap: .3rem; font-size: .84rem; padding: .36rem .65rem;
 }
