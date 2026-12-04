@@ -1,8 +1,8 @@
-import { functionArgumentExample, functionParameterTypes, functionValueTypes, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
+import { classValueTypes, functionArgumentExample, functionParameterTypes, functionValueTypes, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { ClassSignature, FunctionParameter, FunctionSignature } from '../domain.ts';
 import { MAX_CLASS_METHODS } from '../import-domain.ts';
 
-const classReturnTypes = [...functionValueTypes, 'void'] as const;
+const classReturnTypes = [...classValueTypes, 'void'] as const;
 
 function ValueType<T extends string>({ label, value, options, onChange }: {
   label: string; value: T; options: readonly T[]; onChange: (value: T) => void;

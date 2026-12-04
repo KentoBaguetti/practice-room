@@ -1,8 +1,8 @@
 import { randomUUID } from 'node:crypto';
 import { isDeepStrictEqual } from 'node:util';
-import { isFunctionParameterType, problemDifficulties, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { ClassSignature, FunctionParameter, FunctionSignature, FunctionValueType } from '../domain.ts';
-import { MAX_CLASS_METHODS, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature } from '../import-domain.ts';
+import { functionValueTypes, isFunctionParameterType, problemDifficulties, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
+import type { ClassSignature, FunctionParameter, FunctionSignature } from '../domain.ts';
+import { MAX_CLASS_METHODS, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature, emptyFunctionSignature } from '../import-domain.ts';
 import type { ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
 import { normalizeTopics } from '../problem-topics.ts';
 import { matchesType, validArguments } from './function-values.ts';
@@ -45,9 +45,9 @@ export function parseCompanies(value: unknown): string[] {
   return [...companies.values()];
 }
 
-function valueType(value: unknown): FunctionValueType {
+function classValueType(value: unknown): 'int' | 'int[]' {
   if (value === 'int' || value === 'int[]') return value;
-  throw new InvalidImport('Function return values must use int or int[].');
+  throw new InvalidImport('Class methods must return int, int[], or void.');
 }
 
 const reserved = new Set(`
@@ -90,7 +90,9 @@ function parseParameters(value: unknown): FunctionParameter[] {
 
 function parseSignature(value: unknown): FunctionSignature {
   const input = record(value);
-  return { name: identifier(input.name, 'Function name'), parameters: parseParameters(input.parameters), returnType: valueType(input.returnType) };
+  const returnType = functionValueTypes.find((type) => type === input.returnType);
+  if (!returnType) throw new InvalidImport('Choose a supported function return type.');
+  return { name: identifier(input.name, 'Function name'), parameters: parseParameters(input.parameters), returnType };
 }
 
 function parseClassSignature(value: unknown): ClassSignature {
@@ -103,7 +105,7 @@ function parseClassSignature(value: unknown): ClassSignature {
     return {
       name: identifier(method.name, 'Method name'),
       parameters: parseParameters(method.parameters),
-      returnType: method.returnType === 'void' ? 'void' as const : valueType(method.returnType),
+      returnType: method.returnType === 'void' ? 'void' as const : classValueType(method.returnType),
     };
   });
   if (new Set(methods.map(({ name }) => name)).size !== methods.length) {
@@ -176,7 +178,7 @@ export function parseProblemDraft(value: unknown): ProblemDraft {
   const draft = record(value);
   const { format } = draft;
   const difficulty = problemDifficulties.find((option) => option === draft.difficulty);
-  if (format !== 'stdio' && format !== 'function' && format !== 'class') throw new InvalidImport('Choose a submission format.');
+  if (format !== 'function' && format !== 'class') throw new InvalidImport('Use a function signature for algorithms, or choose Class design for a stateful API.');
   if (!difficulty) throw new InvalidImport('Choose Easy, Medium, or Hard.');
   const signature = format === 'function' ? parseSignature(draft.signature) : undefined;
   const classSignature = format === 'class' ? parseClassSignature(draft.classSignature) : undefined;
@@ -204,8 +206,8 @@ export function manualDraft(source: ImportSource, format: ImportFormat): Problem
   // Keep the original text together so hand-written examples are visible during review.
   return {
     title: [...title].slice(0, 30).join(''), statement, inputFormat: '', outputFormat: '',
-    difficulty: 'Easy', topics: [], companies: [], constraints: [], format: format === 'class' ? 'class' : 'stdio', cases: [],
-    ...(format === 'class' && { classSignature: emptyClassSignature() }),
+    difficulty: 'Easy', topics: [], companies: [], constraints: [], format: format === 'class' ? 'class' : 'function', cases: [],
+    ...(format === 'class' ? { classSignature: emptyClassSignature() } : { signature: emptyFunctionSignature() }),
   };
 }
 
@@ -216,16 +218,7 @@ export function importedProblem(draft: ProblemDraft): SeedProblem {
   const testCases = cases.filter(({ approved }) => approved).map(({ input, output }) => ({ input, output }));
   const base = { ...metadata, examples, testCases, hidden: [] };
   if (classSignature) return { ...base, classSignature, starters: { python: pythonClassStarter(classSignature) } };
-  if (!signature) {
-    return {
-      ...base,
-      starters: {
-        python: 'import sys\n\n# Read input with sys.stdin and print your answer.\n',
-        javascript: "const fs = require('node:fs');\nconst input = fs.readFileSync(0, 'utf8');\n",
-        cpp: '#include <iostream>\n\nint main() {\n    // Read from std::cin and write to std::cout.\n}\n',
-      },
-    };
-  }
+  if (!signature) throw new InvalidImport('Add a function signature.');
   const { name, parameters, returnType } = signature;
   return {
     ...base,

@@ -26,7 +26,7 @@ export interface ProblemDraft {
   topics: string[];
   companies?: string[];
   constraints: string[];
-  format: Exclude<ProblemSummary['format'], 'codebase'>;
+  format: Extract<ProblemSummary['format'], 'function' | 'class'>;
   signature?: FunctionSignature;
   classSignature?: ClassSignature;
   cases: ImportCase[];
@@ -40,6 +40,10 @@ export interface ImportModel {
 export interface ImportAvailability {
   provider: string | null;
   models: ImportModel[];
+}
+
+export function emptyFunctionSignature(): FunctionSignature {
+  return { name: 'solve', parameters: [], returnType: 'int' };
 }
 
 export function emptyClassSignature(): ClassSignature {

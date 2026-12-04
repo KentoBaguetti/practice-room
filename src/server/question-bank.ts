@@ -1,7 +1,7 @@
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { MAX_PROBLEM_CASES, isFunctionParameterType, isLanguage, problemDifficulties } from '../domain.ts';
+import { MAX_PROBLEM_CASES, functionValueTypes, isFunctionParameterType, isLanguage, problemDifficulties } from '../domain.ts';
 import type { Example } from '../domain.ts';
 import { problemCaseCount } from './problem-cases.ts';
 import { findProblem } from './problems.ts';
@@ -59,6 +59,7 @@ function returns(value: unknown) {
 
 function validProblem(problem: unknown, id: string) {
   if (!record(problem) || problem.id !== id ||
+    (problem.convertedFromStdio !== undefined && problem.convertedFromStdio !== true) ||
     !['title', 'statement', 'inputFormat', 'outputFormat'].every((field) => typeof problem[field] === 'string') ||
     !problemDifficulties.some((difficulty) => difficulty === problem.difficulty) ||
     !textList(problem.topics) || !textList(problem.constraints) || !cases(problem.examples) || !cases(problem.hidden) ||
@@ -72,7 +73,7 @@ function validProblem(problem: unknown, id: string) {
   if (signature !== undefined) {
     return record(signature) && record(signature.names) &&
       typeof signature.names.python === 'string' && typeof signature.names.javascript === 'string' &&
-      typeof signature.names.cpp === 'string' && parameters(signature.parameters) && returns(signature.returnType) &&
+      typeof signature.names.cpp === 'string' && parameters(signature.parameters) && functionValueTypes.some((type) => type === signature.returnType) &&
       (signature.style === undefined || signature.style === 'solution');
   }
   if (classSignature !== undefined) {

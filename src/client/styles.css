@@ -215,6 +215,8 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .prompt p, .prompt ul { font-size: .97rem; }
 .prompt ul { padding-left: 1.1rem; }
 .prompt .node-guide { margin-top: .55rem; }
+.legacy-draft { margin-top: 1rem; }
+.legacy-draft pre { margin-top: .35rem; }
 .workbench {
   display: grid; min-height: 0; min-width: 0;
   grid-template-rows: minmax(180px, 1fr) 10px clamp(180px, var(--results-height, 37%), calc(100% - 190px));

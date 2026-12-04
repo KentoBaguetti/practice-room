@@ -149,17 +149,7 @@ function harness(signature) {
     ? 'Solution solution;\n  auto result = solution.' + signature.name
     : 'auto result = ' + signature.name;
   const readers = argumentReaders(signature.parameters);
-  const returnType = signature.returnType === 'int[]' ? 'std::vector<int>' : 'int';
-  const writer = signature.returnType === 'int[]'
-    ? `std::fputc('[', output);
-       bool first = true;
-       for (int value : result) {
-         if (!first) std::fputc(',', output);
-         std::fprintf(output, "%d", value);
-         first = false;
-       }
-       std::fputc(']', output);`
-    : 'std::fprintf(output, "%d", result);';
+  const returnType = cppInputType(signature.returnType);
 
   return withSolution(signature.parameters, `
 int main() {
@@ -170,8 +160,9 @@ int main() {
   static_assert(std::is_same_v<decltype(result), ${returnType}>, "Return ${returnType} from ${signature.name}.");
   std::FILE* output = ::fdopen(3, "w");
   if (!output) return 1;
-  ${writer}
-  return std::fclose(output) == 0 ? 0 : 1;
+  const std::string json = nlohmann::json(result).dump();
+  const bool written = std::fwrite(json.data(), 1, json.size(), output) == json.size();
+  return std::fclose(output) == 0 && written ? 0 : 1;
 }
 `);
 }

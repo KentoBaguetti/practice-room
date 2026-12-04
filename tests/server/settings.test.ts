@@ -40,7 +40,7 @@ test('settings counts visible problems and measures database and interview files
     const imported = await app.inject({
       method: 'POST', url: '/api/import/problems', headers,
       payload: {
-        title: 'Imported', statement: 'Solve it.', difficulty: 'Easy', format: 'stdio',
+        title: 'Imported', statement: 'Solve it.', difficulty: 'Easy', format: 'function', signature: { name: 'solve', parameters: [], returnType: 'int' },
         inputFormat: '', outputFormat: '', topics: [], constraints: [], cases: [],
       },
     });

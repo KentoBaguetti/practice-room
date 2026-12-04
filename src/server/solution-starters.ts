@@ -184,11 +184,12 @@ function cppParameters(parameters: FunctionParameter[]) {
   }).join(', ');
 }
 
-function cppHeaders(parameters: FunctionParameter[], returnsArray: boolean) {
+function cppHeaders(parameters: FunctionParameter[], returns: string[]) {
+  const types = [...parameters.map(({ type }) => type), ...returns];
   return [
-    ...(returnsArray || parameters.some(({ type }) => type.endsWith('[]')) ? ['#include <vector>'] : []),
-    ...(parameters.some(({ type }) => type.startsWith('string')) ? ['#include <string>'] : []),
-    ...(parameters.some(({ type }) => type === 'json') ? ['#include <nlohmann/json.hpp>'] : []),
+    ...(types.some((type) => type.endsWith('[]')) ? ['#include <vector>'] : []),
+    ...(types.some((type) => type.startsWith('string')) ? ['#include <string>'] : []),
+    ...(types.includes('json') ? ['#include <nlohmann/json.hpp>'] : []),
   ];
 }
 
@@ -196,7 +197,7 @@ export function cppClassStarter(signature: ClassSignature): string {
   const { constructorParameters, methods } = signature;
   const name = cppClassBinding(signature);
   const parameters = [...constructorParameters, ...methods.flatMap((method) => method.parameters)];
-  const includes = cppHeaders(parameters, methods.some(({ returnType }) => returnType === 'int[]'));
+  const includes = cppHeaders(parameters, methods.map(({ returnType }) => returnType));
   return [
     ...documented(parameters, 'cpp'),
     ...includes,
@@ -222,15 +223,15 @@ export function solutionStarters(signature: FunctionSignature): SeedProblem['sta
   const pyParams = pythonParameters(parameters);
   const jsParams = parameters.map((parameter) => parameter.name).join(', ');
   const cppParams = cppParameters(parameters);
-  const array = returnType === 'int[]';
-  const cppIncludes = cppHeaders(parameters, array);
+  const defaultValue = returnType.endsWith('[]') ? '[]' : returnType === 'bool' ? 'false' : returnType === 'string' ? "''" : '0';
+  const cppIncludes = cppHeaders(parameters, [returnType]);
 
   return {
     python: [
       ...documented(parameters, 'python'),
       'class Solution:',
       '    def ' + name + '(' + pyParams + ') -> ' + annotation(returnType, 'python') + ':',
-      '        return ' + (array ? '[]' : '0'), '',
+      '        return ' + (returnType === 'bool' ? 'False' : defaultValue), '',
     ].join('\n'),
     javascript: [
       ...documented(parameters, 'javascript'),
@@ -240,7 +241,7 @@ export function solutionStarters(signature: FunctionSignature): SeedProblem['sta
       '   * @returns {' + annotation(returnType, 'javascript') + '}',
       '   */',
       '  ' + name + '(' + jsParams + ') {',
-      '    return ' + (array ? '[]' : '0') + ';',
+      '    return ' + defaultValue + ';',
       '  }',
       '}', '',
     ].join('\n'),
@@ -250,7 +251,7 @@ export function solutionStarters(signature: FunctionSignature): SeedProblem['sta
       'class Solution {',
       'public:',
       '    ' + annotation(returnType, 'cpp') + ' ' + name + '(' + cppParams + ') {',
-      '        return ' + (array ? '{}' : '0') + ';',
+      '        return {};',
       '    }',
       '};', '',
     ].join('\n'),

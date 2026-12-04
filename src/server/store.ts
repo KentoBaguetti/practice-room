@@ -3,6 +3,7 @@ import type { CodebaseAttempt, Example } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
 import { openQuestionBank, questionDirectory } from './question-bank.ts';
+import { convertLegacySeedCase } from './legacy-seed-cases.ts';
 import { legacyQuestions } from './legacy-question-bank.ts';
 import { findProblem } from './problems.ts';
 import { judgingCases, problemCaseCount } from './problem-cases.ts';
@@ -233,7 +234,7 @@ export function openStore(path: string) {
       const file = bank.get(id);
       const problem = file?.problem ?? findProblem(id);
       if (!problem || !file?.generatedExamples?.length) return problem;
-      const examples = file.generatedExamples.map(({ input, output }) => ({ input, output }));
+      const examples = file.generatedExamples.map(({ input, output }) => convertLegacySeedCase(problem, { input, output }));
       return {
         ...problem,
         examples: [...problem.examples, ...examples],
@@ -266,12 +267,12 @@ export function openStore(path: string) {
     problems(): SeedProblem[] {
       return bank.all().flatMap(({ problem }) => problem ? [problem] : []);
     },
-    getDraft(id: string, language: Language): string | null {
-      const row = findDraft.get(id, language);
+    getDraft(id: string, language: Language, converted = false): string | null {
+      const row = findDraft.get(id, converted ? 'function:' + language : language);
       return row ? String(row.source) : null;
     },
-    saveDraft(id: string, language: Language, source: string) {
-      saveDraft.run(id, language, source, now());
+    saveDraft(id: string, language: Language, source: string, converted = false) {
+      saveDraft.run(id, converted ? 'function:' + language : language, source, now());
     },
     progress(id: string): ProblemProgress {
       if (accepted.get(id)) return 'Solved';

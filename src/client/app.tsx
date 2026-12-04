@@ -604,6 +604,10 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
             </p>)}
             <h3>{signature || classSignature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
+            {data.legacyDraft !== undefined && <details className="legacy-draft">
+              <summary>Previous standard-input draft</summary>
+              <pre>{data.legacyDraft}</pre>
+            </details>}
           </section>
           <PaneDivider orientation="vertical" label="problem pane" controls="problem-pane"
             minimum={240} otherMinimum={320} onResize={setProblemWidth} collapsed={!showProblem}

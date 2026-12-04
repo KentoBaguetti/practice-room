@@ -17,14 +17,12 @@ test('shows examples, accepts correct solutions, and persists drafts and submiss
   t.after(() => rmSync(dir, { recursive: true, force: true }));
   const databasePath = join(dir, 'practice.sqlite');
   const run = async (_language: Language, _source: string, input: string) => {
-    const [header, row] = input.trim().split('\n');
-    const [, target] = header.split(' ').map(Number);
-    const numbers = row.split(' ').map(Number);
+    const [numbers, target] = JSON.parse(input) as [number[], number];
     for (const [index, value] of numbers.entries()) {
       const next = numbers.indexOf(target - value, index + 1);
-      if (next >= 0) return completed(index + ' ' + next + '\r\n');
+      if (next >= 0) return { ...completed(''), returnValue: [index, next] };
     }
-    return completed('');
+    return { ...completed(''), returnValue: [] };
   };
   const { app } = createApp({ databasePath, run });
   try {
@@ -60,7 +58,7 @@ test('rejects cross-origin mutations and stops judging on the first mismatch', a
     databasePath: ':memory:',
     run: async (_language, _source, input) => {
       calls.push(input);
-      return completed('0 1 \n');
+      return { ...completed(''), returnValue: [1, 0] };
     },
   });
   t.after(() => app.close());
@@ -90,7 +88,7 @@ test('blocks concurrent execution and recovers when the running job completes', 
   t.after(() => app.close());
   const request = {
     method: 'POST' as const, url: id + '/run', headers: localHeaders,
-    payload: { source: 'print(input())', input: 'hello\n' },
+    payload: { source: 'print(input())', input: '[[2,7],9]' },
   };
   const first = app.inject(request);
   try {
@@ -122,10 +120,11 @@ test('migrates existing drafts and submissions to Python and keeps JavaScript re
   legacy.close();
 
   const query = '?language=javascript';
-  const { app } = createApp({ databasePath, run: async () => completed('99 99\n') });
+  const { app } = createApp({ databasePath, run: async () => ({ ...completed(''), returnValue: [99, 99] }) });
   try {
     const workspace = (await app.inject({ url: id, headers: { host } })).json();
-    assert.equal(workspace.draft, 'old Python draft');
+    assert.equal(workspace.draft, null);
+    assert.equal(workspace.legacyDraft, 'old Python draft');
     assert.equal(workspace.problem.progress, 'Solved');
     assert.deepEqual(workspace.submissions, [{
       id: 7, language: 'python', status: 'accepted', passed: 5, total: 5,
@@ -135,7 +134,7 @@ test('migrates existing drafts and submissions to Python and keeps JavaScript re
     const js = (await app.inject({ url: id + query, headers: { host } })).json();
     assert.equal(js.draft, null);
     assert.deepEqual(js.submissions, []);
-    assert.match(js.problem.starter, /require\('node:fs'\)/);
+    assert.match(js.problem.starter, /class Solution/);
 
     const payload = { source: 'console.log("99 99");' };
     const saved = await app.inject({ method: 'PUT', url: id + '/draft' + query, headers: localHeaders, payload });
@@ -151,7 +150,8 @@ test('migrates existing drafts and submissions to Python and keeps JavaScript re
   try {
     const python = (await reopened.inject({ url: id + '?language=python', headers: { host } })).json();
     const js = (await reopened.inject({ url: id + query, headers: { host } })).json();
-    assert.equal(python.draft, 'old Python draft');
+    assert.equal(python.draft, null);
+    assert.equal(python.legacyDraft, 'old Python draft');
     assert.deepEqual(python.submissions.map((item: { id: number }) => item.id), [7]);
     assert.equal(js.draft, 'console.log("99 99");');
     assert.deepEqual(js.submissions.map((item: { language: string }) => item.language), ['javascript']);
@@ -176,7 +176,7 @@ test('selects the requested runtime and rejects unsupported languages before run
     availability: async (language) => ({ ready: true, message: language }),
     run: async (language, _source, input) => {
       seen.push(language);
-      return completed(input);
+      return { ...completed(input), returnValue: [0, 1] };
     },
   });
   t.after(() => app.close());
@@ -185,14 +185,14 @@ test('selects the requested runtime and rejects unsupported languages before run
 
   const request = {
     method: 'POST' as const, headers: localHeaders,
-    payload: { source: '', input: 'hello\n' },
+    payload: { source: '', input: '[[2,7],9]' },
   };
   const unsupported = await app.inject({ ...request, url: id + '/run?language=typescript' });
   assert.equal(unsupported.statusCode, 400);
   assert.deepEqual(seen, []);
 
   const js = await app.inject({ ...request, url: id + '/run?language=javascript' });
-  assert.equal(js.json().stdout, 'hello\n');
+  assert.equal(js.json().stdout, '[[2,7],9]');
   await app.inject({ ...request, url: id + '/run' });
   assert.deepEqual(seen, ['javascript', 'python']);
 });
@@ -357,7 +357,7 @@ test('returns a case outcome for an unexpected runner failure and releases the j
     run: async () => {
       executed++;
       if (executed === 2) throw new Error('Worker failed unexpectedly.');
-      return completed('0 1\n');
+      return { ...completed(''), returnValue: [0, 1] };
     },
   });
   t.after(() => app.close());
