@@ -28,10 +28,14 @@ if (resume < 0) {
 } else {
   assert.equal(args[resume + 1], id);
   assert.equal(readFileSync('thread', 'utf8'), id);
-  assert.deepEqual(JSON.parse(message), {
-    message: 'follow-up only',
-    projectContext: { files: [{ path: 'worker.py', source: '# current', starterSource: '# original' }], omittedFiles: 0 },
-  });
+  if (message.startsWith('{')) {
+    assert.deepEqual(JSON.parse(message), {
+      message: 'follow-up only',
+      projectContext: { files: [{ path: 'worker.py', source: '# current', starterSource: '# original' }], omittedFiles: 0 },
+    });
+  } else {
+    assert.equal(message, '# Updated read-only helper rules\\n\\nInterview material (JSON):\\n{"message":"What should I inspect?"}');
+  }
 }
 console.log(JSON.stringify({ type: 'thread.started', thread_id: id }));
 writeFileSync(args[args.indexOf('--output-last-message') + 1], resume < 0 ? 'First reply' : 'Follow-up reply');
@@ -61,5 +65,8 @@ writeFileSync(args[args.indexOf('--output-last-message') + 1], resume < 0 ? 'Fir
   assert.deepEqual(run({
     sessionId, message: 'follow-up only',
     projectContext: { files: [{ path: 'worker.py', source: '# current', starterSource: '# original' }], omittedFiles: 0 },
+  }), { sessionId, text: 'Follow-up reply' });
+  assert.deepEqual(run({
+    sessionId, instructions: '# Updated read-only helper rules', message: 'What should I inspect?',
   }), { sessionId, text: 'Follow-up reply' });
 });

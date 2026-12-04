@@ -70,6 +70,9 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   const interviewId = firstReply.json().id;
   assert.equal(firstReply.json().messages[0].sharedCode, true);
   assert.match(turns[0].instructions!, /AI Assisted codebase exercises/);
+  assert.match(turns[0].instructions!, /exact file, line/);
+  assert.match(turns[0].instructions!, /Do not provide solutions, code snippets to implement, pseudocode, patches/);
+  assert.match(turns[0].instructions!, /Do not edit files, run commands or tests/);
   assert.equal(turns[0].model, 'fixture-model');
   assert.equal(turns[0].projectContext?.files[0].path, worker);
   assert.equal(turns[0].projectContext?.files[0].source, '# attempt one');
@@ -82,6 +85,8 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   });
   assert.equal(followup.statusCode, 200);
   assert.equal(turns[1].sessionId, firstSession);
+  assert.equal(turns[1].instructions, turns[0].instructions);
+  assert.equal(turns[1].problem, undefined);
   assert.equal(turns[1].projectContext, undefined);
   assert.equal(followup.json().messages.length, 4);
 
