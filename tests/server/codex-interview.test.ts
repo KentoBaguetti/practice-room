@@ -34,6 +34,7 @@ if (resume < 0) {
       projectContext: { files: [{ path: 'worker.py', source: '# current', starterSource: '# original' }], omittedFiles: 0 },
     });
   } else {
+    assert.equal(args[args.indexOf('--model') + 1], 'gpt-6.1-terra');
     assert.equal(message, '# Updated read-only helper rules\\n\\nInterview material (JSON):\\n{"message":"What should I inspect?"}');
   }
 }
@@ -47,7 +48,7 @@ writeFileSync(args[args.indexOf('--output-last-message') + 1], resume < 0 ? 'Fir
       const result = await runInterview(${JSON.stringify(input)}, {
         directory: ${JSON.stringify(directory)},
         env: process.env,
-        options: () => [],
+        options: (_workspace, _state, model) => model ? ['--model', model] : [],
       });
       console.log(JSON.stringify(result));
     `;
@@ -67,6 +68,6 @@ writeFileSync(args[args.indexOf('--output-last-message') + 1], resume < 0 ? 'Fir
     projectContext: { files: [{ path: 'worker.py', source: '# current', starterSource: '# original' }], omittedFiles: 0 },
   }), { sessionId, text: 'Follow-up reply' });
   assert.deepEqual(run({
-    sessionId, instructions: '# Updated read-only helper rules', message: 'What should I inspect?',
+    sessionId, model: 'gpt-6.1-terra', instructions: '# Updated read-only helper rules', message: 'What should I inspect?',
   }), { sessionId, text: 'Follow-up reply' });
 });

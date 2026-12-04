@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../../src/server/app.ts';
+import { AI_HELPER_MODEL } from '../../src/interview-domain.ts';
 import type { InterviewTurn } from '../../src/server/interview-agent.ts';
 import { openStore } from '../../src/server/store.ts';
 
@@ -62,9 +63,18 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   assert.equal(saved.statusCode, 200);
   symlinkSync(databasePath, join(data, 'codebase-attempts', firstId, 'outside.sqlite'));
   const question = { interviewId: null, message: 'How do I debug this?' };
+  const helper = first + '/helper';
+  const availability = (await app.inject({ url: helper, headers })).json();
+  assert.deepEqual(availability.models, [AI_HELPER_MODEL]);
+  assert.deepEqual(availability.fixedModel, AI_HELPER_MODEL);
+  for (const url of [helper, helper + '/new']) {
+    const rejected = await app.inject({ method: 'POST', url, headers, payload: { ...question, model: 'fixture-model' } });
+    assert.equal(rejected.statusCode, 400);
+  }
+  assert.equal(turns.length, 0);
   const firstReply = await app.inject({
-    method: 'POST', url: first + '/helper', headers,
-    payload: { ...question, model: 'fixture-model', project: { activeFile: worker, testOutput: 'Retry failed.' } },
+    method: 'POST', url: helper, headers,
+    payload: { ...question, project: { activeFile: worker, testOutput: 'Retry failed.' } },
   });
   assert.equal(firstReply.statusCode, 200, firstReply.body);
   const interviewId = firstReply.json().id;
@@ -73,7 +83,8 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   assert.match(turns[0].instructions!, /exact file, line/);
   assert.match(turns[0].instructions!, /Do not provide solutions, code snippets to implement, pseudocode, patches/);
   assert.match(turns[0].instructions!, /Do not edit files, run commands or tests/);
-  assert.equal(turns[0].model, 'fixture-model');
+  assert.equal(turns[0].model, AI_HELPER_MODEL.id);
+  assert.equal(firstReply.json().model, AI_HELPER_MODEL.id);
   assert.equal(turns[0].projectContext?.files[0].path, worker);
   assert.equal(turns[0].projectContext?.files[0].source, '# attempt one');
   assert.match(turns[0].projectContext?.files[0].starterSource ?? '', /delivery.send/);
@@ -85,6 +96,7 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   });
   assert.equal(followup.statusCode, 200);
   assert.equal(turns[1].sessionId, firstSession);
+  assert.equal(turns[1].model, AI_HELPER_MODEL.id);
   assert.equal(turns[1].instructions, turns[0].instructions);
   assert.equal(turns[1].problem, undefined);
   assert.equal(turns[1].projectContext, undefined);
@@ -100,4 +112,27 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   assert.equal(turns[2].sessionId, undefined);
   assert.match(turns[2].projectContext?.files[0].source ?? '', /delivery.send/);
   assert.equal((await app.inject({ url: first + '/helper', headers })).json().interview.id, interviewId);
+
+  const oldAttempt = await start(attempts);
+  const oldStore = openStore(databasePath);
+  const oldSession = oldStore.interviews.create('duplicate-notifications', 'fixture-model', oldAttempt);
+  const oldSessionId = '04c5969f-a44c-4c32-a5ad-e1c3696e819b';
+  oldStore.interviews.bind(oldSession.id, oldSessionId);
+  oldStore.close();
+  const oldHelper = attempts + '/' + oldAttempt + '/helper';
+  const upgraded = await app.inject({
+    method: 'POST', url: oldHelper, headers, payload: { interviewId: oldSession.id, message: 'What next?' },
+  });
+  assert.equal(upgraded.statusCode, 200, upgraded.body);
+  assert.equal(upgraded.json().id, oldSession.id);
+  assert.equal(upgraded.json().model, AI_HELPER_MODEL.id);
+  assert.equal(turns[3].sessionId, oldSessionId);
+  assert.equal(turns[3].model, AI_HELPER_MODEL.id);
+  assert.equal((await app.inject({ url: oldHelper, headers })).json().interview.model, AI_HELPER_MODEL.id);
+
+  const fresh = await app.inject({
+    method: 'POST', url: oldHelper + '/new', headers, payload: { interviewId: oldSession.id },
+  });
+  assert.equal(fresh.statusCode, 200, fresh.body);
+  assert.equal(fresh.json().model, AI_HELPER_MODEL.id);
 });
