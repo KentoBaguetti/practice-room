@@ -41,7 +41,7 @@ typography:
     letterSpacing: "-.035em"
   body:
     fontFamily: "-apple-system, BlinkMacSystemFont, system-ui, Segoe UI, sans-serif"
-    fontSize: "15px"
+    fontSize: "14px"
     lineHeight: 1.55
   editor:
     fontFamily: "SFMono-Regular, Consolas, monospace"
