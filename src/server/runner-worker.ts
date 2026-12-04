@@ -8,7 +8,7 @@ import type { ClassSignature, FunctionSignature, Language, RunResult, RunnerAvai
 const images: Record<Language, string> = {
   python: 'practice-room-python:0.7',
   javascript: 'practice-room-javascript:0.6',
-  cpp: 'practice-room-cpp:0.5',
+  cpp: 'practice-room-cpp:0.6',
 };
 const OUTPUT_LIMIT = 64 * 1024;
 const ARTIFACT_LIMIT = 1024 * 1024;

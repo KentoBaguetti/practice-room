@@ -20,7 +20,7 @@ test('imports Hard problems and persists edited company sets for seeded and impo
     const created = await first.inject({
       method: 'POST', url: '/api/import/problems', headers, payload: {
         title: 'A Hard Problem', difficulty: 'Hard', statement: 'Practice a harder problem.',
-        inputFormat: '', outputFormat: '', topics: [], constraints: [], format: 'stdio', cases: [],
+        inputFormat: '', outputFormat: '', topics: [], constraints: [], format: 'function', signature: { name: 'solve', parameters: [], returnType: 'int' }, cases: [],
         companies: [' Example Corp ', 'example corp', '', 'Example, Inc.'],
       },
     });
@@ -57,16 +57,15 @@ test('distinguishes unattempted problems, saved drafts, failed submissions, and 
     databasePath: ':memory:',
     run: async (_language, source, input) => ({
       status: 'completed', stderr: '', durationMs: 1,
-      stdout: source === 'correct' ? (() => {
-        const [header, row] = input.trim().split('\n');
-        const target = Number(header.split(' ')[1]);
-        const numbers = row.split(' ').map(Number);
+      stdout: '',
+      returnValue: source === 'correct' ? (() => {
+        const [numbers, target] = JSON.parse(input) as [number[], number];
         for (const [index, value] of numbers.entries()) {
           const match = numbers.indexOf(target - value, index + 1);
-          if (match >= 0) return index + ' ' + match;
+          if (match >= 0) return [index, match];
         }
-        return '';
-      })() : '',
+        return [];
+      })() : [],
     }),
   });
   t.after(() => app.close());

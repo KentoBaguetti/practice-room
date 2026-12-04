@@ -20,7 +20,8 @@ export interface Example {
   output: string;
 }
 
-export const functionValueTypes = ['int', 'int[]'] as const;
+export const classValueTypes = ['int', 'int[]'] as const;
+export const functionValueTypes = [...classValueTypes, 'int[][]', 'bool', 'number', 'string'] as const;
 export type FunctionValueType = (typeof functionValueTypes)[number];
 const scalarParameterTypes = ['int', 'number', 'bool', 'string'] as const;
 const arrayDimensions = ['', '[]', '[][]', '[][][]', '[][][][]'] as const;
@@ -75,7 +76,7 @@ export interface FunctionSignature {
 }
 
 export interface ClassMethod extends Omit<FunctionSignature, 'returnType' | 'style'> {
-  returnType: FunctionValueType | 'void';
+  returnType: (typeof classValueTypes)[number] | 'void';
 }
 
 export interface ClassSignature {
@@ -179,6 +180,7 @@ export interface ProblemWorkspace {
   language?: Language;
   problem: Problem;
   draft: string | null;
+  legacyDraft?: string;
   submissions: Submission[];
 }
 

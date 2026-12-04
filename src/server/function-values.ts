@@ -3,7 +3,14 @@ import type { FunctionParameter, FunctionSignature, FunctionValueType, Language 
 export function matchesType(value: unknown, type: FunctionValueType, language: Language): boolean {
   const integer = (item: unknown) => typeof item === 'number' && Number.isSafeInteger(item)
     && (language !== 'cpp' || (item >= -2147483648 && item <= 2147483647));
-  return type === 'int' ? integer(value) : Array.isArray(value) && value.every(integer);
+  switch (type) {
+    case 'int': return integer(value);
+    case 'int[]': return Array.isArray(value) && value.every(integer);
+    case 'int[][]': return Array.isArray(value) && value.every((row) => Array.isArray(row) && row.every(integer));
+    case 'bool': return typeof value === 'boolean';
+    case 'number': return typeof value === 'number' && Number.isFinite(value);
+    case 'string': return typeof value === 'string';
+  }
 }
 
 function validTree(value: unknown, language: Language): boolean {

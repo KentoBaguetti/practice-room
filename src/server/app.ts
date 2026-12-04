@@ -197,7 +197,8 @@ export function createApp(options: Options) {
     if (starter === undefined) return unsupported(reply, supported);
     return {
       problem: details(problem, selected, starter),
-      draft: store.getDraft(problem.id, selected),
+      draft: store.getDraft(problem.id, selected, problem.convertedFromStdio),
+      ...(problem.convertedFromStdio && { legacyDraft: store.getDraft(problem.id, selected) ?? undefined }),
       submissions: store.submissions(problem.id, selected),
       ...(selected !== language && { language: selected }),
     };
@@ -233,7 +234,7 @@ export function createApp(options: Options) {
     if (!isLanguage(language) || !supported.includes(language)) return unsupported(reply, supported);
     const source = request.body?.source;
     if (!validString(source, 16 * 1024)) return invalid(reply);
-    store.saveDraft(problem.id, language, source);
+    store.saveDraft(problem.id, language, source, problem.convertedFromStdio);
     return { saved: true };
   });
 

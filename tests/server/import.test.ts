@@ -136,6 +136,8 @@ test('supports manual import without a provider and validates files and return v
   const manual = await app.inject({ ...request, payload: { source, manual: true } });
   assert.equal(manual.statusCode, 200);
   assert.equal(manual.json().title, 'double');
+  assert.equal(manual.json().format, 'function');
+  assert.equal(manual.json().signature.name, 'solve');
   assert.match(manual.json().statement, /When the input is 2, return 4/);
   for (const file of [{ ...source, name: 'double.pdf' }, { ...source, content: 'x'.repeat(MAX_IMPORT_BYTES + 1) }]) {
     assert.equal((await app.inject({ ...request, payload: { source: file, manual: true } })).statusCode, 400);
@@ -170,7 +172,7 @@ test('imports persist after restart and a v1 database retains its existing draft
       method: 'POST', url: '/api/import/problems', headers, payload: { ...definition, cases: [] },
     });
     assert.equal(saved.statusCode, 201, saved.body);
-    assert.equal((await app.inject({ url: '/api/problems/pair-sum', headers })).json().draft, '# existing draft');
+    assert.equal((await app.inject({ url: '/api/problems/pair-sum', headers })).json().legacyDraft, '# existing draft');
     id = saved.json().id;
   } finally {
     await app.close();
@@ -418,4 +420,46 @@ test('publishes canonical topics for legacy problems and new imports', async (t)
     assert.equal(workspace.statusCode, 200, workspace.body);
     assert.deepEqual(workspace.json().problem.topics, normalized);
   }
+});
+
+test('rejects standard-input drafts from Codex and direct saves', async (t) => {
+  let calls = 0;
+  const legacy = { ...definition, format: 'stdio', signature: null, examples: [] };
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: { provider: 'Codex CLI', async complete() { calls++; return legacy; } },
+  });
+  t.after(() => app.close());
+  const preview = await app.inject({
+    method: 'POST', url: '/api/import/preview', headers,
+    payload: { source: { kind: 'prompt', content: 'Write a number exercise.' } },
+  });
+  assert.equal(preview.statusCode, 502);
+  assert.equal(calls, 2);
+  const save = await app.inject({
+    method: 'POST', url: '/api/import/problems', headers, payload: { ...legacy, cases: [] },
+  });
+  assert.equal(save.statusCode, 400);
+  assert.match(save.json().message, /function signature/);
+});
+
+test('imports nested integer array returns with typed starters in all languages', async (t) => {
+  const { app } = createApp({ databasePath: ':memory:', importAgent: null });
+  t.after(() => app.close());
+  const payload = {
+    ...definition, title: 'Triplets',
+    signature: { name: 'triplets', parameters: [{ name: 'nums', type: 'int[]' }], returnType: 'int[][]' },
+    cases: [{ input: '[[0,0,0]]', output: '[[0,0,0]]', origin: 'manual', visibility: 'sample', approved: true }],
+  };
+  const saved = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload });
+  assert.equal(saved.statusCode, 201, saved.body);
+  for (const [language, type] of [['python', /list\[list\[int\]\]/], ['javascript', /number\[\]\[\]/], ['cpp', /std::vector<std::vector<int>>/]] as const) {
+    const result = await app.inject({ url: '/api/problems/' + saved.json().id + '?language=' + language, headers });
+    assert.equal(result.statusCode, 200, result.body);
+    assert.equal(result.json().problem.signature.returnType, 'int[][]');
+    assert.match(result.json().problem.starter, type);
+  }
+  payload.cases[0].output = '[0,0,0]';
+  const invalid = await app.inject({ method: 'POST', url: '/api/import/problems', headers, payload });
+  assert.equal(invalid.statusCode, 400);
 });

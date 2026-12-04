@@ -1,7 +1,7 @@
 import { problemDifficulties } from '../domain.ts';
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
-import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature } from '../import-domain.ts';
+import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature, emptyFunctionSignature } from '../import-domain.ts';
 import type { ImportAvailability, ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
 import { ClassSignatureEditor, SignatureEditor } from './import-signature.tsx';
 import { api, errorText } from './api.ts';
@@ -17,7 +17,6 @@ function CaseEditor({ item, index, format, edit, remove }: {
   item: ImportCase; index: number; format: ProblemDraft['format']; edit: (value: ImportCase) => void; remove: () => void;
 }) {
   const labels = {
-    stdio: ['Input', 'Expected output'],
     function: ['Arguments (JSON array)', 'Expected return value'],
     class: ['Call sequence (JSON object)', 'Expected method results (JSON array)'],
   }[format];
@@ -222,10 +221,9 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                   <label>Submission format<select value={draft.format} onChange={(event) => {
                     switch (event.target.value) {
                       case 'class': update({ format: 'class', classSignature: draft.classSignature ?? emptyClassSignature() }); break;
-                      case 'function': update({ format: 'function', signature: draft.signature ?? { name: 'solve', parameters: [], returnType: 'int' } }); break;
-                      default: update({ format: 'stdio' });
+                      case 'function': update({ format: 'function', signature: draft.signature ?? emptyFunctionSignature() }); break;
                     }
-                  }}><option value="stdio">Standard input and output</option><option value="function">Function (Solution class)</option>
+                  }}><option value="function">Function (Solution class)</option>
                     <option value="class">Class design</option></select></label>
                   <label>Difficulty<select value={draft.difficulty} onChange={(event) => {
                     const difficulty = problemDifficulties.find((option) => option === event.target.value);

@@ -21,7 +21,7 @@ test('generates a requested count up to 100 total, including hidden tests, and p
       const { limit, draft } = input as { limit: number; draft: { cases: { input: string }[] } };
       limits.push(limit);
       assert.ok(draft.cases.every((entry) => !Object.hasOwn(entry, 'output')));
-      return { cases: Array.from({ length: limit }, () => ({ input: '2 ' + (next + 2) + '\n' + next++ + ' 2\n', output: '0 1\n' })) };
+      return { cases: Array.from({ length: limit }, () => ({ input: JSON.stringify([[next, 2], next++ + 2]), output: '[0,1]' })) };
     },
   };
   let { app } = createApp({ databasePath, importAgent: agent });
@@ -79,7 +79,7 @@ test('rejects concurrent generation and does not save when the provider cannot r
       async complete() {
         started();
         await gate;
-        return { cases: [{ input: '4 9\r\n2 7 11 15\r\n', output: '0 1\n' }] };
+        return { cases: [{ input: '[[2, 7, 11, 15], 9]', output: '[0, 1]' }] };
       },
     },
   });
