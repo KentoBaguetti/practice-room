@@ -27,3 +27,21 @@ export function saveTheme(theme: Theme) {
     // The selected theme still applies to the current page.
   }
 }
+
+export function observeResolvedTheme(onChange: (theme: 'light' | 'dark') => void) {
+  const root = document.documentElement;
+  const system = window.matchMedia('(prefers-color-scheme: dark)');
+  function update() {
+    const selected = root.dataset.theme;
+    onChange(selected === 'light' || selected === 'dark' ? selected : system.matches ? 'dark' : 'light');
+  }
+
+  const observer = new MutationObserver(update);
+  observer.observe(root, { attributes: true, attributeFilter: ['data-theme'] });
+  system.addEventListener('change', update);
+  update();
+  return () => {
+    observer.disconnect();
+    system.removeEventListener('change', update);
+  };
+}

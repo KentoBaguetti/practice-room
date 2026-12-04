@@ -14,12 +14,12 @@ colors:
   ink: "light-dark(#202124, #f4f4f5)"
   quiet: "light-dark(#5a5e66, #b9bbc2)"
   accent: "light-dark(#294d91, #aac3ff)"
-  chrome: "#101012"
-  chrome-ink: "#f3f3f5"
-  chrome-quiet: "#bebfc5"
-  chrome-accent: "#aac3ff"
-  chrome-divider: "#434348"
-  editor: "#1e1e1e"
+  chrome: "light-dark(#fcfcfd, #101012)"
+  chrome-ink: "light-dark(#202124, #f3f3f5)"
+  chrome-quiet: "light-dark(#5a5e66, #bebfc5)"
+  chrome-accent: "light-dark(#294d91, #aac3ff)"
+  chrome-divider: "light-dark(#d5d7db, #434348)"
+  editor: "light-dark(#fffffe, #1e1e1e)"
   success: "light-dark(#255d45, #9bd5af)"
   error: "light-dark(#9a2348, #ffadc3)"
   run: "#304b44"
@@ -97,7 +97,7 @@ components:
 
 **Creative North Star: "The coding notebook"**
 
-An ink toolbar anchors the interface, with neutral gray surfaces for reading, browsing, and reviewing. Cool blue marks focus and the current selection. Primary actions adapt between charcoal on light surfaces and pale gray on dark surfaces. Straight dividers and compact controls make the next step visible while leaving room for code and feedback.
+Theme-matched toolbars anchor the interface, with neutral gray surfaces for reading, browsing, and reviewing. Cool blue marks focus and the current selection. Primary actions adapt between charcoal on light surfaces and pale gray on dark surfaces. Straight dividers and compact controls make the next step visible while leaving room for code and feedback.
 
 **Key Characteristics:**
 
@@ -108,7 +108,7 @@ An ink toolbar anchors the interface, with neutral gray surfaces for reading, br
 ## Colors
 
 - **Adaptive grayscale** gives primary actions contrast in each theme. **Cool blue** identifies the selected destination and keyboard focus.
-- **Ink chrome** anchors the header and editor toolbar. The editor uses Monaco’s Visual Studio Dark theme across all three app theme choices.
+- **Theme-matched chrome** gives the header and editor toolbar an off-white surface in Light and a near-black surface in Dark. The editor follows the app’s resolved theme with Monaco’s Visual Studio Light and Dark themes.
 - **Canvas and paper dots** create the 16 px notebook grid. **Surface and recessed** give reading areas and secondary controls solid backgrounds. The System, Light, and Dark choices apply to the surrounding interface.
 - **Success and error** communicate outcomes with readable text. Difficulty and progress also retain their text labels.
 
@@ -138,7 +138,7 @@ Primary buttons use a light foreground on charcoal in light mode and a dark fore
 
 ### Navigation and tags
 
-The near-black header uses subdued labels and a cool blue active destination. Workspace topic tags use the recessed background and muted text. Keep semantic colors for state badges and preserve their labels.
+The header uses subdued labels and a cool blue active destination. Workspace topic tags use the recessed background and muted text. Keep semantic colors for state badges and preserve their labels.
 
 ### Work surfaces
 
