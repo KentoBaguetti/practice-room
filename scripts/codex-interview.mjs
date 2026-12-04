@@ -29,9 +29,11 @@ export async function runInterview(request, { directory, env, options, signal })
       ...(request.code && { code: request.code }),
       ...(request.projectContext && { projectContext: request.projectContext }),
     };
-    const prompt = request.sessionId
-      ? JSON.stringify(candidate)
-      : request.instructions + '\n\nInterview material (JSON):\n' + JSON.stringify({ problem: request.problem, ...candidate });
+    const material = request.sessionId ? candidate : { problem: request.problem, ...candidate };
+    const data = JSON.stringify(material);
+    const prompt = typeof request.instructions === 'string'
+      ? request.instructions + '\n\nInterview material (JSON):\n' + data
+      : data;
 
     const child = spawn('codex', args, { cwd: workspace, env, stdio: ['pipe', 'pipe', 'ignore'], signal });
     const exit = new Promise((resolve) => {

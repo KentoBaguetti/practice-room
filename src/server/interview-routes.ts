@@ -98,7 +98,8 @@ export function registerInterviewRoutes(
       } : undefined;
       const session = active ?? store.create(id, model ?? null, attempt);
       const result = await agent.turn({
-        ...(!session.sessionId && { instructions, problem: problemInfo }),
+        ...((!session.sessionId || snapshot) && { instructions }),
+        ...(!session.sessionId && { problem: problemInfo }),
         sessionId: session.sessionId ?? undefined, model: session.model ?? undefined, message: message.trim(),
         ...(code && { code: { language: String(code.language), source: String(code.source) } }),
         ...(projectContext && { projectContext }),
