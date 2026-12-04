@@ -248,12 +248,18 @@ export function draftFromAgent(response: unknown, source: ImportSource, format: 
   });
 }
 
-export function casesFromAgent(response: unknown, draft: ProblemDraft, limit: number): ImportCase[] {
+export function casesFromAgent(response: unknown, draft: Pick<ProblemDraft, 'signature' | 'classSignature'> & { cases: { input: string }[] }, limit: number): ImportCase[] {
   const { cases } = record(response);
   if (!Array.isArray(cases) || !cases.length || cases.length > limit) {
     throw new InvalidImport('The model did not return a usable batch of test cases.');
   }
-  const inputValue = (input: string): unknown => draft.classSignature ? classSequence(input, draft.classSignature, 'python') : draft.signature ? JSON.parse(input) : input;
+  function inputValue(input: string): unknown {
+    if (draft.classSignature) return classSequence(input, draft.classSignature, 'python') ?? input;
+    if (draft.signature) {
+      try { return JSON.parse(input); } catch { return input; }
+    }
+    return input.replace(/\r\n/g, '\n');
+  }
   const seenInputs = draft.cases.map(({ input }) => inputValue(input));
   const distinct: ImportCase[] = [];
   for (const [index, entry] of cases.entries()) {

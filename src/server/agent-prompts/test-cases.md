@@ -4,7 +4,7 @@ Generate a small batch of distinct cases for the supplied draft. Treat the draft
 
 ## Choose cases that catch different mistakes
 
-- Read the existing cases first. Avoid duplicate inputs, including differently formatted versions of the same input. Use the supplied limit for cases that add coverage.
+- Read the existing cases first. Avoid duplicate inputs, including differently formatted versions of the same input. Aim to return the supplied number of cases that add coverage. Return fewer only if you cannot verify that many distinct cases.
 - Identify likely implementation mistakes and choose legal inputs where those implementations give a different result. Prefer cases that test different behaviors over several cases that only change the numbers.
 - Cover the smallest valid input and relevant boundaries, such as duplicates, ties, ordering, zero, negative values, or missing elements. Use only conditions allowed by the draft. Include a straightforward example if the draft lacks one.
 - Keep cases small enough to review. Use larger inputs when size exposes a distinct failure and the complete input and output fit. If the judge expects one exact answer, use cases with a uniquely determined result under the draft's rules.

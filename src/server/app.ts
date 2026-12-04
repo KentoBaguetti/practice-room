@@ -3,7 +3,7 @@ import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { FunctionSignature, Language, LibrarySettings, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
+import type { FunctionSignature, Language, LibrarySettings, Problem, ProblemCaseState, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
 import { normalizeTopics } from '../problem-topics.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
@@ -15,7 +15,8 @@ import { createInterviewAgent } from './interview-agent.ts';
 import type { InterviewAgent } from './interview-agent.ts';
 import { registerInterviewRoutes } from './interview-routes.ts';
 import { InvalidImport, parseCompanies } from './import-draft.ts';
-import { registerImportRoutes } from './import-routes.ts';
+import { registerEditorTestGeneration, registerImportRoutes } from './import-routes.ts';
+import { judgingCases, problemCaseCount } from './problem-cases.ts';
 import { validArguments } from './function-values.ts';
 import { classSequence, fitsCppClassCase } from './class-values.ts';
 import { cppClassStarter, javascriptClassStarter } from './solution-starters.ts';
@@ -89,7 +90,7 @@ export function createApp(options: Options) {
 
   function findProblem(id: string) {
     const seeded = findSeedProblem(id);
-    if (seeded) return store.isDeletedSeed(id) ? undefined : seeded;
+    if (seeded && store.isDeletedSeed(id)) return undefined;
     return store.getProblem(id);
   }
 
@@ -97,8 +98,13 @@ export function createApp(options: Options) {
     return problems.filter(({ id }) => !store.isDeletedSeed(id));
   }
 
-  function judgingCases(problem: SeedProblem) {
-    return problem.testCases ?? [...problem.examples, ...problem.hidden];
+  function caseState(problem: SeedProblem): ProblemCaseState {
+    return {
+      examples: problem.examples,
+      testCount: judgingCases(problem).length,
+      caseCount: problemCaseCount(problem),
+      unapprovedGeneratedCount: store.unapprovedGeneratedCount(problem.id),
+    };
   }
 
   function summary(problem: SeedProblem): ProblemSummary {
@@ -131,10 +137,10 @@ export function createApp(options: Options) {
   }
 
   function details(problem: SeedProblem, language: Language, starter: string): Problem {
-    const { statement, inputFormat, outputFormat, constraints, examples, classSignature } = problem;
+    const { statement, inputFormat, outputFormat, constraints, classSignature } = problem;
     return {
-      ...summary(problem), statement, inputFormat, outputFormat, constraints, examples,
-      starter, signature: getSignature(problem, language), classSignature, testCount: judgingCases(problem).length,
+      ...summary(problem), ...caseState(problem), statement, inputFormat, outputFormat, constraints,
+      starter, signature: getSignature(problem, language), classSignature,
     };
   }
 
@@ -153,7 +159,9 @@ export function createApp(options: Options) {
     if (!isLanguage(language)) return unsupported(reply);
     return availability(language);
   });
-  registerImportRoutes(app, store, options.importAgent === undefined ? createImportAgent() : options.importAgent);
+  const importAgent = options.importAgent === undefined ? createImportAgent() : options.importAgent;
+  registerImportRoutes(app, store, importAgent);
+  registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
   const codebaseContext = registerCodebaseRoutes(
     app, store, findProblem, options.databasePath, options.runProject ?? runPythonProject, withRunner,
   );
@@ -274,11 +282,11 @@ export function createApp(options: Options) {
 
   app.post<ProblemRoute>('/api/problems/:id/approve-examples', async (request, reply) => {
     const { id } = request.params;
-    const problem = store.getProblem(id);
-    if (!problem) return missing(reply);
+    const problem = findProblem(id);
+    if (!problem || problem.starterProject) return missing(reply);
     if (!problem.examples.length) return reply.code(422).send({ message: 'This problem has no visible examples to approve.' });
     store.approveExamples(id);
-    return { testCount: judgingCases(store.getProblem(id) ?? problem).length };
+    return caseState(findProblem(id) ?? problem);
   });
 
   app.post<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/submit', async (request, reply) => {

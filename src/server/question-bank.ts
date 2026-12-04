@@ -1,7 +1,9 @@
 import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
-import { isFunctionParameterType, isLanguage, problemDifficulties } from '../domain.ts';
+import { MAX_PROBLEM_CASES, isFunctionParameterType, isLanguage, problemDifficulties } from '../domain.ts';
+import type { Example } from '../domain.ts';
+import { problemCaseCount } from './problem-cases.ts';
 import { findProblem } from './problems.ts';
 import type { SeedProblem, StarterProject } from './problems.ts';
 
@@ -28,6 +30,7 @@ export interface QuestionFile {
   companies: string[];
   problem?: SeedProblem;
   createdAt?: string;
+  generatedExamples?: Array<Example & { approved: boolean }>;
 }
 
 const problemId = /^[a-z0-9][a-z0-9-]*$/;
@@ -94,7 +97,16 @@ function validate(value: unknown, id: string, source: string): QuestionFile {
     (value.problem === undefined ? !findProblem(id) : Boolean(findProblem(id)) || !validProblem(value.problem, id))) {
     throw new Error('Invalid question file: ' + source);
   }
-  return value as unknown as QuestionFile;
+  const file = value as unknown as QuestionFile;
+  const base = file.problem ?? findProblem(id);
+  const generated = file.generatedExamples ?? [];
+  if ((value.generatedExamples !== undefined && (!Array.isArray(value.generatedExamples) ||
+    !value.generatedExamples.every((entry) => record(entry) && typeof entry.input === 'string' &&
+      typeof entry.output === 'string' && typeof entry.approved === 'boolean'))) ||
+    (base && (problemCaseCount(base) + generated.length > MAX_PROBLEM_CASES || (base.starterProject && generated.length)))) {
+    throw new Error('Invalid generated examples or too many cases in question file: ' + source);
+  }
+  return file;
 }
 
 export function questionDirectory(databasePath: string) {
