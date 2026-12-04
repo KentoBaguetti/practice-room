@@ -93,8 +93,9 @@ export function CodebaseScreen({ data, header }: {
   const [showProblem, setShowProblem] = useState(() => !window.matchMedia(stackedProblem).matches);
   const [sideBySide, setSideBySide] = useState(() => window.matchMedia(wideHelper).matches);
   const [problemSize, setProblemSize] = useState<number>();
-  const [editorWidth, setEditorWidth] = useState<number>();
-  const [editorHeight, setEditorHeight] = useState<number>();
+  const [helperWidth, setHelperWidth] = useState<number>();
+  const [helperHeight, setHelperHeight] = useState<number>();
+  const [testsHeight, setTestsHeight] = useState<number>();
   const problemToggle = useRef<HTMLButtonElement>(null);
   const helperToggle = useRef<HTMLButtonElement>(null);
   const [issue, setIssue] = useState('');
@@ -102,17 +103,20 @@ export function CodebaseScreen({ data, header }: {
   const active = selected ? docs.get(selected) : undefined;
   const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
   const helperOpen = problem.aiAssisted === true && showHelper;
-  const helperOnRight = helperOpen && sideBySide;
-  const workbenchMinimum = editorMinimum + (helperOnRight ? helperMinimum + dividerSize : 0);
+  const helperOnRight = problem.aiAssisted === true && sideBySide;
+  const editorGroupHeight = showTests ? 310 : 200;
+  const workbenchMinimum = editorMinimum + (helperOpen && helperOnRight ? helperMinimum + dividerSize : 0);
   const layoutStyle = {
     '--codebase-problem-min': problemMinimum + 'px',
     '--codebase-workbench-min': workbenchMinimum + 'px',
     '--codebase-editor-min': editorMinimum + 'px',
+    '--codebase-editor-group-min': editorGroupHeight + 'px',
     '--codebase-helper-min': helperMinimum + 'px',
     '--codebase-divider': dividerSize + 'px',
     '--codebase-problem-size': problemSize === undefined ? undefined : problemSize + '%',
-    '--codebase-editor-width': editorWidth === undefined ? undefined : editorWidth + '%',
-    '--codebase-editor-height': editorHeight === undefined ? undefined : editorHeight + '%',
+    '--codebase-helper-width': helperWidth === undefined ? undefined : helperWidth + '%',
+    '--codebase-helper-height': helperHeight === undefined ? undefined : helperHeight + '%',
+    '--codebase-tests-height': testsHeight === undefined ? undefined : testsHeight + '%',
   } as CSSProperties;
 
   const attemptUrl = attempt && endpoint + '/' + attempt.id;
@@ -288,7 +292,7 @@ export function CodebaseScreen({ data, header }: {
       </div>
       {issue && <p className="notice" role="alert">{issue}</p>}
       <div className="codebase-layout" style={layoutStyle} data-problem-open={Boolean(attempt && showProblem)}
-        data-helper-side={helperOnRight}>
+        data-helper-side={helperOpen && helperOnRight}>
         <aside id="codebase-problem" className="prompt codebase-problem" aria-labelledby="codebase-problem-heading" hidden={Boolean(attempt && !showProblem)}>
           <div className="codebase-problem-brief">
             <div className="codebase-pane-heading">
@@ -305,10 +309,11 @@ export function CodebaseScreen({ data, header }: {
             <FileTree files={files} selected={selected} open={openFile} />
           </nav>}
         </aside>
-        {attempt && showProblem && <PaneDivider orientation="vertical" label="Resize problem pane" controls="codebase-problem"
-          minimum={problemMinimum} otherMinimum={workbenchMinimum} onResize={setProblemSize} />}
-        {attempt && <div className="codebase-workbench" data-helper-open={helperOpen} data-helper-side={helperOnRight}>
-          <div className="codebase-editor-group" id="codebase-editor-group">
+        {attempt && <PaneDivider orientation="vertical" label="problem and files pane" controls="codebase-problem"
+          minimum={problemMinimum} otherMinimum={workbenchMinimum} onResize={setProblemSize} collapsed={!showProblem}
+          onToggle={() => setShowProblem((open) => !open)} />}
+        {attempt && <div className="codebase-workbench" data-helper-open={problem.aiAssisted ? helperOpen : undefined} data-helper-side={helperOnRight}>
+          <div className="codebase-editor-group" data-tests-open={problem.canRunTests ? showTests : undefined}>
             <div className="editor-shell codebase-editor">
               <div className="editor-bar">
                 <nav className="codebase-tabs" aria-label="Open files">
@@ -338,6 +343,9 @@ export function CodebaseScreen({ data, header }: {
               </Suspense>}
               {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
             </div>
+            {problem.canRunTests && <PaneDivider orientation="horizontal" label="project tests pane" controls="codebase-tests" paneSide="after"
+              minimum={120} otherMinimum={180} onResize={setTestsHeight} collapsed={!showTests}
+              onToggle={() => setShowTests((open) => !open)} />}
             {problem.canRunTests && <section id="codebase-tests" className="results codebase-test-result" aria-label="Project tests">
               <div className="codebase-test-toolbar">
                 <div className="segmented" role="group" aria-label="Test views">
@@ -369,10 +377,11 @@ export function CodebaseScreen({ data, header }: {
               </div>
             </section>}
           </div>
-          {helperOpen && <PaneDivider key={helperOnRight ? 'right' : 'below'} orientation={helperOnRight ? 'vertical' : 'horizontal'}
-            label="Resize AI Helper pane" controls="codebase-editor-group"
-            minimum={helperOnRight ? editorMinimum : 200} otherMinimum={helperOnRight ? helperMinimum : 260}
-            onResize={helperOnRight ? setEditorWidth : setEditorHeight} />}
+          {problem.aiAssisted && <PaneDivider orientation={helperOnRight ? 'vertical' : 'horizontal'}
+            label="AI Helper pane" controls="codebase-helper" paneSide="after"
+            minimum={helperOnRight ? helperMinimum : 260} otherMinimum={helperOnRight ? editorMinimum : editorGroupHeight}
+            onResize={helperOnRight ? setHelperWidth : setHelperHeight} collapsed={!helperOpen}
+            onToggle={() => setShowHelper((open) => !open)} />}
           {problem.aiAssisted && attemptUrl && <aside id="codebase-helper" className="results codebase-helper"
             hidden={!helperOpen} aria-labelledby="codebase-helper-heading">
             <div className="codebase-pane-heading">

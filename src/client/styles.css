@@ -31,6 +31,7 @@
   --run-hover: #3b5c52;
   --app-bar-height: 54px;
   --workspace-gutter: clamp(.75rem, 1.7vw, 1.5rem);
+  --collapsed-divider: 22px;
   --radius-control: 5px;
   --radius-surface: 12px;
 }
@@ -201,6 +202,8 @@ button.danger:hover:not(:disabled) { background: #81203e; }
   grid-template-columns: clamp(240px, var(--problem-width, min(26%, 32rem)), calc(100% - 330px)) 10px minmax(0, 1fr);
   border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--line); overflow: hidden;
 }
+.workspace[data-problem-open="false"] { grid-template-columns: var(--collapsed-divider) minmax(0, 1fr); }
+.mobile-problem-toggle { display: none; }
 .prompt, .results { background: var(--surface); min-width: 0; }
 .prompt { min-height: 0; padding: 1.1rem; overflow: auto; }
 .prompt h2 { margin-bottom: .42rem; }
@@ -211,8 +214,9 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .prompt .node-guide { margin-top: .55rem; }
 .workbench {
   display: grid; min-height: 0; min-width: 0;
-  grid-template-rows: clamp(180px, var(--editor-height, 63%), calc(100% - 190px)) 10px minmax(180px, 1fr);
+  grid-template-rows: minmax(180px, 1fr) 10px clamp(180px, var(--results-height, 37%), calc(100% - 190px));
 }
+.workbench[data-results-open="false"] { grid-template-rows: minmax(0, 1fr) var(--collapsed-divider); }
 .editor-shell { color-scheme: dark; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--editor-bg); color: var(--chrome-ink); }
 .pane-divider {
   display: grid; place-items: center; position: relative; background: var(--recessed);
@@ -223,7 +227,9 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .pane-divider-horizontal { cursor: row-resize; }
 .pane-divider-horizontal::after { width: 1.8rem; height: 2px; }
 .pane-divider:is(:focus-visible, :hover, [data-active="true"]) { background: var(--tint); }
+.pane-divider[data-collapsed="true"]::after { background: var(--accent); }
 .pane-divider:is(:focus-visible, [data-active="true"])::after { background: var(--accent); }
+.pane-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .editor-bar {
   display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .45rem 1rem;
   min-height: 46px; padding: .55rem .82rem; background: var(--chrome); border-bottom: 1px solid var(--chrome-line); font-size: .88rem;
@@ -292,7 +298,8 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 
 @media (max-width: 760px) {
   .workspace-page { height: auto; min-height: 0; }
-  .workspace { grid-template-columns: minmax(0, 1fr); }
+  .workspace, .workspace[data-problem-open="false"] { grid-template-columns: minmax(0, 1fr); }
+  .mobile-problem-toggle { display: inline-block; }
   .pane-divider-vertical { display: none; }
   .workbench { height: max(34rem, 75svh); }
 }
@@ -397,6 +404,9 @@ button.danger:hover:not(:disabled) { background: #81203e; }
     clamp(var(--codebase-problem-min), var(--codebase-problem-size, var(--codebase-default-problem-size)), calc(100% - var(--codebase-divider) - var(--codebase-workbench-min)))
     var(--codebase-divider) minmax(0, 1fr);
 }
+.codebase-layout[data-problem-open="false"]:has(> .codebase-workbench) {
+  grid-template-columns: var(--collapsed-divider) minmax(0, 1fr);
+}
 .codebase-layout[data-helper-side="true"] { --codebase-default-problem-size: min(24%, 27rem); }
 .codebase-layout:not(:has(> .codebase-workbench)) { flex: 0 0 auto; }
 .codebase-layout:not(:has(> .codebase-workbench)) .prompt { max-width: 47rem; }
@@ -483,19 +493,29 @@ details[open] > summary > .project-tree-chevron { transform: translateY(-1px) ro
 }
 .codebase-workbench[data-helper-open="true"][data-helper-side="true"] {
   grid-template-columns:
-    clamp(var(--codebase-editor-min), var(--codebase-editor-width, 60%), calc(100% - var(--codebase-helper-min) - var(--codebase-divider)))
-    var(--codebase-divider) minmax(0, 1fr);
+    minmax(var(--codebase-editor-min), 1fr) var(--codebase-divider)
+    clamp(var(--codebase-helper-min), var(--codebase-helper-width, 40%), calc(100% - var(--codebase-editor-min) - var(--codebase-divider)));
 }
 .codebase-workbench[data-helper-open="true"][data-helper-side="false"] {
-  grid-template-rows: clamp(200px, var(--codebase-editor-height, 54%), calc(100% - 270px)) var(--codebase-divider) minmax(0, 1fr);
+  grid-template-rows: minmax(var(--codebase-editor-group-min), 1fr) var(--codebase-divider)
+    clamp(260px, var(--codebase-helper-height, 46%), calc(100% - var(--codebase-editor-group-min) - var(--codebase-divider)));
 }
-.codebase-editor-group { display: flex; flex-direction: column; min-height: 0; min-width: 0; }
-.codebase-editor { flex: 1; }
+.codebase-workbench[data-helper-open="false"][data-helper-side="true"] {
+  grid-template-columns: minmax(0, 1fr) var(--collapsed-divider);
+}
+.codebase-workbench[data-helper-open="false"][data-helper-side="false"] {
+  grid-template-rows: minmax(0, 1fr) var(--collapsed-divider);
+}
+.codebase-editor-group { display: grid; grid-template-rows: minmax(0, 1fr); min-height: 0; min-width: 0; }
+.codebase-editor-group[data-tests-open="true"] {
+  grid-template-rows: minmax(180px, 1fr) var(--codebase-divider) clamp(120px, var(--codebase-tests-height, 33%), calc(100% - 190px));
+}
+.codebase-editor-group[data-tests-open="false"] {
+  grid-template-rows: minmax(0, 1fr) var(--collapsed-divider) auto;
+}
 .codebase-test-result {
   display: flex;
   flex-direction: column;
-  flex: 0 1 auto;
-  max-height: min(60%, max(9rem, 38%));
   overflow: hidden;
   padding: 0;
   border-top: 1px solid var(--line);
@@ -525,11 +545,11 @@ details[open] > summary > .project-tree-chevron { transform: translateY(-1px) ro
 .codebase-helper .interview-log { flex: 1 1 auto; min-height: 3rem; max-height: none; align-content: start; }
 .codebase-helper .interview-form { flex: none; }
 @media (max-width: 760px) {
-  .codebase-layout[data-problem-open="true"] { grid-template-columns: minmax(0, 1fr); }
+  .codebase-layout[data-problem-open="true"],
+  .codebase-layout[data-problem-open="false"]:has(> .codebase-workbench) { grid-template-columns: minmax(0, 1fr); }
   .codebase-layout[data-problem-open="true"] .codebase-workbench { border-block-start: 1px solid var(--line); }
   .codebase-workbench { min-height: 32rem; }
   .codebase-workbench[data-helper-open="true"] { height: max(42rem, 85svh); }
-  .codebase-test-result { max-height: min(20rem, 45svh); }
 }
 
 ::selection { color: var(--ink); background: var(--tint); }
