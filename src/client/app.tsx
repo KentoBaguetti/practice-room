@@ -312,7 +312,9 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     })),
   }) : undefined;
   const [problemWidth, setProblemWidth] = useState<number>();
-  const [editorHeight, setEditorHeight] = useState<number>();
+  const [resultsHeight, setResultsHeight] = useState<number>();
+  const [showProblem, setShowProblem] = useState(true);
+  const [showResults, setShowResults] = useState(true);
   const argumentExample = signature
     ? JSON.stringify(signature.parameters.map(({ type }) => functionArgumentExample(type))).replaceAll(',', ', ')
     : undefined;
@@ -411,6 +413,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     if (job) return;
     setJob(action);
     setIssue('');
+    setShowResults(true);
     try {
       if (action === 'approve-examples') {
         const approved = await api<{ testCount: number }>(endpoint + '/approve-examples', { method: 'POST' });
@@ -488,12 +491,14 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         <div className="page-heading workspace-heading">
           <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>
           <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+          <button className="mobile-problem-toggle" aria-controls="problem-pane" aria-expanded={showProblem}
+            onClick={() => setShowProblem((open) => !open)}>{showProblem ? 'Hide problem' : 'Show problem'}</button>
         </div>
         {runner && !runner.ready && (
           <div className="notice"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>Check runner</button></div>
         )}
-        <div className="workspace" style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
-          <section className="prompt" id="problem-pane" aria-labelledby="statement">
+        <div className="workspace" data-problem-open={showProblem} style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
+          <section className="prompt" id="problem-pane" aria-labelledby="statement" hidden={!showProblem}>
             <h2 id="statement">Problem</h2><p className="problem-statement">{problem.statement}</p>
             <h3>{classSignature ? 'Class API' : signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
             {classSignature && <>
@@ -512,10 +517,11 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
             <h3>{signature || classSignature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
             <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
           </section>
-          <PaneDivider orientation="vertical" label="Resize problem pane" controls="problem-pane"
-            minimum={240} otherMinimum={320} onResize={setProblemWidth} />
-          <section className="workbench" aria-label="Editor and test results"
-            style={{ '--editor-height': editorHeight === undefined ? undefined : editorHeight + '%' } as CSSProperties}>
+          <PaneDivider orientation="vertical" label="problem pane" controls="problem-pane"
+            minimum={240} otherMinimum={320} onResize={setProblemWidth} collapsed={!showProblem}
+            onToggle={() => setShowProblem((open) => !open)} />
+          <section className="workbench" aria-label="Editor and test results" data-results-open={showResults}
+            style={{ '--results-height': resultsHeight === undefined ? undefined : resultsHeight + '%' } as CSSProperties}>
             <div className="editor-shell" id="editor-pane">
               <div className="editor-bar">
                 <div className="editor-language">
@@ -546,9 +552,10 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                 <Editor initialValue={initial} language={language} onChange={changeDraft} />
               </Suspense>
             </div>
-            <PaneDivider orientation="horizontal" label="Resize code editor" controls="editor-pane"
-              minimum={180} otherMinimum={180} onResize={setEditorHeight} />
-            <div className="results">
+            <PaneDivider orientation="horizontal" label="results pane" controls="workspace-results" paneSide="after"
+              minimum={180} otherMinimum={180} onResize={setResultsHeight} collapsed={!showResults}
+              onToggle={() => setShowResults((open) => !open)} />
+            <div id="workspace-results" className="results" hidden={!showResults}>
               <div className="result-bar">
                 <div className="segmented" aria-label="Results view">
                   <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Test cases</button>
