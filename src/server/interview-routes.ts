@@ -1,7 +1,7 @@
 import type { FastifyInstance } from 'fastify';
 import { isLanguage } from '../domain.ts';
 import { CODEX_MODEL_ID } from '../import-domain.ts';
-import { CODEX_SESSION_ID, MAX_INTERVIEW_MESSAGE_BYTES, MAX_INTERVIEW_REPLY_BYTES } from '../interview-domain.ts';
+import { AI_HELPER_MODEL, CODEX_SESSION_ID, MAX_INTERVIEW_MESSAGE_BYTES, MAX_INTERVIEW_REPLY_BYTES } from '../interview-domain.ts';
 import type { InterviewWorkspace } from '../interview-domain.ts';
 import { agentPrompts } from './agent-prompts/index.ts';
 import { CodexBridgeError } from './codex-connection.ts';
@@ -36,15 +36,22 @@ export function registerInterviewRoutes(
   const pending = new Map<string, string>();
 
   app.get<InterviewRoute>(endpoint, async ({ params }, reply): Promise<InterviewWorkspace | typeof reply> => {
-    if (!resolveContext(params)) return reply.code(404).send({ message: 'Conversation not available.' });
+    const context = resolveContext(params);
+    if (!context) return reply.code(404).send({ message: 'Conversation not available.' });
     const models = agent ? await agent.models().catch(() => null) : null;
     const active = store.active(params.id, params.attempt);
-    return { interview: active && store.view(active), available: models !== null, models: models ?? [] };
+    return {
+      interview: active && store.view(active), available: models !== null,
+      ...(context.snapshot
+        ? { models: models ? [AI_HELPER_MODEL] : [], fixedModel: AI_HELPER_MODEL }
+        : { models: models ?? [] }),
+    };
   });
 
   app.post<InterviewRoute>(endpoint + '/new', async ({ params, body }, reply) => {
     const { id, attempt } = params;
-    if (!resolveContext(params)) return reply.code(404).send({ message: 'Conversation not available.' });
+    const context = resolveContext(params);
+    if (!context) return reply.code(404).send({ message: 'Conversation not available.' });
     if (pending.has(attempt ?? id)) return reply.code(409).send({ message: 'Wait for the current reply.' });
     const active = store.active(id, attempt);
     if ((active?.id ?? null) !== body?.interviewId) return reply.code(409).send({ message: changed });
@@ -52,7 +59,10 @@ export function registerInterviewRoutes(
     if (model !== undefined && (typeof model !== 'string' || !CODEX_MODEL_ID.test(model))) {
       return reply.code(400).send({ message: 'Choose a valid Codex model.' });
     }
-    return store.view(store.create(id, model ?? null, attempt));
+    if (context.snapshot && model !== undefined && model !== AI_HELPER_MODEL.id) {
+      return reply.code(400).send({ message: 'The AI Helper uses ' + AI_HELPER_MODEL.name + '.' });
+    }
+    return store.view(store.create(id, context.snapshot ? AI_HELPER_MODEL.id : model ?? null, attempt));
   });
 
   app.post<InterviewRoute>(endpoint, async ({ params, body }, reply) => {
@@ -72,6 +82,9 @@ export function registerInterviewRoutes(
     }
     if (model !== undefined && (typeof model !== 'string' || !CODEX_MODEL_ID.test(model))) {
       return reply.code(400).send({ message: 'Choose a valid Codex model.' });
+    }
+    if (context.snapshot && model !== undefined && model !== AI_HELPER_MODEL.id) {
+      return reply.code(400).send({ message: 'The AI Helper uses ' + AI_HELPER_MODEL.name + '.' });
     }
     if (code !== undefined && (snapshot || !code || !isLanguage(code.language) || typeof code.source !== 'string'
         || Buffer.byteLength(code.source) > 16 * 1024)) {
@@ -96,11 +109,12 @@ export function registerInterviewRoutes(
         ...snapshot(typeof project.activeFile === 'string' ? project.activeFile : undefined),
         ...(typeof project.testOutput === 'string' && { testOutput: project.testOutput }),
       } : undefined;
-      const session = active ?? store.create(id, model ?? null, attempt);
+      const session = active ?? store.create(id, context.snapshot ? AI_HELPER_MODEL.id : model ?? null, attempt);
+      const selectedModel = snapshot ? AI_HELPER_MODEL.id : session.model;
       const result = await agent.turn({
         ...((!session.sessionId || snapshot) && { instructions }),
         ...(!session.sessionId && { problem: problemInfo }),
-        sessionId: session.sessionId ?? undefined, model: session.model ?? undefined, message: message.trim(),
+        sessionId: session.sessionId ?? undefined, model: selectedModel ?? undefined, message: message.trim(),
         ...(code && { code: { language: String(code.language), source: String(code.source) } }),
         ...(projectContext && { projectContext }),
       });
@@ -114,7 +128,7 @@ export function registerInterviewRoutes(
           message: result.error || 'Codex CLI did not return a reply.',
         });
       }
-      return store.finish(session, sessionId, message.trim(), result.text.trim(), Boolean(code || projectContext));
+      return store.finish(session, sessionId, message.trim(), result.text.trim(), Boolean(code || projectContext), selectedModel);
     } catch (error) {
       return reply.code(502).send({
         message: error instanceof CodexBridgeError ? error.message : 'Could not read context or complete the conversation turn.',

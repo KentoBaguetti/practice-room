@@ -18,6 +18,7 @@ export function prepareInterviews(db: DatabaseSync) {
     WHERE interview_id = ? ORDER BY id
   `);
   const bind = db.prepare('UPDATE interviews SET codex_session_id = ? WHERE id = ? AND codex_session_id IS NULL');
+  const setModel = db.prepare('UPDATE interviews SET model = ? WHERE id = ?');
   const append = db.prepare('INSERT INTO interview_messages (interview_id, role, text, shared_code) VALUES (?, ?, ?, ?)');
   const remove = db.prepare('DELETE FROM interviews WHERE problem_id = ?');
 
@@ -42,10 +43,11 @@ export function prepareInterviews(db: DatabaseSync) {
       return { ...create.get(problemId, model, attemptId), sessionId: null } as unknown as InterviewSession;
     },
     bind(id: number, sessionId: string) { bind.run(sessionId, id); },
-    finish(session: InterviewSession, sessionId: string, candidate: string, reply: string, sharedCode: boolean) {
+    finish(session: InterviewSession, sessionId: string, candidate: string, reply: string, sharedCode: boolean, model = session.model) {
       db.exec('BEGIN IMMEDIATE');
       try {
         if (!session.sessionId) bind.run(sessionId, session.id);
+        if (model !== session.model) setModel.run(model, session.id);
         append.run(session.id, 'candidate', candidate, Number(sharedCode));
         append.run(session.id, 'interviewer', reply, 0);
         db.exec('COMMIT');
@@ -53,7 +55,7 @@ export function prepareInterviews(db: DatabaseSync) {
         db.exec('ROLLBACK');
         throw error;
       }
-      return view(session);
+      return view({ ...session, model });
     },
     remove(problemId: string) { remove.run(problemId); },
   };

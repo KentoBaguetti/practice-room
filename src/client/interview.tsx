@@ -24,8 +24,9 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
   const [issue, setIssue] = useState('');
   const log = useRef<HTMLOListElement>(null);
   const active = workspace?.interview;
+  const fixedModel = workspace?.fixedModel;
   const model = modelChoice === ':custom' ? customModel.trim() : modelChoice;
-  const validModel = modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
+  const validModel = Boolean(fixedModel) || modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
 
   useEffect(() => {
     if (!shown || workspace) return;
@@ -62,7 +63,7 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
         method: 'POST',
         body: JSON.stringify({
           interviewId: active?.id ?? null,
-          model: !active || action === 'new' ? model || undefined : undefined,
+          model: !fixedModel && (!active || action === 'new') ? model || undefined : undefined,
           ...(action === 'send' && { message, ...(shareContext && (project ? { project } : { code })) }),
         }),
       });
@@ -96,14 +97,14 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
       )}
       {workspace && <>
         <div className="interview-settings">
-          <label>{active ? 'Model for a new ' + conversation : role + ' model'}
+          {fixedModel ? <p className="quiet">{fixedModel.name}</p> : <label>{active ? 'Model for a new ' + conversation : role + ' model'}
             <select value={modelChoice} disabled={Boolean(pending)} onChange={(event) => setModelChoice(event.target.value)}>
               <option value="">Codex default</option>
               {workspace.models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
               <option value=":custom">Enter a model ID</option>
             </select>
-          </label>
-          {modelChoice === ':custom' && <label>Model ID
+          </label>}
+          {!fixedModel && modelChoice === ':custom' && <label>Model ID
             <input value={customModel} disabled={Boolean(pending)} maxLength={100} onChange={(event) => setCustomModel(event.target.value)} />
           </label>}
           {active && <button type="button" disabled={Boolean(pending) || !validModel}
