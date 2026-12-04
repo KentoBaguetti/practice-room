@@ -6,7 +6,7 @@ Mode: Operate. Desktop coding takes priority. Apply the system to the library, i
 
 THESIS: Organize the interface around the file currently being edited and the next action the user can take.
 
-OWN-WORLD: Near-black toolbars and editor, a dotted notebook canvas around solid neutral gray panels in both themes, bright neutral primary actions and cool blue for focus and current selection, and straight rules between tools. San Francisco carries controls and copy.
+OWN-WORLD: Off-white toolbars and a light editor in Light, near-black toolbars and a dark editor in Dark, a dotted notebook canvas around solid neutral gray panels in both themes, bright neutral primary actions and cool blue for focus and current selection, and straight rules between tools. San Francisco carries controls and copy.
 
 STORY: Pick from the library index, read the brief, write code, run it, and inspect the output without leaving the workbench.
 
