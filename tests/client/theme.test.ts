@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { applyTheme, loadTheme, saveTheme } from '../../src/client/theme.ts';
+import { applyTheme, loadTheme, observeResolvedTheme, saveTheme } from '../../src/client/theme.ts';
 
 test('uses the system theme by default and saves a light or dark override', (t) => {
   const originalWindow = Object.getOwnPropertyDescriptor(globalThis, 'window');
@@ -45,4 +45,49 @@ test('uses the system theme by default and saves a light or dark override', (t) 
   assert.equal(loadTheme(), 'system');
   saveTheme('dark');
   assert.equal(dataset.theme, 'dark');
+});
+
+test('observes explicit overrides and system changes and removes listeners on cleanup', (t) => {
+  const dataset: Record<string, string> = {};
+  const system = Object.assign(new EventTarget(), { matches: false });
+  let notifyThemeChange: (() => void) | undefined;
+  class ThemeObserver {
+    constructor(notify: () => void) { notifyThemeChange = notify; }
+    observe() {}
+    disconnect() { notifyThemeChange = undefined; }
+  }
+  const globals = {
+    window: { matchMedia: () => system },
+    document: { documentElement: { dataset } },
+    MutationObserver: ThemeObserver,
+  };
+  for (const [name, value] of Object.entries(globals)) {
+    const original = Object.getOwnPropertyDescriptor(globalThis, name);
+    Object.defineProperty(globalThis, name, { configurable: true, value });
+    t.after(() => {
+      if (original) Object.defineProperty(globalThis, name, original);
+      else Reflect.deleteProperty(globalThis, name);
+    });
+  }
+
+  const themes: string[] = [];
+  const stop = observeResolvedTheme((theme) => themes.push(theme));
+  assert.equal(themes.at(-1), 'light');
+  system.matches = true;
+  system.dispatchEvent(new Event('change'));
+  assert.equal(themes.at(-1), 'dark');
+  applyTheme('light');
+  notifyThemeChange?.();
+  assert.equal(themes.at(-1), 'light');
+  system.dispatchEvent(new Event('change'));
+  assert.equal(themes.at(-1), 'light');
+  applyTheme('system');
+  notifyThemeChange?.();
+  assert.equal(themes.at(-1), 'dark');
+
+  stop();
+  assert.equal(notifyThemeChange, undefined);
+  system.matches = false;
+  system.dispatchEvent(new Event('change'));
+  assert.equal(themes.at(-1), 'dark');
 });

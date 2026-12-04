@@ -21,7 +21,7 @@
   --chrome-quiet: #bebfc5;
   --chrome-accent: #aac3ff;
   --chrome-line: #434348;
-  --editor-bg: #1e1e1e;
+  --editor-bg: light-dark(#fffffe, #1e1e1e);
   --good: light-dark(#255d45, #9bd5af);
   --bad: light-dark(#9a2348, #ffadc3);
   --selected-line: light-dark(#8399c5, #657eae);
@@ -217,7 +217,7 @@ button.danger:hover:not(:disabled) { background: #81203e; }
   grid-template-rows: minmax(180px, 1fr) 10px clamp(180px, var(--results-height, 37%), calc(100% - 190px));
 }
 .workbench[data-results-open="false"] { grid-template-rows: minmax(0, 1fr) var(--collapsed-divider); }
-.editor-shell { color-scheme: dark; display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--editor-bg); color: var(--chrome-ink); }
+.editor-shell { display: flex; flex-direction: column; min-width: 0; min-height: 0; background: var(--editor-bg); color: var(--ink); }
 .pane-divider {
   display: grid; place-items: center; position: relative; background: var(--recessed);
   outline: none; touch-action: none; user-select: none;
@@ -231,6 +231,7 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .pane-divider:is(:focus-visible, [data-active="true"])::after { background: var(--accent); }
 .pane-divider:focus-visible { outline: 2px solid var(--accent); outline-offset: -2px; }
 .editor-bar {
+  color-scheme: dark; color: var(--chrome-ink);
   display: flex; align-items: center; flex-wrap: wrap; justify-content: space-between; gap: .45rem 1rem;
   min-height: 46px; padding: .55rem .82rem; background: var(--chrome); border-bottom: 1px solid var(--chrome-line); font-size: .88rem;
 }

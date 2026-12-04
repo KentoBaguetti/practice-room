@@ -7,6 +7,7 @@ import EditorWorker from 'monaco-editor/editor/editor.worker.js?worker';
 
 import { languages } from '../domain.ts';
 import type { Language } from '../domain.ts';
+import { observeResolvedTheme } from './theme.ts';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
@@ -21,10 +22,10 @@ export function Editor({ initialValue, language, onChange, label, readOnly = fal
 
   useEffect(() => {
     if (!target.current) return;
+    const stopTheme = observeResolvedTheme((theme) => monaco.editor.setTheme(theme === 'dark' ? 'vs-dark' : 'vs'));
     const model = monaco.editor.createModel(initial.current, language);
     const editor = monaco.editor.create(target.current, {
       model,
-      theme: 'vs-dark',
       automaticLayout: true,
       ariaLabel: label ?? (language === 'plaintext' ? 'Text editor' : languages[language].label + ' solution'),
       fontFamily: 'SFMono-Regular, Consolas, monospace',
@@ -39,6 +40,7 @@ export function Editor({ initialValue, language, onChange, label, readOnly = fal
     instance.current = editor;
     const subscription = model.onDidChangeContent(() => onEdit.current(model.getValue()));
     return () => {
+      stopTheme();
       subscription.dispose();
       instance.current = null;
       editor.dispose();
