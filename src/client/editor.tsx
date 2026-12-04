@@ -10,33 +10,6 @@ import type { Language } from '../domain.ts';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
-monaco.editor.defineTheme('practice-room', {
-  base: 'vs-dark',
-  inherit: true,
-  rules: [
-    { token: 'keyword', foreground: 'C4AFE8' },
-    { token: 'string', foreground: 'B8D496' },
-    { token: 'comment', foreground: 'A6A0AF' },
-    { token: 'number', foreground: '8AC8ED' },
-  ],
-  colors: {
-    'editor.background': '#151517',
-    'editor.foreground': '#F4F4F5',
-    'editor.lineHighlightBackground': '#242427',
-    'editorLineNumber.foreground': '#ABADB4',
-    'editorLineNumber.activeForeground': '#F5F5F5',
-    'editorCursor.foreground': '#AAC3FF',
-    'editor.selectionBackground': '#314365',
-    'editor.inactiveSelectionBackground': '#2D2D32',
-    'editorBracketHighlight.foreground1': '#AAC3FF',
-    'editorBracketHighlight.foreground2': '#C4AFE8',
-    'editorBracketHighlight.foreground3': '#91D2CD',
-    'editorBracketHighlight.foreground4': '#AAC3FF',
-    'editorBracketHighlight.foreground5': '#C4AFE8',
-    'editorBracketHighlight.foreground6': '#91D2CD',
-  },
-});
-
 export function Editor({ initialValue, language, onChange, label, readOnly = false }: {
   initialValue: string; language: Language | 'plaintext'; onChange: (value: string) => void; label?: string; readOnly?: boolean;
 }) {
@@ -51,7 +24,7 @@ export function Editor({ initialValue, language, onChange, label, readOnly = fal
     const model = monaco.editor.createModel(initial.current, language);
     const editor = monaco.editor.create(target.current, {
       model,
-      theme: 'practice-room',
+      theme: 'vs-dark',
       automaticLayout: true,
       ariaLabel: label ?? (language === 'plaintext' ? 'Text editor' : languages[language].label + ' solution'),
       fontFamily: 'SFMono-Regular, Consolas, monospace',

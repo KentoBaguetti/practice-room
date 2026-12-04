@@ -19,7 +19,7 @@ colors:
   chrome-quiet: "#bebfc5"
   chrome-accent: "#aac3ff"
   chrome-divider: "#434348"
-  editor: "#151517"
+  editor: "#1e1e1e"
   success: "light-dark(#255d45, #9bd5af)"
   error: "light-dark(#9a2348, #ffadc3)"
   run: "#304b44"
@@ -108,7 +108,7 @@ An ink toolbar anchors the interface, with neutral gray surfaces for reading, br
 ## Colors
 
 - **Adaptive grayscale** gives primary actions contrast in each theme. **Cool blue** identifies the selected destination and keyboard focus.
-- **Ink chrome** anchors the header and editor toolbar. The editor uses a slightly deeper tone and its own syntax colors across all three theme choices.
+- **Ink chrome** anchors the header and editor toolbar. The editor uses Monaco’s Visual Studio Dark theme across all three app theme choices.
 - **Canvas and paper dots** create the 16 px notebook grid. **Surface and recessed** give reading areas and secondary controls solid backgrounds. The System, Light, and Dark choices apply to the surrounding interface.
 - **Success and error** communicate outcomes with readable text. Difficulty and progress also retain their text labels.
 
