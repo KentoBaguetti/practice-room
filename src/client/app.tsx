@@ -5,6 +5,8 @@ import { ClassCase } from './class-case.tsx';
 import { CodebaseScreen } from './codebase.tsx';
 import { ImportScreen } from './import.tsx';
 import { InterviewPanel } from './interview.tsx';
+import { matchesLibraryFilters, questionFamilies } from './library-filters.ts';
+import type { QuestionFamily } from './library-filters.ts';
 import { PaneDivider } from './pane-divider.tsx';
 import { SettingsScreen } from './settings.tsx';
 import { saveTheme } from './theme.ts';
@@ -65,6 +67,7 @@ function Header({ onLibrary, onSettings, activePage, wide }: {
 
 function Library({ open, startImport }: { open: (id: string) => void; startImport: () => void }) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
+  const [family, setFamily] = useState<QuestionFamily | ''>('');
   const [topic, setTopic] = useState('');
   const [progress, setProgress] = useState('');
   const [sort, setSort] = useState<keyof typeof sortOptions>('default');
@@ -144,9 +147,12 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
     return () => { active = false; };
   }, [attempt]);
   const topics = [...new Set(problems?.flatMap((problem) => problem.topics))].sort();
-  const filtered = problems?.filter((item) =>
-    (!topic || item.topics.includes(topic)) && (!progress || item.progress === progress),
-  );
+  const filtered = problems?.filter((item) => matchesLibraryFilters(item, { family, topic, progress }));
+  const activeFilters = [
+    { id: 'library-family', label: 'Question family', value: family ? questionFamilies[family] : '', clear: () => setFamily('') },
+    { id: 'library-topic', label: 'Topic', value: topic, clear: () => setTopic('') },
+    { id: 'library-progress', label: 'Progress', value: progress, clear: () => setProgress('') },
+  ].filter(({ value }) => value);
   if (sort !== 'default') {
     filtered?.sort((a, b) => {
       const difficulty = problemDifficulties.indexOf(a.difficulty) - problemDifficulties.indexOf(b.difficulty);
@@ -200,23 +206,64 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
         ) : !filtered ? <p role="status">Loading problems…</p> : (
           <>
             <div className="library-index">
-              <aside className="filters" aria-label="Library filters">
-                <h2>Filter problems</h2>
-                <label>Topic<select value={topic} onChange={(event) => setTopic(event.target.value)}>
-                  <option value="">All topics</option>
-                  {topics.map((name) => <option key={name}>{name}</option>)}
-                </select></label>
-                <label>Progress<select value={progress} onChange={(event) => setProgress(event.target.value)}>
-                  <option value="">Any progress</option>
-                  {problemProgressOptions.map((state) => <option key={state}>{state}</option>)}
-                </select></label>
-                <label>Sort by<select value={sort} onChange={(event) => {
-                  const option = event.target.value;
-                  if (Object.hasOwn(sortOptions, option)) setSort(option as keyof typeof sortOptions);
-                }}>
-                  {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                </select></label>
-              </aside>
+              <div className="library-toolbar">
+                <div className="library-controls" role="group" aria-label="Library filters and sorting">
+                  <div className="library-family">
+                    <label htmlFor="library-family">Question family</label>
+                    <select id="library-family" value={family} onChange={(event) => {
+                      const value = event.target.value;
+                      setFamily(Object.hasOwn(questionFamilies, value) ? value as QuestionFamily : '');
+                    }}>
+                      <option value="">All families</option>
+                      <option value="algorithms">{questionFamilies.algorithms}</option>
+                      <option value="class">{questionFamilies.class}</option>
+                      <optgroup label="Codebase">
+                        <option value="codebase">{questionFamilies.codebase}</option>
+                        <option value="ai-assisted">{questionFamilies['ai-assisted']}</option>
+                      </optgroup>
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="library-topic">Topic</label>
+                    <select id="library-topic" value={topic} onChange={(event) => setTopic(event.target.value)}>
+                      <option value="">All topics</option>
+                      {topics.map((name) => <option key={name}>{name}</option>)}
+                    </select>
+                  </div>
+                  <div>
+                    <label htmlFor="library-progress">Progress</label>
+                    <select id="library-progress" value={progress} onChange={(event) => setProgress(event.target.value)}>
+                      <option value="">Any progress</option>
+                      {problemProgressOptions.map((state) => <option key={state}>{state}</option>)}
+                    </select>
+                  </div>
+                  <div className="library-sort">
+                    <label htmlFor="library-sort">Sort by</label>
+                    <select id="library-sort" value={sort} onChange={(event) => {
+                      const option = event.target.value;
+                      if (Object.hasOwn(sortOptions, option)) setSort(option as keyof typeof sortOptions);
+                    }}>
+                      {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </div>
+                </div>
+                {activeFilters.length > 0 && (
+                  <div className="library-active-filters" role="group" aria-label="Active filters">
+                    {activeFilters.map(({ id, label, value, clear }) => (
+                      <button className="filter-chip" key={id} aria-label={`Remove ${label.toLowerCase()} filter: ${value}`} onClick={() => {
+                        document.getElementById(id)?.focus();
+                        clear();
+                      }}>
+                        <span>{value}</span><span aria-hidden="true">×</span>
+                      </button>
+                    ))}
+                    <button className="plain" onClick={() => {
+                      document.getElementById(activeFilters[0].id)?.focus();
+                      activeFilters.forEach(({ clear }) => clear());
+                    }}>Clear filters</button>
+                  </div>
+                )}
+              </div>
               <section className="records" aria-label="Problems">
                 <div className="index-heading">
                   <p role="status">{filtered.length === problems?.length ? filtered.length : filtered.length + ' of ' + problems?.length} {problems?.length === 1 ? 'problem' : 'problems'}</p>
@@ -255,8 +302,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
                 ))}
                 {!filtered.length && <div className="empty">
                   <p>{problems?.length ? 'No problems match these filters.' : 'Import a problem to get started.'}</p>
-                  {problems?.length ? <button onClick={() => { setTopic(''); setProgress(''); }}>Clear filters</button>
-                    : <button onClick={startImport}>Import a problem</button>}
+                  {!problems?.length && <button onClick={startImport}>Import a problem</button>}
                 </div>}
               </section>
             </div>
