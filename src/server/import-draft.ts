@@ -4,6 +4,7 @@ import { isFunctionParameterType, problemDifficulties, suppliedParameterGuide, s
 import type { ClassSignature, FunctionParameter, FunctionSignature, FunctionValueType } from '../domain.ts';
 import { MAX_CLASS_METHODS, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature } from '../import-domain.ts';
 import type { ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
+import { normalizeTopics } from '../problem-topics.ts';
 import { matchesType, validArguments } from './function-values.ts';
 import type { SeedProblem } from './problems.ts';
 import { classSequence, invalidClassReturn } from './class-values.ts';
@@ -189,7 +190,7 @@ export function parseProblemDraft(value: unknown): ProblemDraft {
     outputFormat: stringField(draft.outputFormat, 'Output description', 4096).trim(),
     difficulty, format, signature, classSignature,
     companies: draft.companies === undefined ? [] : parseCompanies(draft.companies),
-    topics: strings(draft.topics, 'Topics', 8, 48),
+    topics: normalizeTopics(strings(draft.topics, 'Topics', 8, 48)),
     constraints: strings(draft.constraints, 'Constraints', 12, 300),
     cases: draft.cases.map((entry, index) => parseCase(entry, index, { signature, classSignature })),
   };

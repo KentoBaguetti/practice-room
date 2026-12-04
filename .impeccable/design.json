@@ -357,8 +357,8 @@
     },
     "breakpoints": [
       {
-        "name": "library-filter-rail",
-        "value": "1000px"
+        "name": "library-filter-stack",
+        "value": "690px"
       },
       {
         "name": "codebase-helper-column",

@@ -4,6 +4,7 @@ import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { FunctionSignature, Language, LibrarySettings, Problem, ProblemSummary, RunBatchResult, RunnerAvailability } from '../domain.ts';
+import { normalizeTopics } from '../problem-topics.ts';
 import { findProblem as findSeedProblem, problems } from './problems.ts';
 import type { SeedProblem } from './problems.ts';
 import { compileCpp, runPythonProject, runnerAvailability, runSolution } from './runner.ts';
@@ -106,7 +107,7 @@ export function createApp(options: Options) {
     const format = problem.starterProject ? 'codebase'
       : problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
     return {
-      id, title, difficulty, topics, companies: store.companies(id), format,
+      id, title, difficulty, topics: normalizeTopics(topics), companies: store.companies(id), format,
       progress: problem.starterProject && store.codebaseAttempts(id).length ? 'In progress' : store.progress(id),
       ...(problem.starterProject?.aiAssisted === true && { aiAssisted: true }),
       ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),

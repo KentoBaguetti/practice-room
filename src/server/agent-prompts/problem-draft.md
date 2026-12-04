@@ -20,7 +20,8 @@ Return a single JSON object with these fields:
 | --- | --- |
 | `title`, `statement`, `inputFormat`, `outputFormat` | Strings |
 | `difficulty` | `"Easy"`, `"Medium"`, or `"Hard"` |
-| `topics`, `constraints` | Arrays of strings |
+| `topics` | Up to eight distinct topic labels. Use shared labels such as Arrays, Graphs, Hash maps, Breadth-first search, and Depth-first search when relevant. |
+| `constraints` | Array of strings |
 | `format` | `"function"`, `"stdio"`, or `"class"` |
 | `signature` | `null` unless `format` is `"function"`. Otherwise an object with `name`, `parameters` (an array of objects with `name` and `type`), and `returnType` |
 | `classSignature` | `null` unless `format` is `"class"`. Otherwise an object with `name`, `constructorParameters` (an array of parameter objects), and `methods` (an array of objects with `name`, `parameters`, and `returnType`) |
