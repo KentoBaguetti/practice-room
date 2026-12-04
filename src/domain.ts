@@ -123,14 +123,21 @@ export interface ProblemSummary {
   supportedLanguages?: Language[];
 }
 
-export interface Problem extends ProblemSummary {
+export const MAX_PROBLEM_CASES = 100;
+
+export interface ProblemCaseState {
+  examples: Example[];
+  testCount: number;
+  caseCount: number;
+  unapprovedGeneratedCount: number;
+}
+
+export interface Problem extends ProblemSummary, ProblemCaseState {
   statement: string;
   inputFormat: string;
   outputFormat: string;
   constraints: string[];
-  examples: Example[];
   starter: string;
-  testCount: number;
   signature?: FunctionSignature;
   classSignature?: ClassSignature;
 }

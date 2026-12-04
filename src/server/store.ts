@@ -1,8 +1,11 @@
-import type { CodebaseAttempt } from '../domain.ts';
+import { MAX_PROBLEM_CASES } from '../domain.ts';
+import type { CodebaseAttempt, Example } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
 import { openQuestionBank, questionDirectory } from './question-bank.ts';
 import { legacyQuestions } from './legacy-question-bank.ts';
+import { findProblem } from './problems.ts';
+import { judgingCases, problemCaseCount } from './problem-cases.ts';
 import type { SeedProblem } from './problems.ts';
 import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
 
@@ -201,13 +204,41 @@ export function openStore(path: string) {
     },
     approveExamples(id: string) {
       const file = bank.get(id);
-      const problem = file?.problem;
-      if (file && problem?.examples.length && problem.testCases?.length === 0) {
-        bank.write({ ...file, problem: { ...problem, testCases: problem.examples } }, true);
-      }
+      if (!file) return;
+      const { problem, generatedExamples } = file;
+      const approveOriginal = problem?.examples.length && problem.testCases?.length === 0;
+      if (!approveOriginal && !generatedExamples?.some(({ approved }) => !approved)) return;
+      bank.write({
+        ...file,
+        ...(approveOriginal && { problem: { ...problem, testCases: problem.examples } }),
+        ...(generatedExamples && { generatedExamples: generatedExamples.map((example) => ({ ...example, approved: true })) }),
+      }, true);
+    },
+    addGeneratedExamples(id: string, examples: Example[]) {
+      const file = bank.get(id);
+      const problem = file?.problem ?? findProblem(id);
+      if (!problem || problem.starterProject) return false;
+      const generated = file?.generatedExamples ?? [];
+      if (problemCaseCount(problem) + generated.length + examples.length > MAX_PROBLEM_CASES) return false;
+      bank.write({
+        ...(file ?? { version: 1, id, companies: [] }),
+        generatedExamples: [...generated, ...examples.map(({ input, output }) => ({ input, output, approved: false }))],
+      }, Boolean(file));
+      return true;
+    },
+    unapprovedGeneratedCount(id: string) {
+      return bank.get(id)?.generatedExamples?.filter(({ approved }) => !approved).length ?? 0;
     },
     getProblem(id: string): SeedProblem | undefined {
-      return bank.get(id)?.problem;
+      const file = bank.get(id);
+      const problem = file?.problem ?? findProblem(id);
+      if (!problem || !file?.generatedExamples?.length) return problem;
+      const examples = file.generatedExamples.map(({ input, output }) => ({ input, output }));
+      return {
+        ...problem,
+        examples: [...problem.examples, ...examples],
+        testCases: [...judgingCases(problem), ...examples.filter((_, i) => file.generatedExamples?.[i].approved)],
+      };
     },
     isDeletedSeed(id: string) {
       return Boolean(deletedSeed.get(id));

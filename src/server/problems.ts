@@ -10,7 +10,7 @@ export interface StarterProject {
   testFramework?: 'python-unittest';
 }
 
-export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'supportedLanguages'> {
+export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'caseCount' | 'unapprovedGeneratedCount' | 'supportedLanguages'> {
   hidden: Example[];
   testCases?: Example[];
   starters: Partial<Record<Language, string>>;

@@ -10,8 +10,8 @@ import type { QuestionFamily } from './library-filters.ts';
 import { PaneDivider } from './pane-divider.tsx';
 import { SettingsScreen } from './settings.tsx';
 import { saveTheme } from './theme.ts';
-import { functionArgumentExample, isLanguage, languages, problemDifficulties, problemProgressOptions, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { CodebaseWorkspace, Language, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import { MAX_PROBLEM_CASES, functionArgumentExample, isLanguage, languages, problemDifficulties, problemProgressOptions, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
+import type { CodebaseWorkspace, Language, ProblemCaseState, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 import { hasTopic, normalizeTopics, topicKey } from '../problem-topics.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
@@ -354,7 +354,13 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
 function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
   const { signature, classSignature } = problem;
-  const classInputExample = classSignature ? problem.examples[0]?.input ?? JSON.stringify({
+  const [caseState, setCaseState] = useState<ProblemCaseState>(problem);
+  const { examples, testCount, caseCount, unapprovedGeneratedCount } = caseState;
+  const remainingCases = Math.max(0, MAX_PROBLEM_CASES - caseCount);
+  const [generateCount, setGenerateCount] = useState(String(Math.min(5, remainingCases) || 1));
+  const [generationStatus, setGenerationStatus] = useState('');
+  const testList = useRef<HTMLDivElement>(null);
+  const classInputExample = classSignature ? examples[0]?.input ?? JSON.stringify({
     constructorArgs: classSignature.constructorParameters.map(({ type }) => functionArgumentExample(type)),
     calls: classSignature.methods.slice(0, 1).map(({ name, parameters }) => ({
       method: name, args: parameters.map(({ type }) => functionArgumentExample(type)),
@@ -380,18 +386,17 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const latest = useRef(initial);
   const saved = useRef(initial);
   const writes = useRef<Promise<void>>(Promise.resolve());
-  const [example, setExample] = useState(problem.examples.length ? 0 : -1);
+  const [example, setExample] = useState(examples.length ? 0 : -1);
   const [customInput, setCustomInput] = useState('');
   const [singleRun, setSingleRun] = useState<{ example: number; result: RunResult } | null>(null);
   const [batch, setBatch] = useState<RunBatchResult | null>(null);
-  const [testCount, setTestCount] = useState(problem.testCount);
   const selectedResult = batch?.cases[example];
   const result = (singleRun?.example === example ? singleRun.result : undefined) ?? selectedResult?.result;
   const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
   const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
   const [panel, setPanel] = useState<'tests' | 'history' | 'interview'>('tests');
-  const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | null>(null);
+  const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
   const [issue, setIssue] = useState('');
   const [runner, setRunner] = useState<RunnerAvailability | null>(null);
   const [checking, setChecking] = useState(true);
@@ -458,15 +463,49 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     setSaveStatus(value === saved.current ? 'Draft saved' : 'Unsaved changes');
   }
 
-  async function run(action: NonNullable<typeof job>) {
+  async function generateTests(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const count = Number(generateCount);
+    if (job || !Number.isInteger(count) || count < 1 || count > remainingCases) return;
+    setIssue('');
+    setGenerationStatus('');
+    setJob('generate-tests');
+    try {
+      const result = await api<ProblemCaseState & { added: number }>(endpoint + '/generate-tests', {
+        method: 'POST', body: JSON.stringify({ count }),
+      });
+      setCaseState(result);
+      setExample(result.examples.length - result.added);
+      setGenerateCount(String(Math.min(count, MAX_PROBLEM_CASES - result.caseCount) || 1));
+      setBatch(null);
+      setSingleRun(null);
+      setGenerationStatus(result.added + ' of ' + count + ' requested cases added.');
+    } catch (error) {
+      setIssue(errorText(error));
+    } finally {
+      setJob(null);
+    }
+  }
+
+  useEffect(() => {
+    const list = testList.current;
+    const active = list?.querySelector<HTMLButtonElement>('[aria-selected="true"]');
+    if (!list || !active || list.scrollWidth <= list.clientWidth) return;
+    const { left, right } = active.getBoundingClientRect();
+    const bounds = list.getBoundingClientRect();
+    if (left < bounds.left) list.scrollLeft += left - bounds.left - 3;
+    else if (right > bounds.right) list.scrollLeft += right - bounds.right + 3;
+  }, [example, panel, showResults]);
+
+  async function run(action: Exclude<NonNullable<typeof job>, 'generate-tests'>) {
     if (job) return;
     setJob(action);
     setIssue('');
     setShowResults(true);
     try {
       if (action === 'approve-examples') {
-        const approved = await api<{ testCount: number }>(endpoint + '/approve-examples', { method: 'POST' });
-        setTestCount(approved.testCount);
+        const approved = await api<ProblemCaseState>(endpoint + '/approve-examples', { method: 'POST' });
+        setCaseState(approved);
       } else if (action === 'run' || action === 'run-all') {
         setPanel('tests');
         setNewSubmission(null);
@@ -481,7 +520,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
           const firstFailure = results.cases.findIndex(({ passed }) => !passed);
           if (firstFailure >= 0) setExample(firstFailure);
         } else {
-          const input = example < 0 ? customInput : problem.examples[example].input;
+          const input = example < 0 ? customInput : examples[example].input;
           const result = await api<RunResult>(endpoint + '/run' + languageQuery, {
             method: 'POST', body: JSON.stringify({ source, input }),
           });
@@ -502,8 +541,8 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     }
   }
 
-  const chosen = problem.examples[example];
-  const testTabs = [...problem.examples.keys(), -1];
+  const chosen = examples[example];
+  const testTabs = [...examples.keys(), -1];
   const classMismatch = Boolean(classSignature && chosen && result?.status === 'completed'
     && JSON.stringify(result.returnValue) !== JSON.stringify(JSON.parse(chosen.output)));
   const outputLabel = signature ? 'return value' : 'output';
@@ -588,7 +627,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                   <div className="actions" aria-label="Code actions">
                     <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
                       title="Run the selected case or custom input">{job === 'run' ? 'Running…' : 'Run'}</button>
-                    {problem.examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
+                    {examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
                       disabled={cannotRun} title="Run every visible case">
                       {job === 'run-all' ? 'Running all…' : 'Run all'}
                     </button>}
@@ -613,18 +652,29 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
                 </div>
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
-              {panel !== 'interview' && !testCount && <div className="actions test-approval">
-                <p className="quiet">Submit requires approved tests.</p>
-                {problem.examples.length > 0 && (
+              {panel !== 'interview' && (!testCount || unapprovedGeneratedCount > 0) && <div className="actions test-approval">
+                {!testCount && <p className="quiet">Submit requires approved tests.</p>}
+                {examples.length > 0 && (
                   <button disabled={Boolean(navigating || job)} onClick={() => void run('approve-examples')}>
-                    {job === 'approve-examples' ? 'Approving…' : 'Use examples for Submit'}
+                    {job === 'approve-examples' ? 'Approving…' : testCount ? 'Approve generated tests for Submit' : 'Use examples for Submit'}
                   </button>
                 )}
               </div>}
               {panel === 'tests' ? (
                 <div className="test-area">
+                  <form className="case-generation" onSubmit={(event) => void generateTests(event)}>
+                    <label htmlFor="generate-count">Cases to generate</label>
+                    <input id="generate-count" type="number" min={1} max={Math.max(1, remainingCases)} step={1} required
+                      value={generateCount} disabled={Boolean(job) || remainingCases === 0}
+                      onChange={(event) => setGenerateCount(event.target.value)} />
+                    <button type="submit" disabled={Boolean(job) || navigating || remainingCases === 0}>
+                      {job === 'generate-tests' ? 'Generating…' : 'Generate test cases'}
+                    </button>
+                    <span className="quiet">{caseCount} / {MAX_PROBLEM_CASES} cases</span>
+                  </form>
+                  {generationStatus && <p className="quiet case-generation-status" role="status">{generationStatus}</p>}
                   <div className="case-header">
-                    <div className="case-tabs" role="tablist" aria-label="Test cases">
+                    <div ref={testList} className="case-tabs" data-overflow={examples.length > 10} role="tablist" aria-label="Test cases">
                       {testTabs.map((value, index) => {
                         const outcome = batch?.cases[value];
                         const label = value < 0 ? 'Custom input' : 'Case ' + (value + 1);

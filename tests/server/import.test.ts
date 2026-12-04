@@ -88,8 +88,8 @@ test('retains source examples and generates unchecked tests only on explicit req
   assert.equal(exampleWorkspace.problem.testCount, 0);
   assert.deepEqual(exampleWorkspace.problem.examples, [...definition.examples, { input: '[0]', output: '0' }]);
   const approve = { method: 'POST' as const, url: exampleUrl + '/approve-examples', headers };
-  assert.deepEqual((await app.inject(approve)).json(), { testCount: 2 });
-  assert.deepEqual((await app.inject(approve)).json(), { testCount: 2 });
+  assert.equal((await app.inject(approve)).json().testCount, 2);
+  assert.equal((await app.inject(approve)).json().testCount, 2);
   assert.equal((await app.inject({ url: exampleUrl, headers })).json().problem.testCount, 2);
   const approvedSubmission = await app.inject({ method: 'POST', url: exampleUrl + '/submit', headers, payload: { source: '' } });
   assert.equal(approvedSubmission.json().status, 'accepted');
