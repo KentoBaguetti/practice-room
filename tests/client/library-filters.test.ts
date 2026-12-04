@@ -1,6 +1,7 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
 import { matchesLibraryFilters } from '../../src/client/library-filters.ts';
+import { normalizeTopics, topicKey } from '../../src/problem-topics.ts';
 import type { ProblemSummary } from '../../src/domain.ts';
 
 const examples = [
@@ -37,4 +38,24 @@ test('family, topic, and progress must all match when selected', () => {
   assert.equal(matchesLibraryFilters(summary, { ...filters, family: 'algorithms' }), false);
   assert.equal(matchesLibraryFilters(summary, { ...filters, topic: 'Arrays' }), false);
   assert.equal(matchesLibraryFilters(summary, { ...filters, progress: 'Unattempted' }), false);
+});
+
+test('lists equivalent topics once and matches every alias with the same filter', () => {
+  const topics = [
+    'Array', 'Arrays', ' array ', 'Hash Table', 'Hash Map', 'Hash maps',
+    'Graph', 'Graphs', 'Breadth-First Search', 'breadth first search', 'BFS',
+    'Depth-First Search', 'DFS', 'Binary Tree', 'Binary Trees',
+    'Two Pointers', 'two  pointers', 'Stack', 'Monotonic Stack', 'Matrix',
+  ];
+
+  assert.deepEqual(normalizeTopics(topics), [
+    'Arrays', 'Hash maps', 'Graphs', 'Breadth-first search', 'Depth-first search',
+    'Binary trees', 'Two Pointers', 'Stacks', 'Monotonic Stack', 'Matrix',
+  ]);
+
+  const problem = { format: 'function', topics: ['Array', 'two pointers'], progress: 'Solved' } as const;
+  const filters = { family: 'algorithms', progress: 'Solved' } as const;
+  for (const topic of ['Arrays', 'Two Pointers']) {
+    assert.equal(matchesLibraryFilters({ ...problem, topics: [...problem.topics] }, { ...filters, topic: topicKey(topic) }), true);
+  }
 });

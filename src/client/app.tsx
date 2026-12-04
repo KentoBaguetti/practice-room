@@ -12,6 +12,7 @@ import { SettingsScreen } from './settings.tsx';
 import { saveTheme } from './theme.ts';
 import { functionArgumentExample, isLanguage, languages, problemDifficulties, problemProgressOptions, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { CodebaseWorkspace, Language, ProblemSummary, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import { hasTopic, normalizeTopics, topicKey } from '../problem-topics.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const verdicts = {
@@ -100,7 +101,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
       await api('/problems/' + encodeURIComponent(pendingDelete.id), { method: 'DELETE' });
       const remaining = problems?.filter(({ id }) => id !== pendingDelete.id) ?? [];
       setProblems(remaining);
-      if (topic && !remaining.some(({ topics }) => topics.includes(topic))) setTopic('');
+      if (topic && !remaining.some(({ topics }) => hasTopic(topics, topic))) setTopic('');
       deleteDialog.current?.close();
       libraryTitle.current?.focus();
       setLibraryStatus(pendingDelete.title + ' deleted.');
@@ -146,11 +147,13 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
     );
     return () => { active = false; };
   }, [attempt]);
-  const topics = [...new Set(problems?.flatMap((problem) => problem.topics))].sort();
+  const topics = normalizeTopics(problems?.flatMap((problem) => problem.topics) ?? [])
+    .sort((a, b) => a.localeCompare(b));
+  const selectedTopic = topics.find((name) => topicKey(name) === topic);
   const filtered = problems?.filter((item) => matchesLibraryFilters(item, { family, topic, progress }));
   const activeFilters = [
     { id: 'library-family', label: 'Question family', value: family ? questionFamilies[family] : '', clear: () => setFamily('') },
-    { id: 'library-topic', label: 'Topic', value: topic, clear: () => setTopic('') },
+    { id: 'library-topic', label: 'Topic', value: selectedTopic, clear: () => setTopic('') },
     { id: 'library-progress', label: 'Progress', value: progress, clear: () => setProgress('') },
   ].filter(({ value }) => value);
   if (sort !== 'default') {
@@ -227,7 +230,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
                     <label htmlFor="library-topic">Topic</label>
                     <select id="library-topic" value={topic} onChange={(event) => setTopic(event.target.value)}>
                       <option value="">All topics</option>
-                      {topics.map((name) => <option key={name}>{name}</option>)}
+                      {topics.map((name) => <option key={name} value={topicKey(name)}>{name}</option>)}
                     </select>
                   </div>
                   <div>

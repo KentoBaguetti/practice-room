@@ -7,6 +7,7 @@ import { test } from 'node:test';
 import { MAX_IMPORT_BYTES } from '../../src/import-domain.ts';
 import type { ProblemDraft } from '../../src/import-domain.ts';
 import { createApp } from '../../src/server/app.ts';
+import { openStore } from '../../src/server/store.ts';
 
 const host = '127.0.0.1:4174';
 const headers = { host, origin: 'http://' + host };
@@ -384,4 +385,38 @@ test('retries an all-duplicate batch and drops duplicates within fresh generated
     { input: '[3]', output: '6', origin: 'generated', visibility: 'sample', approved: false },
   ]);
   assert.equal(attempts, 2);
+});
+
+test('publishes canonical topics for legacy problems and new imports', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-topics-'));
+  const databasePath = join(directory, 'practice.sqlite');
+  const rawTopics = ['Array', 'Arrays', 'hash table', 'Hash Map', 'Two Pointers', 'two pointers'];
+  const normalized = ['Arrays', 'Hash maps', 'Two Pointers'];
+  const store = openStore(databasePath);
+  store.addProblem({
+    id: 'legacy-topics', title: 'Legacy topics', difficulty: 'Easy', statement: 'Try this.',
+    topics: rawTopics, inputFormat: '', outputFormat: '', constraints: [], examples: [], hidden: [],
+    starters: { python: '' },
+  });
+  store.close();
+
+  const { app } = createApp({ databasePath, importAgent: null });
+  t.after(async () => {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const { examples, ...fields } = definition;
+  const created = await app.inject({
+    method: 'POST', url: '/api/import/problems', headers,
+    payload: { ...fields, topics: rawTopics, cases: [] },
+  });
+  assert.equal(created.statusCode, 201, created.body);
+
+  const library = (await app.inject({ url: '/api/problems', headers })).json();
+  for (const id of ['legacy-topics', created.json().id]) {
+    assert.deepEqual(library.find((problem: { id: string }) => problem.id === id)?.topics, normalized);
+    const workspace = await app.inject({ url: '/api/problems/' + id, headers });
+    assert.equal(workspace.statusCode, 200, workspace.body);
+    assert.deepEqual(workspace.json().problem.topics, normalized);
+  }
 });

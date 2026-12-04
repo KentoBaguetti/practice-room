@@ -1,4 +1,5 @@
 import type { ProblemSummary } from '../domain.ts';
+import { hasTopic } from '../problem-topics.ts';
 
 export const questionFamilies = {
   algorithms: 'Data Structures & Algorithms',
@@ -19,7 +20,7 @@ export function matchesLibraryFilters(
   problem: Pick<ProblemSummary, 'format' | 'aiAssisted' | 'topics' | 'progress'>,
   { family, topic, progress }: LibraryFilters,
 ): boolean {
-  if (topic && !problem.topics.includes(topic)) return false;
+  if (topic && !hasTopic(problem.topics, topic)) return false;
   if (progress && problem.progress !== progress) return false;
 
   switch (family) {
