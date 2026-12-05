@@ -8,6 +8,7 @@ import { InterviewPanel } from './interview.tsx';
 import { matchesLibraryFilters, questionFamilies } from './library-filters.ts';
 import type { QuestionFamily } from './library-filters.ts';
 import { PaneDivider } from './pane-divider.tsx';
+import { PracticeTimer } from './practice-timer.tsx';
 import { SettingsScreen } from './settings.tsx';
 import { saveTheme } from './theme.ts';
 import { MAX_PROBLEM_CASES, functionArgumentExample, isLanguage, languages, problemDifficulties, problemProgressOptions, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
@@ -576,11 +577,17 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
     <>
       <Header wide onLibrary={() => void afterSave(leave)} />
       <main className="workspace-page">
-        <div className="page-heading workspace-heading">
-          <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>
-          <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
-          <button className="mobile-problem-toggle" aria-controls="problem-pane" aria-expanded={showProblem}
-            onClick={() => setShowProblem((open) => !open)}>{showProblem ? 'Hide problem' : 'Show problem'}</button>
+        <div className="page-heading workspace-heading question-heading">
+          <div>
+            <h1>{problem.title}</h1>
+            <div className="question-heading-meta">
+              <p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p>
+              <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+              <button className="mobile-problem-toggle" aria-controls="problem-pane" aria-expanded={showProblem}
+                onClick={() => setShowProblem((open) => !open)}>{showProblem ? 'Hide problem' : 'Show problem'}</button>
+            </div>
+          </div>
+          <PracticeTimer problemId={problem.id} />
         </div>
         {runner && !runner.ready && (
           <div className="notice"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>Check runner</button></div>

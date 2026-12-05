@@ -4,6 +4,7 @@ import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace, RunResult } fro
 import { api, errorText } from './api.ts';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
+import { PracticeTimer } from './practice-timer.tsx';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 
@@ -265,30 +266,33 @@ export function CodebaseScreen({ data, header }: {
   return <>
     {header(canLeave)}
     <main className="workspace-page">
-      <div className="workspace-heading">
-        <div>
-          <h1>{problem.title}</h1>
-          <div className="codebase-actions codebase-heading-details">
-            {attempt && <button ref={problemToggle} className="codebase-pane-toggle" aria-expanded={showProblem} aria-controls="codebase-problem"
-              onClick={() => setShowProblem(!showProblem)}>Problem &amp; files</button>}
-            <p className="quiet">{problem.difficulty} · Codebase {problem.aiAssisted && <span className="tag">AI Assisted</span>}</p>
+      <div className="workspace-heading question-heading">
+        <div className="codebase-heading-main">
+          <div>
+            <h1>{problem.title}</h1>
+            <div className="codebase-actions codebase-heading-details">
+              {attempt && <button ref={problemToggle} className="codebase-pane-toggle" aria-expanded={showProblem} aria-controls="codebase-problem"
+                onClick={() => setShowProblem(!showProblem)}>Problem &amp; files</button>}
+              <p className="quiet">{problem.difficulty} · Codebase {problem.aiAssisted && <span className="tag">AI Assisted</span>}</p>
+            </div>
+          </div>
+          <div className="codebase-actions">
+            {attempt && problem.aiAssisted && <button ref={helperToggle} className="codebase-pane-toggle" aria-expanded={helperOpen}
+              aria-controls="codebase-helper" onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
+            {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
+              const next = attempts.find(({ id }) => id === event.target.value);
+              if (next && canLeave()) setAttempt(next);
+            }}>
+              {attempts.map(({ id, revision }, index) => <option value={id} key={id}>
+                {attempts.length - index} · {revision}
+              </option>)}
+            </select></label>}
+            <button className={attempt ? undefined : 'primary'} disabled={loading || action !== null} onClick={newAttempt}>
+              {attempt ? 'New attempt' : 'Start attempt'}
+            </button>
           </div>
         </div>
-        <div className="codebase-actions">
-          {attempt && problem.aiAssisted && <button ref={helperToggle} className="codebase-pane-toggle" aria-expanded={helperOpen}
-            aria-controls="codebase-helper" onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
-          {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
-            const next = attempts.find(({ id }) => id === event.target.value);
-            if (next && canLeave()) setAttempt(next);
-          }}>
-            {attempts.map(({ id, revision }, index) => <option value={id} key={id}>
-              {attempts.length - index} · {revision}
-            </option>)}
-          </select></label>}
-          <button className={attempt ? undefined : 'primary'} disabled={loading || action !== null} onClick={newAttempt}>
-            {attempt ? 'New attempt' : 'Start attempt'}
-          </button>
-        </div>
+        <PracticeTimer problemId={problem.id} />
       </div>
       {issue && <p className="notice" role="alert">{issue}</p>}
       <div className="codebase-layout" style={layoutStyle} data-problem-open={Boolean(attempt && showProblem)}
