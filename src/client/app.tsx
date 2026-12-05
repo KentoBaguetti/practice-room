@@ -38,11 +38,12 @@ const sortOptions = {
 } as const;
 const progressTone = { Unattempted: 'idle', 'In progress': 'draft', Attempted: 'attempted', Solved: 'solved' } as const;
 
-function Header({ onLibrary, onSettings, activePage, wide }: {
+function Header({ onLibrary, onSettings, activePage, wide, timerProblemId }: {
   onLibrary?: () => void;
   onSettings?: () => void;
   activePage?: 'library' | 'settings';
   wide?: boolean;
+  timerProblemId?: string;
 }) {
   return (
     <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
@@ -53,16 +54,19 @@ function Header({ onLibrary, onSettings, activePage, wide }: {
         {onSettings && <button className="plain" aria-current={activePage === 'settings' ? 'page' : undefined}
           onClick={onSettings}>Settings</button>}
       </nav>}
-      <label className="theme-control">Theme
-        <select defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={(event) => {
-          const theme = event.target.value;
-          if (theme === 'system' || theme === 'light' || theme === 'dark') saveTheme(theme);
-        }}>
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
+      <div className="app-bar-tools">
+        <label className="theme-control">Theme
+          <select defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={(event) => {
+            const theme = event.target.value;
+            if (theme === 'system' || theme === 'light' || theme === 'dark') saveTheme(theme);
+          }}>
+            <option value="system">System</option>
+            <option value="light">Light</option>
+            <option value="dark">Dark</option>
+          </select>
+        </label>
+        {timerProblemId && <PracticeTimer problemId={timerProblemId} />}
+      </div>
     </header>
   );
 }
@@ -341,7 +345,7 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
   }, [id, language, selectLanguage]);
 
   if (workspace && 'attempts' in workspace) {
-    return <CodebaseScreen data={workspace} header={(canLeave) => <Header wide onLibrary={() => {
+    return <CodebaseScreen data={workspace} header={(canLeave) => <Header wide timerProblemId={id} onLibrary={() => {
       if (canLeave()) leave();
     }} />} />;
   }
@@ -575,19 +579,13 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
 
   return (
     <>
-      <Header wide onLibrary={() => void afterSave(leave)} />
+      <Header wide timerProblemId={problem.id} onLibrary={() => void afterSave(leave)} />
       <main className="workspace-page">
-        <div className="page-heading workspace-heading question-heading">
-          <div>
-            <h1>{problem.title}</h1>
-            <div className="question-heading-meta">
-              <p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p>
-              <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
-              <button className="mobile-problem-toggle" aria-controls="problem-pane" aria-expanded={showProblem}
-                onClick={() => setShowProblem((open) => !open)}>{showProblem ? 'Hide problem' : 'Show problem'}</button>
-            </div>
-          </div>
-          <PracticeTimer problemId={problem.id} />
+        <div className="page-heading workspace-heading">
+          <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>
+          <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
+          <button className="mobile-problem-toggle" aria-controls="problem-pane" aria-expanded={showProblem}
+            onClick={() => setShowProblem((open) => !open)}>{showProblem ? 'Hide problem' : 'Show problem'}</button>
         </div>
         {runner && !runner.ready && (
           <div className="notice"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>Check runner</button></div>

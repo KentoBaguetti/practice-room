@@ -1,8 +1,9 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useId, useState } from 'react';
 import type { FormEvent } from 'react';
 import { clockSnapshot, durationFromMinutes, formatClock, initialClock, minuteMs, readClock, toggleClock } from './practice-clock.ts';
 
 export function PracticeTimer({ problemId }: { problemId: string }) {
+  const panelId = useId();
   const storageKey = 'practice-room.timer.' + problemId;
   const [clock, setClock] = useState(() => {
     try { return readClock(window.localStorage.getItem(storageKey)); }
@@ -16,8 +17,7 @@ export function PracticeTimer({ problemId }: { problemId: string }) {
   const elapsedText = formatClock(Math.floor(elapsedMs / 1000));
   const remainingText = remainingMs === null ? '' : formatClock(Math.ceil(remainingMs / 1000));
   let notice = '';
-  if (invalidDuration) notice = 'Enter a whole number of minutes.';
-  else if (finished) notice = 'Time’s up.';
+  if (finished) notice = 'Time’s up.';
   else if (warning) notice = warning + (warning === 1 ? ' minute or less left.' : ' minutes or less left.');
 
   useEffect(() => {
@@ -45,45 +45,56 @@ export function PracticeTimer({ problemId }: { problemId: string }) {
     const timestamp = Date.now();
     setNow(timestamp);
     setClock((previous) => toggleClock(previous, timestamp));
+    if (!running) event.currentTarget.hidePopover();
   }
 
+  const readout = countdown ? (invalidDuration ? '–:–' : remainingText) : elapsedText;
   return (
     <section className="practice-timer" aria-label="Practice timer">
-      <form className="practice-timer-controls" onSubmit={toggle}>
-        <div className="practice-timer-readout">
-          <span className="quiet">{countdown ? 'Time left' : 'Elapsed'}</span>
-          <strong role="timer" aria-label={countdown ? 'Time remaining' : 'Elapsed time'}>
-            {countdown ? invalidDuration ? '–:–' : remainingText : elapsedText}
-          </strong>
+      <button className="practice-timer-trigger" type="button" popoverTarget={panelId} data-started={started}
+        data-warning={Boolean(notice)} aria-label="Practice timer" title="Practice timer">
+        <svg viewBox="0 0 20 20" width="18" height="18" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+          <path d="M7.5 2.75h5M10 2.75v2.4m4.55 1.55 1.2-1.2M10 8.5v3.4l2.3 1.35" strokeLinecap="round" strokeLinejoin="round" />
+          <circle cx="10" cy="11.5" r="6.25" />
+        </svg>
+        {started && <span aria-hidden="true">{readout}</span>}
+      </button>
+      <form id={panelId} className="practice-timer-panel" popover="auto" aria-label="Timer controls" onSubmit={toggle}>
+        <div className="segmented practice-timer-modes" role="group" aria-label="Timer mode">
+          <button type="button" aria-pressed={!countdown} disabled={started} onClick={() => setClock({ ...clock, mode: 'up' })}>
+            Stopwatch
+          </button>
+          <button type="button" aria-pressed={countdown} disabled={started} onClick={() => setClock({ ...clock, mode: 'down' })}>
+            Countdown
+          </button>
         </div>
-        <select aria-label="Timer mode" value={clock.mode} disabled={started} onChange={(event) => {
-          const mode = event.target.value === 'down' ? 'down' : 'up';
-          setClock({ ...clock, mode });
-        }}>
-          <option value="up">Count up</option>
-          <option value="down">Countdown</option>
-        </select>
         {countdown && !started && <label className="practice-timer-duration">
-          <input aria-label="Countdown minutes" type="number" required min={1} step={1} aria-invalid={invalidDuration} value={minutes} onChange={(event) => {
+          Minutes
+          <input type="number" required min={1} step={1} aria-invalid={invalidDuration} value={minutes} onChange={(event) => {
             const value = event.target.value;
             setMinutes(value);
             const next = durationFromMinutes(value);
             if (next !== undefined) setClock({ ...clock, durationMs: next });
           }} />
-          <span>min</span>
         </label>}
-        <button type="submit" disabled={invalidDuration}>
-          {running ? 'Pause' : finished ? 'Restart' : started ? 'Resume' : 'Start'}
-        </button>
-        {started && <button type="button" className="plain" onClick={() => {
-          setMinutes(String(clock.durationMs / minuteMs));
-          setClock({ ...clock, elapsedMs: 0, startedAt: null });
-        }}>Reset</button>}
+        <div className="practice-timer-readout">
+          <span className="quiet">{countdown ? 'Time left' : 'Elapsed'}</span>
+          <strong role="timer" aria-label={countdown ? 'Time remaining' : 'Elapsed time'}>{readout}</strong>
+          {countdown && <span className="quiet practice-timer-elapsed" role="timer" aria-label="Elapsed time">Elapsed {elapsedText}</span>}
+        </div>
+        {invalidDuration && <span className="bad" role="status">Enter a whole number of minutes.</span>}
+        {notice && <span className="practice-timer-notice-text" aria-hidden="true">{notice}</span>}
+        <div className="practice-timer-controls">
+          <button className="primary" type="submit" disabled={invalidDuration}>
+            {running ? 'Pause' : finished ? 'Restart' : started ? 'Resume' : countdown ? 'Start countdown' : 'Start stopwatch'}
+          </button>
+          {started && <button type="button" onClick={() => {
+            setMinutes(String(clock.durationMs / minuteMs));
+            setClock({ ...clock, elapsedMs: 0, startedAt: null });
+          }}>Reset</button>}
+        </div>
       </form>
-      <div className="practice-timer-meta">
-        {countdown && <span className="quiet" role="timer" aria-label="Elapsed time">Elapsed {elapsedText}</span>}
-        <span role="status" className={invalidDuration || finished || warning === 1 ? 'bad' : 'practice-timer-warning'}>{notice}</span>
-      </div>
+      <span role="status" className="practice-timer-alert">{notice}</span>
     </section>
   );
 }
