@@ -120,6 +120,8 @@ San Francisco through the platform stack carries headings, navigation, controls,
 
 The library places filters and sorting above the index. Active filters appear as removable chips. The toolbar stacks on narrow screens. Topics read as plain text in each row. The row menu keeps company editing and deletion close to their problem. The single-file workspace pairs a brief with a taller editor and keeps the tests beneath it. Codebase practice can add the helper on the right from 960 px, with an adjustable split below that width. At 760 px and below, codebase attempts start with the problem pane collapsed so the editor is visible. The problem and file tree stack above the workbench when opened. The import review uses two adjacent sections that stack on narrow screens. The primary action starts a manual draft when Codex is unavailable. Settings are grouped in a ruled document.
 
+The optional practice timer opens from an icon in the question header. Its popover groups the Stopwatch and Countdown controls. The header shows elapsed or remaining time after the timer starts.
+
 A click on a divider collapses its pane. The exposed divider restores the previous size on click and supports dragging the pane open.
 
 ## Elevation & Depth
