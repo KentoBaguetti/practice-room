@@ -5,6 +5,7 @@ import { api, errorText } from './api.ts';
 import { CodebaseReview } from './codebase-review.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
+import { formatProjectTestOutput } from './test-output.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 
@@ -28,12 +29,6 @@ const testLabels: Record<RunResult['status'], string> = {
 const caseLabels: Record<ProjectTestCaseResult['status'], string> = {
   passed: 'Passed', failed: 'Failed', error: 'Error', skipped: 'Skipped',
 };
-
-function outputForHelper(result: RunResult) {
-  const output = new TextEncoder().encode([result.message, result.stdout, result.stderr].filter(Boolean).join('\n'));
-  const limit = 16 * 1024;
-  return new TextDecoder().decode(output.length > limit ? output.slice(0, limit - 3) : output);
-}
 
 function FileTree({ files, path = '', selected, open }: {
   files: string[]; path?: string; selected: string | null; open: (file: string) => void;
@@ -94,10 +89,14 @@ export function CodebaseScreen({ data, header }: {
   const [showReview, setShowReview] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [savedRevision, setSavedRevision] = useState(0);
+  const [helperActivity, setHelperActivity] = useState(0);
   const [testResult, setTestResult] = useState<RunResult | null>(null);
+  const [testResultStale, setTestResultStale] = useState(false);
   const [showTests, setShowTests] = useState(false);
   const [testView, setTestView] = useState<'suite' | 'output'>('suite');
-  const [showHelper, setShowHelper] = useState(false);
+  const [showSidePane, setShowSidePane] = useState(false);
+  const [sideTab, setSideTab] = useState<'helper' | 'interviewer'>(() => (problem.aiAssisted ? 'helper' : 'interviewer'));
+  const [revealLine, setRevealLine] = useState<{ path: string; line: number; token: number } | null>(null);
   const [showProblem, setShowProblem] = useState(() => !window.matchMedia(stackedProblem).matches);
   const [sideBySide, setSideBySide] = useState(() => window.matchMedia(wideHelper).matches);
   const [problemSize, setProblemSize] = useState<number>();
@@ -106,14 +105,17 @@ export function CodebaseScreen({ data, header }: {
   const [testsHeight, setTestsHeight] = useState<number>();
   const problemToggle = useRef<HTMLButtonElement>(null);
   const helperToggle = useRef<HTMLButtonElement>(null);
+  const interviewerToggle = useRef<HTMLButtonElement>(null);
   const [issue, setIssue] = useState('');
   const dirty = [...docs.values()].some(({ source, saved }) => source !== saved);
   const active = selected ? docs.get(selected) : undefined;
   const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
-  const helperOpen = problem.aiAssisted === true && showHelper;
-  const helperOnRight = problem.aiAssisted === true && sideBySide;
+  const activeSideTab: 'helper' | 'interviewer' = problem.aiAssisted ? sideTab : 'interviewer';
+  const sidePaneOpen = showSidePane;
+  const sidePaneOnRight = sideBySide;
   const editorGroupHeight = showTests ? 310 : 200;
-  const workbenchMinimum = editorMinimum + (helperOpen && helperOnRight ? helperMinimum + dividerSize : 0);
+  const workbenchMinimum = editorMinimum + (sidePaneOpen && sidePaneOnRight ? helperMinimum + dividerSize : 0);
+  const formattedTestOutput = testResult ? formatProjectTestOutput(testResult, testResultStale) : undefined;
   const layoutStyle = {
     '--codebase-problem-min': problemMinimum + 'px',
     '--codebase-workbench-min': workbenchMinimum + 'px',
@@ -147,6 +149,8 @@ export function CodebaseScreen({ data, header }: {
     setDocs(new Map());
     setClosedFiles([]);
     setTestResult(null);
+    setTestResultStale(false);
+    setRevealLine(null);
     setSelected(null);
     setShowReview(false);
     async function load() {
@@ -219,11 +223,12 @@ export function CodebaseScreen({ data, header }: {
     }
   }
 
-  async function openFile(path: string) {
+  async function openFile(path: string, line?: number) {
     if (!attemptUrl || loading || action) return;
     setShowReview(false);
     if (docs.has(path)) {
       setSelected(path);
+      if (line) setRevealLine((current) => ({ path, line, token: (current?.token ?? 0) + 1 }));
       return;
     }
     setLoading(true);
@@ -233,6 +238,7 @@ export function CodebaseScreen({ data, header }: {
       setDocs((current) => new Map(current).set(path, { source, saved: source }));
       setClosedFiles((current) => current.filter((closed) => closed !== path));
       setSelected(path);
+      if (line) setRevealLine((current) => ({ path, line, token: (current?.token ?? 0) + 1 }));
     } catch (error) {
       setIssue(errorText(error));
     } finally {
@@ -262,6 +268,7 @@ export function CodebaseScreen({ data, header }: {
       setShowTests(true);
       setTestView('output');
       setTestResult(null);
+      setTestResultStale(false);
     }
     try {
       for (const [path, document] of docs) {
@@ -287,11 +294,20 @@ export function CodebaseScreen({ data, header }: {
   }
 
   function editFile(path: string, source: string) {
-    setTestResult(null);
+    if (testResult) setTestResultStale(true);
     setDocs((current) => {
       const document = current.get(path);
       return document ? new Map(current).set(path, { ...document, source }) : current;
     });
+  }
+
+  function toggleSideTab(tab: 'helper' | 'interviewer') {
+    if (sidePaneOpen && activeSideTab === tab) {
+      setShowSidePane(false);
+    } else {
+      setSideTab(tab);
+      setShowSidePane(true);
+    }
   }
 
   return <>
@@ -308,8 +324,12 @@ export function CodebaseScreen({ data, header }: {
         </div>
         <div className="codebase-actions">
           <button disabled={exporting} onClick={() => void exportExercise()}>{exporting ? 'Exporting…' : 'Export exercise'}</button>
-          {attempt && problem.aiAssisted && <button ref={helperToggle} className="codebase-pane-toggle" aria-expanded={helperOpen}
-            aria-controls="codebase-helper" onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
+          {attempt && problem.aiAssisted && <button ref={helperToggle} className="codebase-pane-toggle"
+            aria-expanded={sidePaneOpen && activeSideTab === 'helper'} aria-controls="codebase-helper"
+            onClick={() => toggleSideTab('helper')}>AI Helper</button>}
+          {attempt && <button ref={interviewerToggle} className="codebase-pane-toggle"
+            aria-expanded={sidePaneOpen && activeSideTab === 'interviewer'} aria-controls="codebase-helper"
+            onClick={() => toggleSideTab('interviewer')}>Interviewer</button>}
           {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
             const next = attempts.find(({ id }) => id === event.target.value);
             if (next && canLeave()) setAttempt(next);
@@ -325,7 +345,7 @@ export function CodebaseScreen({ data, header }: {
       </div>
       {issue && <p className="notice" role="alert">{issue}</p>}
       <div className="codebase-layout" style={layoutStyle} data-problem-open={Boolean(attempt && showProblem)}
-        data-helper-side={helperOpen && helperOnRight}>
+        data-helper-side={sidePaneOpen && sidePaneOnRight}>
         <aside id="codebase-problem" className="prompt codebase-problem" aria-labelledby="codebase-problem-heading" hidden={Boolean(attempt && !showProblem)}>
           <div className="codebase-problem-brief">
             <div className="codebase-pane-heading">
@@ -335,17 +355,23 @@ export function CodebaseScreen({ data, header }: {
                 problemToggle.current?.focus();
               }}>×</button>}
             </div>
-            <p>{problem.statement}</p>
+            <p className="problem-statement">{problem.statement}</p>
+            {problem.inputFormat && <><h3>Input</h3><p>{problem.inputFormat}</p></>}
+            {problem.outputFormat && <><h3>Output</h3><p>{problem.outputFormat}</p></>}
+            {problem.constraints && problem.constraints.length > 0 && <>
+              <h3>Constraints</h3>
+              <ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
+            </>}
           </div>
           {files.length > 0 && <nav className="project-files" aria-labelledby="project-files-heading">
             <h3 id="project-files-heading">Project files</h3>
-            <FileTree files={files} selected={selected} open={openFile} />
+            <FileTree files={files} selected={selected} open={(path) => void openFile(path)} />
           </nav>}
         </aside>
         {attempt && <PaneDivider orientation="vertical" label="problem and files pane" controls="codebase-problem"
           minimum={problemMinimum} otherMinimum={workbenchMinimum} onResize={setProblemSize} collapsed={!showProblem}
           onToggle={() => setShowProblem((open) => !open)} />}
-        {attempt && <div className="codebase-workbench" data-helper-open={problem.aiAssisted ? helperOpen : undefined} data-helper-side={helperOnRight}>
+        {attempt && <div className="codebase-workbench" data-helper-open={sidePaneOpen} data-helper-side={sidePaneOnRight}>
           <div className="codebase-editor-group" data-tests-open={problem.canRunTests ? showTests : undefined}>
             <div className="editor-shell codebase-editor">
               <div className="editor-bar">
@@ -378,7 +404,10 @@ export function CodebaseScreen({ data, header }: {
               {showReview && attemptUrl ? <CodebaseReview key={attempt.id} attemptUrl={attemptUrl} revision={attempt.revision} />
                 : active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
                 <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run' || action === 'review'}
-                  language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
+                  language={selected.endsWith('.py') ? 'python' : 'plaintext'}
+                  revealLine={revealLine?.path === selected ? { line: revealLine.line, token: revealLine.token } : null}
+                  onSave={() => { if (dirty) void saveOrRun('save'); }}
+                  onChange={(source) => editFile(selected, source)} />
               </Suspense>}
               {!showReview && !loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
             </div>
@@ -407,7 +436,7 @@ export function CodebaseScreen({ data, header }: {
                 </> : testResult ? <>
                   <div className="result-bar">
                     <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
-                    <span className="quiet">{testResult.durationMs} ms</span>
+                    <span className="quiet">{testResult.durationMs} ms{testResultStale ? ' · Edited since run' : ''}</span>
                   </div>
                   {testResult.message && <p>{testResult.message}</p>}
                   {testResult.tests && testResult.tests.length > 0 && <ul className="codebase-case-results">
@@ -429,25 +458,44 @@ export function CodebaseScreen({ data, header }: {
               </div>
             </section>}
           </div>
-          {problem.aiAssisted && <PaneDivider orientation={helperOnRight ? 'vertical' : 'horizontal'}
-            label="AI Helper pane" controls="codebase-helper" paneSide="after"
-            minimum={helperOnRight ? helperMinimum : 260} otherMinimum={helperOnRight ? editorMinimum : editorGroupHeight}
-            onResize={helperOnRight ? setHelperWidth : setHelperHeight} collapsed={!helperOpen}
-            onToggle={() => setShowHelper((open) => !open)} />}
-          {problem.aiAssisted && attemptUrl && <aside id="codebase-helper" className="results codebase-helper"
-            hidden={!helperOpen} aria-labelledby="codebase-helper-heading">
+          <PaneDivider orientation={sidePaneOnRight ? 'vertical' : 'horizontal'}
+            label={problem.aiAssisted ? 'AI Helper and Interviewer pane' : 'Interviewer pane'} controls="codebase-helper" paneSide="after"
+            minimum={sidePaneOnRight ? helperMinimum : 260} otherMinimum={sidePaneOnRight ? editorMinimum : editorGroupHeight}
+            onResize={sidePaneOnRight ? setHelperWidth : setHelperHeight} collapsed={!sidePaneOpen}
+            onToggle={() => setShowSidePane((open) => !open)} />
+          {attemptUrl && <aside id="codebase-helper" className="results codebase-helper"
+            hidden={!sidePaneOpen} aria-labelledby="codebase-helper-heading">
             <div className="codebase-pane-heading">
-              <h2 id="codebase-helper-heading">AI Helper</h2>
-              <button className="plain" aria-label="Close AI Helper" title="Close AI Helper" onClick={() => {
-                setShowHelper(false);
-                helperToggle.current?.focus();
+              {problem.aiAssisted ? <div className="segmented" role="group" aria-label="Conversation pane" id="codebase-helper-heading">
+                <button type="button" aria-pressed={activeSideTab === 'helper'} onClick={() => setSideTab('helper')}>AI Helper</button>
+                <button type="button" aria-pressed={activeSideTab === 'interviewer'} onClick={() => setSideTab('interviewer')}>Interviewer</button>
+              </div> : <h2 id="codebase-helper-heading">Interviewer</h2>}
+              <button className="plain" aria-label="Close side pane" title="Close side pane" onClick={() => {
+                setShowSidePane(false);
+                (activeSideTab === 'helper' ? helperToggle.current : interviewerToggle.current)?.focus();
               }}>×</button>
             </div>
-            <InterviewPanel key={attempt.id} endpoint={attemptUrl + '/helper'} shown={helperOpen} project={{
-              activeFile: selected ?? undefined,
-              savedRevision, saving: action !== null, unsavedChanges: dirty,
-              testOutput: testResult ? outputForHelper(testResult) : undefined,
-            }} />
+            {problem.aiAssisted && <InterviewPanel key={attempt.id + '/helper'} endpoint={attemptUrl + '/helper'}
+              shown={sidePaneOpen && activeSideTab === 'helper'} project={{
+                kind: 'helper',
+                activeFile: selected ?? undefined,
+                savedRevision, saving: action !== null, unsavedChanges: dirty,
+                testOutput: formattedTestOutput, testOutputStale: testResultStale,
+                files,
+                onSaveFiles: () => void saveOrRun('save'),
+                onOpenFile: (path, line) => void openFile(path, line),
+                onReply: () => setHelperActivity((count) => count + 1),
+              }} />}
+            <InterviewPanel key={attempt.id + '/interviewer'} endpoint={attemptUrl + '/interviewer'}
+              shown={sidePaneOpen && activeSideTab === 'interviewer'} project={{
+                kind: 'interviewer',
+                activeFile: selected ?? undefined,
+                savedRevision, contextVersion: helperActivity, saving: action !== null, unsavedChanges: dirty,
+                testOutput: formattedTestOutput, testOutputStale: testResultStale,
+                files,
+                onSaveFiles: () => void saveOrRun('save'),
+                onOpenFile: (path, line) => void openFile(path, line),
+              }} />
           </aside>}
         </div>}
       </div>

@@ -11,13 +11,21 @@ import { observeResolvedTheme } from './theme.ts';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
-export function Editor({ initialValue, language, onChange, label, readOnly = false }: {
-  initialValue: string; language: Language | 'plaintext'; onChange: (value: string) => void; label?: string; readOnly?: boolean;
+export function Editor({ initialValue, language, onChange, onSave, revealLine, label, readOnly = false }: {
+  initialValue: string;
+  language: Language | 'plaintext';
+  onChange: (value: string) => void;
+  onSave?: () => void;
+  revealLine?: { line: number; token: number } | null;
+  label?: string;
+  readOnly?: boolean;
 }) {
   const instance = useRef<monaco.editor.IStandaloneCodeEditor | null>(null);
   const target = useRef<HTMLDivElement>(null);
   const onEdit = useRef(onChange);
   onEdit.current = onChange;
+  const saveAction = useRef(onSave);
+  saveAction.current = onSave;
   const initial = useRef(initialValue);
 
   useEffect(() => {
@@ -37,6 +45,9 @@ export function Editor({ initialValue, language, onChange, label, readOnly = fal
       wordWrap: 'on',
       padding: { top: 15, bottom: 12 },
     });
+    editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
+      saveAction.current?.();
+    });
     instance.current = editor;
     const subscription = model.onDidChangeContent(() => onEdit.current(model.getValue()));
     return () => {
@@ -48,6 +59,15 @@ export function Editor({ initialValue, language, onChange, label, readOnly = fal
     };
   }, [language, label]);
   useEffect(() => instance.current?.updateOptions({ readOnly }), [label, language, readOnly]);
+  useEffect(() => {
+    const editor = instance.current;
+    if (!editor || !revealLine) return;
+    const maxLine = editor.getModel()?.getLineCount() ?? revealLine.line;
+    const lineNumber = Math.max(1, Math.min(revealLine.line, maxLine));
+    editor.revealLineInCenter(lineNumber);
+    editor.setPosition({ lineNumber, column: 1 });
+    editor.focus();
+  }, [revealLine]);
   return <div ref={target} className="code-editor" />;
 }
 

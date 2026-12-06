@@ -1,0 +1,64 @@
+import assert from 'node:assert/strict';
+import { test } from 'node:test';
+import { formatProjectTestOutput } from '../../src/client/test-output.ts';
+import { parseChatBlocks, parseFileReference } from '../../src/client/chat-format.ts';
+
+test('formats structured test results, failure tracebacks, and stale flag within the 16 KiB cap', () => {
+  const output = formatProjectTestOutput({
+    status: 'runtime_error',
+    stdout: '',
+    stderr: 'noisy log\n'.repeat(3000) + 'FAILED (failures=1)\n',
+    durationMs: 84,
+    tests: [
+      { id: 'tests.test_worker.WorkerTests.test_happy_path', status: 'passed' },
+      {
+        id: 'tests.test_worker.WorkerTests.test_retry_dedup',
+        status: 'failed',
+        details: 'AssertionError: 2 != 1',
+      },
+    ],
+  }, true);
+
+  assert.ok(new TextEncoder().encode(output).length <= 16 * 1024);
+  assert.match(output, /Tests failed \(84 ms\) — from previous run before later edits/);
+  assert.match(output, /Summary: 1 passed, 1 failed/);
+  assert.match(output, /- FAILED tests\.test_worker\.WorkerTests\.test_retry_dedup/);
+  assert.match(output, /AssertionError: 2 != 1/);
+  assert.match(output, /Passed: tests\.test_worker\.WorkerTests\.test_happy_path/);
+  assert.match(output, /FAILED \(failures=1\)/);
+  assert.doesNotMatch(output, /\uFFFD/);
+});
+
+test('handles multi-byte UTF-8 safely when truncating long console output', () => {
+  const output = formatProjectTestOutput({
+    status: 'runtime_error',
+    stdout: '',
+    stderr: '日本語テスト\n'.repeat(2000) + 'AssertionError: ✗ mismatch\n',
+    durationMs: 12,
+  });
+
+  assert.ok(new TextEncoder().encode(output).length <= 16 * 1024);
+  assert.match(output, /AssertionError: ✗ mismatch/);
+  assert.doesNotMatch(output, /\uFFFD/);
+});
+
+test('parses clickable file:line references only for known project files', () => {
+  const files = ['orders/fulfillment.py', 'tests/test_fulfillment.py'];
+  assert.deepEqual(parseFileReference('orders/fulfillment.py:42', files), { path: 'orders/fulfillment.py', line: 42 });
+  assert.deepEqual(parseFileReference('orders/fulfillment.py:12-18', files), { path: 'orders/fulfillment.py', line: 12 });
+  assert.deepEqual(parseFileReference('orders/fulfillment.py', files), { path: 'orders/fulfillment.py' });
+  assert.equal(parseFileReference('unknown/file.py:10', files), null);
+  assert.equal(parseFileReference('not a path', files), null);
+});
+
+test('parses markdown blocks without looping on Unicode line separators in list-like lines', () => {
+  const blocks = parseChatBlocks('- item one\u2028continued\n1. first\u2029second\n```py\nx = 1\n```\nclosing line');
+  assert.deepEqual(blocks, [
+    { kind: 'list', ordered: false, items: ['item one'] },
+    { kind: 'paragraph', text: 'continued' },
+    { kind: 'list', ordered: true, items: ['first'] },
+    { kind: 'paragraph', text: 'second' },
+    { kind: 'code', code: 'x = 1' },
+    { kind: 'paragraph', text: 'closing line' },
+  ]);
+});

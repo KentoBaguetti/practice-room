@@ -345,7 +345,15 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .interview-settings :is(input, select) { min-width: 0; max-width: 100%; }
 .interview-log { display: grid; gap: .45rem; list-style: none; padding: 0; margin: 0; max-height: 18rem; overflow: auto; }
 .interview-message { background: var(--paper); border-radius: 6px; padding: .5rem .65rem; overflow-wrap: anywhere; }
-.interview-message p { white-space: pre-wrap; margin-top: .15rem; }
+.interview-message > p { white-space: pre-wrap; margin-top: .15rem; }
+.chat-markdown { display: grid; gap: .4rem; margin-top: .2rem; }
+.chat-markdown p { margin: 0; }
+.chat-markdown :is(ul, ol) { margin: 0; padding-inline-start: 1.2rem; display: grid; gap: .2rem; }
+.chat-code { margin: 0; padding: .45rem .55rem; border-radius: 5px; background: var(--recessed); overflow-x: auto; font-size: .82rem; line-height: 1.45; }
+.chat-file-link { display: inline; padding: 0; border: 0; background: none; color: var(--accent); cursor: pointer; font: inherit; text-decoration: underline; text-underline-offset: 2px; }
+.chat-file-link:hover { opacity: .85; }
+.interview-unsaved { display: flex; flex-wrap: wrap; align-items: center; gap: .45rem; }
+.interview-unsaved button { margin-top: 0; }
 .interview-form { display: grid; gap: .45rem; }
 .interview-share { display: flex; align-items: center; gap: .35rem; }
 .interview-context { border-top: 1px solid var(--line); padding-top: .35rem; overflow-wrap: anywhere; }
@@ -540,7 +548,7 @@ details[open] > summary > .project-tree-chevron { transform: translateY(-1px) ro
 }
 .codebase-pane-heading { display: flex; align-items: center; justify-content: space-between; gap: .5rem; min-width: 0; }
 .codebase-pane-heading h2 { margin: 0; }
-.codebase-pane-heading button { padding: .1rem .45rem; font-size: 1.15rem; }
+.codebase-pane-heading > button { padding: .1rem .45rem; font-size: 1.15rem; }
 .codebase-workbench {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
