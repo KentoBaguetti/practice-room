@@ -1,0 +1,95 @@
+{
+  "version": 1,
+  "id": "imported-4ed99064-68bc-4435-b0ea-93bc930f5e89",
+  "problem": {
+    "id": "imported-4ed99064-68bc-4435-b0ea-93bc930f5e89",
+    "title": "4Sum",
+    "statement": "Given an array of integers nums and an integer target, find all unique quadruplets [a, b, c, d] such that each value comes from a different index in nums and a + b + c + d equals target.\n\nWithin each quadruplet, arrange the values in nondecreasing order. Return the quadruplets in lexicographic order, with no duplicate quadruplets.",
+    "inputFormat": "An integer array nums and an integer target.",
+    "outputFormat": "Return all unique quadruplets as an array of integer arrays in lexicographic order.",
+    "difficulty": "Medium",
+    "topics": [
+      "Array",
+      "Two Pointers",
+      "Sorting"
+    ],
+    "constraints": [
+      "1 <= n <= 200",
+      "-10^9 <= nums[i] <= 10^9",
+      "-10^9 <= target <= 10^9",
+      "Each quadruplet must use four distinct indices.",
+      "Each quadruplet must be in nondecreasing order, and the list of quadruplets must be in lexicographic order."
+    ],
+    "examples": [
+      {
+        "input": "[[0],0]",
+        "output": "[]"
+      },
+      {
+        "input": "[[2,2,2,2],8]",
+        "output": "[[2,2,2,2]]"
+      },
+      {
+        "input": "[[0,0,0,1,-1],0]",
+        "output": "[[-1,0,0,1]]"
+      },
+      {
+        "input": "[[2,-2,1,0,-1,0,2,-2],0]",
+        "output": "[[-2,-2,2,2],[-2,-1,1,2],[-2,0,0,2],[-1,0,0,1]]"
+      },
+      {
+        "input": "[[1000000000,1000000000,1000000000,-1000000000,-1000000000,-1000000000],0]",
+        "output": "[[-1000000000,-1000000000,1000000000,1000000000]]"
+      }
+    ],
+    "testCases": [
+      {
+        "input": "[[0],0]",
+        "output": "[]"
+      },
+      {
+        "input": "[[2,2,2,2],8]",
+        "output": "[[2,2,2,2]]"
+      },
+      {
+        "input": "[[0,0,0,1,-1],0]",
+        "output": "[[-1,0,0,1]]"
+      },
+      {
+        "input": "[[2,-2,1,0,-1,0,2,-2],0]",
+        "output": "[[-2,-2,2,2],[-2,-1,1,2],[-2,0,0,2],[-1,0,0,1]]"
+      },
+      {
+        "input": "[[1000000000,1000000000,1000000000,-1000000000,-1000000000,-1000000000],0]",
+        "output": "[[-1000000000,-1000000000,1000000000,1000000000]]"
+      }
+    ],
+    "hidden": [],
+    "starters": {
+      "python": "class Solution:\n    def fourSum(self, nums: list[int], target: int) -> list[list[int]]:\n        return []\n",
+      "javascript": "class Solution {\n  /**\n   * @param {number[]} nums\n   * @param {number} target\n   * @returns {number[][]}\n   */\n  fourSum(nums, target) {\n    return [];\n  }\n}\n",
+      "cpp": "#include <vector>\n\nclass Solution {\npublic:\n    std::vector<std::vector<int>> fourSum(const std::vector<int>& nums, int target) {\n        return {};\n    }\n};\n"
+    },
+    "convertedFromStdio": true,
+    "signature": {
+      "names": {
+        "python": "fourSum",
+        "javascript": "fourSum",
+        "cpp": "fourSum"
+      },
+      "parameters": [
+        {
+          "name": "nums",
+          "type": "int[]"
+        },
+        {
+          "name": "target",
+          "type": "int"
+        }
+      ],
+      "returnType": "int[][]",
+      "style": "solution"
+    }
+  },
+  "companies": []
+}

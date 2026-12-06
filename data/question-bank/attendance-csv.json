@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "attendance-csv",
+  "companies": [],
+  "problem": {
+    "id": "attendance-csv",
+    "title": "Fix the Attendance CSV Import",
+    "difficulty": "Easy",
+    "topics": ["Debugging", "Python", "Testing"],
+    "statement": "Attendance exports with a comma or line break inside a quoted team name break the importer. Fix the row parser and add a regression test for an escaped quote inside a team name. The report should continue counting each attendee once.",
+    "inputFormat": "Well-formed CSV text with a header row and two fields in each non-blank record, attendee_id and team.",
+    "outputFormat": "parse_roster returns pairs of attendee IDs and team names. attendance_summary returns the count of distinct attendees per team.",
+    "constraints": [
+      "Trim whitespace at the edges of each parsed field and preserve commas, quotes, and line breaks inside a field.",
+      "Skip blank records and records with either field empty.",
+      "When an attendee ID appears more than once, count it only for the team in the last valid record."
+    ],
+    "examples": [],
+    "hidden": [],
+    "starters": {},
+    "starterProject": {
+      "directory": "attendance-csv",
+      "revision": "v1",
+      "entryFile": "attendance/roster.py",
+      "testFramework": "python-unittest"
+    }
+  }
+}
