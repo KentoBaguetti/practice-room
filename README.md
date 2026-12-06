@@ -133,4 +133,4 @@ The host bridge uses your signed-in Codex CLI. Practice Room saves the transcrip
 
 ## Design documents
 
-The product brief, design system, and coding workspace brief live in [docs/design](docs/design/). The original Impeccable lookup paths are symbolic links to these files.
+See the [product brief](docs/design/PRODUCT.md), [design system](docs/design/DESIGN.md), and [coding workspace brief](docs/design/workspace.md) in `docs/design/`.
