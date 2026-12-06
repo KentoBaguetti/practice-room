@@ -348,6 +348,10 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .interview-message p { white-space: pre-wrap; margin-top: .15rem; }
 .interview-form { display: grid; gap: .45rem; }
 .interview-share { display: flex; align-items: center; gap: .35rem; }
+.interview-context { border-top: 1px solid var(--line); padding-top: .35rem; overflow-wrap: anywhere; }
+.interview-context ul { margin: .2rem 0; padding-inline-start: 1.1rem; }
+.interview-context summary { cursor: pointer; }
+.interview-context button { margin-top: .25rem; }
 
 @media (max-width: 760px) {
   .workspace-page { height: auto; min-height: 0; }

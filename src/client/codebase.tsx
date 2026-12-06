@@ -86,6 +86,7 @@ export function CodebaseScreen({ data, header }: {
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
   const [action, setAction] = useState<'save' | 'run' | null>(null);
+  const [savedRevision, setSavedRevision] = useState(0);
   const [testResult, setTestResult] = useState<RunResult | null>(null);
   const [showTests, setShowTests] = useState(false);
   const [testView, setTestView] = useState<'suite' | 'output'>('suite');
@@ -250,6 +251,7 @@ export function CodebaseScreen({ data, header }: {
     } catch (error) {
       setIssue(errorText(error));
     } finally {
+      if (dirty) setSavedRevision((count) => count + 1);
       setAction(null);
     }
   }
@@ -393,6 +395,7 @@ export function CodebaseScreen({ data, header }: {
             </div>
             <InterviewPanel key={attempt.id} endpoint={attemptUrl + '/helper'} shown={helperOpen} project={{
               activeFile: selected ?? undefined,
+              savedRevision, saving: action !== null, unsavedChanges: dirty,
               testOutput: testResult ? outputForHelper(testResult) : undefined,
             }} />
           </aside>}
