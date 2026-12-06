@@ -2,8 +2,10 @@ import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { isLanguage } from '../domain.ts';
 import { CODEX_MODEL_ID } from '../import-domain.ts';
-import { AI_HELPER_MODEL, CODEX_SESSION_ID, MAX_INTERVIEW_MESSAGE_BYTES, MAX_INTERVIEW_REPLY_BYTES } from '../interview-domain.ts';
-import type { HelperContextPreview, InterviewWorkspace } from '../interview-domain.ts';
+import {
+  AI_HELPER_MODEL, CODEX_SESSION_ID, isHelperMode, MAX_INTERVIEW_MESSAGE_BYTES, MAX_INTERVIEW_REPLY_BYTES,
+} from '../interview-domain.ts';
+import type { HelperContextPreview, HelperMode, InterviewWorkspace } from '../interview-domain.ts';
 import { agentPrompts } from './agent-prompts/index.ts';
 import { CodexBridgeError } from './codex-connection.ts';
 import type { InterviewAgent, InterviewTurn } from './interview-agent.ts';
@@ -14,16 +16,21 @@ type InterviewParams = { id: string; attempt?: string };
 type InterviewRoute = { Params: InterviewParams; Body: {
   interviewId?: unknown;
   model?: unknown;
+  mode?: unknown;
   message?: unknown;
   code?: { language?: unknown; source?: unknown };
   project?: { activeFile?: unknown; testOutput?: unknown; previewToken?: unknown };
 } };
 
 type ProjectContext = NonNullable<InterviewTurn['projectContext']>;
+type TranscriptEntry = { role: 'candidate' | 'interviewer'; text: string };
 
 interface InterviewContext {
   problem: SeedProblem;
+  kind?: 'single' | 'helper' | 'codebase-interviewer';
+  scope?: string;
   snapshot?: (activeFile?: string) => ProjectContext;
+  helperTranscript?: () => TranscriptEntry[];
 }
 
 function focusedSnapshot(snapshot: NonNullable<InterviewContext['snapshot']>, activeFile?: string): ProjectContext {
@@ -31,8 +38,69 @@ function focusedSnapshot(snapshot: NonNullable<InterviewContext['snapshot']>, ac
   return context.files.some(({ path }) => path === activeFile) ? { ...context, activeFile } : context;
 }
 
+function hashText(text: string) {
+  return createHash('sha256').update(text).digest('hex');
+}
+
+function fileHashes(files: ProjectContext['files']): Record<string, string> {
+  const hashes: Record<string, string> = {};
+  for (const { path, source } of files) hashes[path] = hashText(source);
+  return hashes;
+}
+
 function contextToken(context: ProjectContext) {
-  return createHash('sha256').update(JSON.stringify(context)).digest('hex');
+  return hashText(JSON.stringify(context));
+}
+
+function deltaSnapshot(context: ProjectContext, lastShared: Record<string, string>): ProjectContext {
+  const files: ProjectContext['files'] = [];
+  const unchangedFiles: string[] = [];
+  for (const file of context.files) {
+    const unchangedSinceLastTurn = lastShared[file.path] === hashText(file.source);
+    if (file.path === context.activeFile || file.diff !== undefined || !unchangedSinceLastTurn) {
+      files.push(file);
+    } else {
+      unchangedFiles.push(file.path);
+    }
+  }
+  return {
+    ...context,
+    files,
+    ...(unchangedFiles.length > 0 && { unchangedFiles }),
+  };
+}
+
+function boundedTranscript(entries: TranscriptEntry[], limit = 8 * 1024): { entries: TranscriptEntry[]; turns: number } {
+  const selected: TranscriptEntry[] = [];
+  let bytes = 0;
+  let turns = 0;
+  for (let i = entries.length - 1; i >= 1; i -= 2) {
+    const reply = entries[i];
+    const prompt = entries[i - 1];
+    if (prompt.role !== 'candidate' || reply.role !== 'interviewer') continue;
+    const size = Buffer.byteLength(JSON.stringify(prompt)) + Buffer.byteLength(JSON.stringify(reply));
+    if (bytes + size > limit) break;
+    bytes += size;
+    selected.unshift(prompt, reply);
+    turns++;
+  }
+  return { entries: selected, turns };
+}
+
+function prepareProjectContext(context: InterviewContext, activeFile?: string) {
+  const snapshot = focusedSnapshot(context.snapshot!, activeFile);
+  if (!context.helperTranscript) return { projectContext: snapshot, helperTurns: undefined };
+  const { entries, turns } = boundedTranscript(context.helperTranscript());
+  return {
+    projectContext: entries.length > 0 ? { ...snapshot, helperTranscript: entries } : snapshot,
+    helperTurns: turns,
+  };
+}
+
+function promptFor(kind: InterviewContext['kind'], mode: HelperMode) {
+  if (kind === 'helper') return mode === 'hints' ? agentPrompts.codebaseHints : agentPrompts.codebaseAssistant;
+  if (kind === 'codebase-interviewer') return agentPrompts.codebaseInterviewer;
+  return agentPrompts.interviewer;
 }
 
 const unavailable = 'Start Practice Room with Codex enabled to send interview messages.';
@@ -51,10 +119,11 @@ export function registerInterviewRoutes(
     const context = resolveContext(params);
     if (!context) return reply.code(404).send({ message: 'Conversation not available.' });
     const models = agent ? await agent.models().catch(() => null) : null;
-    const active = store.active(params.id, params.attempt);
+    const scope = context.scope ?? params.attempt;
+    const active = store.active(params.id, scope);
     return {
       interview: active && store.view(active), available: models !== null,
-      ...(context.snapshot
+      ...(context.kind === 'helper'
         ? { models: models ? [AI_HELPER_MODEL] : [], fixedModel: AI_HELPER_MODEL }
         : { models: models ?? [] }),
     };
@@ -62,18 +131,20 @@ export function registerInterviewRoutes(
 
   app.get<{ Params: InterviewParams; Querystring: { activeFile?: unknown } }>(
     endpoint + '/context', async ({ params, query }, reply): Promise<HelperContextPreview | typeof reply> => {
-      const snapshot = resolveContext(params)?.snapshot;
-      if (!snapshot) return reply.code(404).send({ message: 'AI Helper context is unavailable.' });
+      const context = resolveContext(params);
+      const snapshot = context?.snapshot;
+      if (!snapshot) return reply.code(404).send({ message: 'Project context is unavailable.' });
       const activeFile = query.activeFile;
       if (activeFile !== undefined && (typeof activeFile !== 'string' || Buffer.byteLength(activeFile) > 4096)) {
         return reply.code(400).send({ message: 'Choose a valid project file.' });
       }
       try {
-        const context = focusedSnapshot(snapshot, activeFile);
+        const { projectContext: current, helperTurns } = prepareProjectContext(context, activeFile);
         return {
-          token: contextToken(context), activeFile: context.activeFile ?? null, fileCount: context.files.length,
-          changedFiles: context.files.filter(({ starterSource }) => starterSource !== undefined).map(({ path }) => path),
-          omittedFiles: context.omittedFiles,
+          token: contextToken(current), activeFile: current.activeFile ?? null, fileCount: current.files.length,
+          changedFiles: current.files.filter(({ diff }) => diff !== undefined).map(({ path }) => path),
+          omittedFiles: current.omittedFiles,
+          ...(helperTurns !== undefined && { helperTurns }),
         };
       } catch {
         return reply.code(409).send({ message: 'Could not preview saved project files.' });
@@ -85,39 +156,47 @@ export function registerInterviewRoutes(
     const { id, attempt } = params;
     const context = resolveContext(params);
     if (!context) return reply.code(404).send({ message: 'Conversation not available.' });
-    if (pending.has(attempt ?? id)) return reply.code(409).send({ message: 'Wait for the current reply.' });
-    const active = store.active(id, attempt);
+    const scope = context.scope ?? attempt;
+    const key = scope ?? id;
+    if (pending.has(key)) return reply.code(409).send({ message: 'Wait for the current reply.' });
+    const active = store.active(id, scope);
     if ((active?.id ?? null) !== body?.interviewId) return reply.code(409).send({ message: changed });
     const model = body?.model;
     if (model !== undefined && (typeof model !== 'string' || !CODEX_MODEL_ID.test(model))) {
       return reply.code(400).send({ message: 'Choose a valid Codex model.' });
     }
-    if (context.snapshot && model !== undefined && model !== AI_HELPER_MODEL.id) {
+    const isHelper = context.kind === 'helper';
+    if (isHelper && model !== undefined && model !== AI_HELPER_MODEL.id) {
       return reply.code(400).send({ message: 'The AI Helper uses ' + AI_HELPER_MODEL.name + '.' });
     }
-    return store.view(store.create(id, context.snapshot ? AI_HELPER_MODEL.id : model ?? null, attempt));
+    return store.view(store.create(id, isHelper ? AI_HELPER_MODEL.id : model ?? null, scope));
   });
 
   app.post<InterviewRoute>(endpoint, async ({ params, body }, reply) => {
     const { id, attempt } = params;
     const context = resolveContext(params);
     if (!context) return reply.code(404).send({ message: 'Conversation not available.' });
-    const { problem, snapshot } = context;
+    const { problem, snapshot, kind = snapshot ? 'helper' : 'single' } = context;
+    const isHelper = kind === 'helper';
+    const scope = context.scope ?? attempt;
+    const key = scope ?? id;
     if (!agent) return reply.code(503).send({ message: unavailable });
-    const key = attempt ?? id;
     if (pending.has(key)) return reply.code(409).send({ message: 'Wait for the current reply.' });
-    const active = store.active(id, attempt);
+    const active = store.active(id, scope);
     if ((active?.id ?? null) !== body?.interviewId) return reply.code(409).send({ message: changed });
 
-    const { message, model, code, project } = body;
+    const { message, model, mode, code, project } = body;
     if (typeof message !== 'string' || !message.trim() || Buffer.byteLength(message) > MAX_INTERVIEW_MESSAGE_BYTES) {
       return reply.code(400).send({ message: 'Enter a message up to 8 KiB.' });
     }
     if (model !== undefined && (typeof model !== 'string' || !CODEX_MODEL_ID.test(model))) {
       return reply.code(400).send({ message: 'Choose a valid Codex model.' });
     }
-    if (context.snapshot && model !== undefined && model !== AI_HELPER_MODEL.id) {
+    if (isHelper && model !== undefined && model !== AI_HELPER_MODEL.id) {
       return reply.code(400).send({ message: 'The AI Helper uses ' + AI_HELPER_MODEL.name + '.' });
+    }
+    if (mode !== undefined && (!isHelper || !isHelperMode(mode))) {
+      return reply.code(400).send({ message: 'Choose Assistant or Hints only for the AI Helper.' });
     }
     if (code !== undefined && (snapshot || !code || !isLanguage(code.language) || typeof code.source !== 'string'
         || Buffer.byteLength(code.source) > 16 * 1024)) {
@@ -130,24 +209,39 @@ export function registerInterviewRoutes(
       return reply.code(400).send({ message: 'Project context can include a file name and up to 16 KiB of test output.' });
     }
 
-    const instructions = snapshot ? agentPrompts.codebaseAssistant : agentPrompts.interviewer;
-    const problemInfo = snapshot ? { title: problem.title, statement: problem.statement } : {
+    const helperMode: HelperMode = isHelper && isHelperMode(mode) ? mode : 'assistant';
+    const instructions = promptFor(kind, helperMode);
+    const problemInfo = snapshot ? {
+      title: problem.title,
+      difficulty: problem.difficulty,
+      statement: problem.statement,
+      ...(problem.inputFormat && { inputFormat: problem.inputFormat }),
+      ...(problem.outputFormat && { outputFormat: problem.outputFormat }),
+      ...(problem.constraints.length > 0 && { constraints: problem.constraints }),
+    } : {
       title: problem.title, statement: problem.statement, inputFormat: problem.inputFormat, outputFormat: problem.outputFormat,
       constraints: problem.constraints, examples: problem.examples, classSignature: problem.classSignature,
       ...(problem.signature && { signature: problem.signature }),
     };
 
     pending.set(key, id);
+    let sentProjectContextSessionId: number | undefined;
     try {
-      const projectContext = project && snapshot
-        ? focusedSnapshot(snapshot, typeof project.activeFile === 'string' ? project.activeFile : undefined)
+      const prepared = project && snapshot
+        ? prepareProjectContext(context, typeof project.activeFile === 'string' ? project.activeFile : undefined)
         : undefined;
-      if (projectContext && project?.previewToken !== undefined && project.previewToken !== contextToken(projectContext)) {
-        return reply.code(409).send({ message: 'Saved files changed. Review the updated context before sending again.' });
+      const fullContext = prepared?.projectContext;
+      if (fullContext && project?.previewToken !== undefined && project.previewToken !== contextToken(fullContext)) {
+        return reply.code(409).send({ message: 'Saved files or helper chat changed. Review the updated context before sending again.' });
       }
+      const session = active ?? store.create(id, isHelper ? AI_HELPER_MODEL.id : model ?? null, scope);
+      const nextSharedFiles = fullContext ? fileHashes(fullContext.files) : undefined;
+      const projectContext = fullContext
+        ? (session.sessionId && session.sharedFiles ? deltaSnapshot(fullContext, session.sharedFiles) : fullContext)
+        : undefined;
       if (projectContext && typeof project?.testOutput === 'string') projectContext.testOutput = project.testOutput;
-      const session = active ?? store.create(id, context.snapshot ? AI_HELPER_MODEL.id : model ?? null, attempt);
-      const selectedModel = snapshot ? AI_HELPER_MODEL.id : session.model;
+      const selectedModel = isHelper ? AI_HELPER_MODEL.id : session.model;
+      if (projectContext) sentProjectContextSessionId = session.id;
       const result = await agent.turn({
         ...((!session.sessionId || snapshot) && { instructions }),
         ...(!session.sessionId && { problem: problemInfo }),
@@ -161,12 +255,17 @@ export function registerInterviewRoutes(
       if (!knownSession || result.error || typeof result.text !== 'string' || !result.text.trim()
           || Buffer.byteLength(result.text) > MAX_INTERVIEW_REPLY_BYTES) {
         if (knownSession && !session.sessionId) store.bind(session.id, sessionId);
+        if (sentProjectContextSessionId !== undefined) store.clearSharedFiles(sentProjectContextSessionId);
         return reply.code(502).send({
           message: result.error || 'Codex CLI did not return a reply.',
         });
       }
-      return store.finish(session, sessionId, message.trim(), result.text.trim(), Boolean(code || projectContext), selectedModel);
+      return store.finish(
+        session, sessionId, message.trim(), result.text.trim(),
+        Boolean(code || projectContext), selectedModel, nextSharedFiles,
+      );
     } catch (error) {
+      if (sentProjectContextSessionId !== undefined) store.clearSharedFiles(sentProjectContextSessionId);
       return reply.code(502).send({
         message: error instanceof CodexBridgeError ? error.message : 'Could not read context or complete the conversation turn.',
       });

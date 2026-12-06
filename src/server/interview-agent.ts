@@ -2,6 +2,12 @@ import { CODEX_SESSION_ID, MAX_INTERVIEW_REPLY_BYTES } from '../interview-domain
 import type { ImportModel } from '../import-domain.ts';
 import { CodexBridgeError, connectCodex } from './codex-connection.ts';
 
+export interface ProjectContextFile {
+  path: string;
+  source: string;
+  diff?: string;
+}
+
 export interface InterviewTurn {
   sessionId?: string;
   model?: string;
@@ -11,9 +17,11 @@ export interface InterviewTurn {
   code?: { language: string; source: string };
   projectContext?: {
     activeFile?: string;
-    files: { path: string; source: string; starterSource?: string }[];
+    files: ProjectContextFile[];
+    unchangedFiles?: string[];
     omittedFiles: number;
     testOutput?: string;
+    helperTranscript?: { role: 'candidate' | 'interviewer'; text: string }[];
   };
 }
 

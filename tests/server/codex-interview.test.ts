@@ -28,11 +28,14 @@ if (resume < 0) {
 } else {
   assert.equal(args[resume + 1], id);
   assert.equal(readFileSync('thread', 'utf8'), id);
-  if (message.startsWith('{')) {
-    assert.deepEqual(JSON.parse(message), {
-      message: 'follow-up only',
-      projectContext: { files: [{ path: 'worker.py', source: '# current', starterSource: '# original' }], omittedFiles: 0 },
-    });
+  if (message.startsWith('## Workspace Snapshot')) {
+    assert.match(message, /Active file: worker\\.py/);
+    assert.match(message, /## Diffs vs Starter/);
+    assert.match(message, /- # original/);
+    assert.match(message, /\\+ # current/);
+    assert.match(message, /1\\| # current/);
+    assert.match(message, /Unchanged files already shared earlier: delivery\\.py/);
+    assert.match(message, /## Candidate Message\\nfollow-up only/);
   } else {
     assert.equal(args[args.indexOf('--model') + 1], 'gpt-6.1-terra');
     assert.equal(message, '# Updated read-only helper rules\\n\\nInterview material (JSON):\\n{"message":"What should I inspect?"}');
@@ -65,7 +68,12 @@ writeFileSync(args[args.indexOf('--output-last-message') + 1], resume < 0 ? 'Fir
   });
   assert.deepEqual(run({
     sessionId, message: 'follow-up only',
-    projectContext: { files: [{ path: 'worker.py', source: '# current', starterSource: '# original' }], omittedFiles: 0 },
+    projectContext: {
+      activeFile: 'worker.py',
+      files: [{ path: 'worker.py', source: '# current', diff: '--- a/worker.py\n+++ b/worker.py\n@@ -1,1 +1,1 @@\n- # original\n+ # current' }],
+      unchangedFiles: ['delivery.py'],
+      omittedFiles: 0,
+    },
   }), { sessionId, text: 'Follow-up reply' });
   assert.deepEqual(run({
     sessionId, model: 'gpt-6.1-terra', instructions: '# Updated read-only helper rules', message: 'What should I inspect?',

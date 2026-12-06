@@ -10,6 +10,7 @@ import type { runPythonProject } from './runner.ts';
 import { isRelativeProjectPath } from './question-bank.ts';
 import { projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
 import type { openStore } from './store.ts';
+import { unifiedDiff } from './text-diff.ts';
 
 const maxFileBytes = 64 * 1024;
 const maxProjectBytes = 1024 * 1024;
@@ -22,23 +23,41 @@ function visibleFile(root: string, path: unknown) {
   if (metadata?.isFile() && realpathSync(file) === file) return file;
 }
 
+function snapshotPriority(path: string, activeFile: string | undefined, changed: boolean) {
+  if (path === activeFile) return 0;
+  if (changed) return 1;
+  if (/^tests\/|(?:^|\/)test_[^/]+\.py$/i.test(path)) return 2;
+  if (path.endsWith('.py')) return 3;
+  if (path.toLowerCase().endsWith('.md')) return 4;
+  return 5;
+}
+
 function assistantSnapshot(root: string, starter: string | undefined, activeFile?: string) {
   const totalLimit = 96 * 1024;
   const fileLimit = 16 * 1024;
   const paths = projectFiles(root).sort();
-  const activeIndex = activeFile ? paths.indexOf(activeFile) : -1;
-  if (activeIndex > 0) paths.unshift(...paths.splice(activeIndex, 1));
+  const candidates: { path: string; source: string; diff?: string; priority: number }[] = [];
 
-  const files: { path: string; source: string; starterSource?: string }[] = [];
-  let size = 0;
   for (const path of paths) {
     const file = visibleFile(root, path);
     if (!file || lstatSync(file).size > fileLimit) continue;
     const source = readFileSync(file, 'utf8');
     const original = starter ? visibleFile(starter, path) : undefined;
-    const starterSource = original && lstatSync(original).size <= fileLimit
+    const starterSource = original && lstatSync(original).size <= maxFileBytes
       ? readFileSync(original, 'utf8') : undefined;
-    const entry = { path, source, ...(starterSource !== source && starterSource !== undefined && { starterSource }) };
+    const diff = starterSource !== undefined
+      ? unifiedDiff(path, starterSource, source)
+      : starter ? unifiedDiff(path, '', source) : undefined;
+    candidates.push({
+      path, source, ...(diff !== undefined && { diff }),
+      priority: snapshotPriority(path, activeFile, diff !== undefined),
+    });
+  }
+  candidates.sort((a, b) => a.priority - b.priority || a.path.localeCompare(b.path));
+
+  const files: { path: string; source: string; diff?: string }[] = [];
+  let size = 0;
+  for (const { priority: _, ...entry } of candidates) {
     const bytes = Buffer.byteLength(JSON.stringify(entry));
     if (size + bytes > totalLimit) continue;
     size += bytes;
@@ -232,20 +251,45 @@ export function registerCodebaseRoutes(
     },
   });
 
-  return ({ id, attempt: attemptId }: { id: string; attempt?: string }) => {
-    const found = attemptId && findAttempt(id, attemptId);
-    if (!found || found.project.aiAssisted !== true) return;
-    return {
-      problem: found.problem,
-      snapshot(activeFile?: string) {
-        let baseline: string | undefined;
-        try {
-          baseline = starterRoot(starterDirectories, found.project, found.attempt.revision);
-        } catch {
-          // An old attempt can still be shared when its starter is unavailable.
-        }
-        return assistantSnapshot(found.root, baseline, activeFile);
-      },
+  function attemptSnapshot(found: NonNullable<ReturnType<typeof findAttempt>>) {
+    return (activeFile?: string) => {
+      let baseline: string | undefined;
+      try {
+        baseline = starterRoot(starterDirectories, found.project, found.attempt.revision);
+      } catch {
+        // An old attempt can still be shared when its starter is unavailable.
+      }
+      return assistantSnapshot(found.root, baseline, activeFile);
     };
+  }
+
+  return {
+    helper({ id, attempt: attemptId }: { id: string; attempt?: string }) {
+      const found = attemptId && findAttempt(id, attemptId);
+      if (!found || found.project.aiAssisted !== true) return;
+      return {
+        kind: 'helper' as const,
+        scope: found.attempt.id,
+        problem: found.problem,
+        snapshot: attemptSnapshot(found),
+      };
+    },
+    interviewer({ id, attempt: attemptId }: { id: string; attempt?: string }) {
+      const found = attemptId && findAttempt(id, attemptId);
+      if (!found) return;
+      return {
+        kind: 'codebase-interviewer' as const,
+        scope: 'interviewer:' + found.attempt.id,
+        problem: found.problem,
+        snapshot: attemptSnapshot(found),
+        ...(found.project.aiAssisted === true && {
+          helperTranscript() {
+            const active = store.interviews.active(id, found.attempt.id);
+            if (!active) return [];
+            return store.interviews.view(active).messages.map(({ role, text }) => ({ role, text }));
+          },
+        }),
+      };
+    },
   };
 }

@@ -14,7 +14,7 @@ function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQue
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 9) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 10) throw new Error('This database was created by a newer version of Practice room.');
     if (path !== ':memory:') relocateLegacyQuestionFiles(path, bank);
     if (schema === 0) {
       db.exec(`
@@ -131,6 +131,12 @@ function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQue
       bank.migrate(legacyQuestions(path, schema < 6 ? db : undefined));
       if (schema < 6) db.exec('DROP TABLE imported_problems; DROP TABLE problem_companies;');
       db.exec('PRAGMA user_version = 9');
+    }
+    if (schema < 10) {
+      if (!db.prepare('PRAGMA table_info(interviews)').all().some((column) => column.name === 'shared_files')) {
+        db.exec('ALTER TABLE interviews ADD COLUMN shared_files TEXT');
+      }
+      db.exec('PRAGMA user_version = 10');
     }
     db.exec('COMMIT');
   } catch (error) {

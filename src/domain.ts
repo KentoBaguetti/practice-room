@@ -199,7 +199,13 @@ export interface CodebaseAttempt {
 }
 
 export interface CodebaseWorkspace {
-  problem: ProblemSummary & { statement: string; canRunTests: boolean };
+  problem: ProblemSummary & {
+    statement: string;
+    inputFormat?: string;
+    outputFormat?: string;
+    constraints?: string[];
+    canRunTests: boolean;
+  };
   attempts: CodebaseAttempt[];
 }
 
