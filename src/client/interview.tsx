@@ -2,13 +2,15 @@ import { useEffect, useRef, useState } from 'react';
 import type { FormEvent } from 'react';
 import { CODEX_MODEL_ID } from '../import-domain.ts';
 import { MAX_INTERVIEW_MESSAGE_BYTES } from '../interview-domain.ts';
-import type { Interview, InterviewWorkspace } from '../interview-domain.ts';
+import type { HelperContextPreview, Interview, InterviewWorkspace } from '../interview-domain.ts';
 import type { Language } from '../domain.ts';
 import { api, errorText } from './api.ts';
 
 type ChatProps = { endpoint: string; shown: boolean } & (
   | { code: { language: Language; source: string }; project?: never }
-  | { code?: never; project: { activeFile?: string; testOutput?: string } }
+  | { code?: never; project: {
+    activeFile?: string; testOutput?: string; savedRevision: number; saving: boolean; unsavedChanges: boolean;
+  } }
 );
 
 export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
@@ -20,6 +22,10 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
   const [customModel, setCustomModel] = useState('');
   const [message, setMessage] = useState('');
   const [shareContext, setShareContext] = useState(isHelper);
+  const [contextRefresh, setContextRefresh] = useState(0);
+  const [contextPreview, setContextPreview] = useState<{
+    key: string; info?: HelperContextPreview; error?: string;
+  }>();
   const [pending, setPending] = useState<'send' | 'new' | 'check'>();
   const [issue, setIssue] = useState('');
   const log = useRef<HTMLOListElement>(null);
@@ -27,6 +33,21 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
   const fixedModel = workspace?.fixedModel;
   const model = modelChoice === ':custom' ? customModel.trim() : modelChoice;
   const validModel = Boolean(fixedModel) || modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
+  const activeFile = project?.activeFile;
+  const contextKey = project && JSON.stringify([endpoint, activeFile, project.savedRevision, contextRefresh]);
+  const preview = contextPreview && contextPreview.key === contextKey ? contextPreview : undefined;
+  const needsPreview = Boolean(shown && workspace?.available && shareContext && contextKey && !project?.saving);
+
+  useEffect(() => {
+    if (!needsPreview || contextKey === undefined) return;
+    let current = true;
+    const query = activeFile ? '?activeFile=' + encodeURIComponent(activeFile) : '';
+    api<HelperContextPreview>(endpoint + '/context' + query).then(
+      (info) => { if (current) setContextPreview({ key: contextKey, info }); },
+      (error) => { if (current) setContextPreview({ key: contextKey, error: errorText(error) }); },
+    );
+    return () => { current = false; };
+  }, [needsPreview, endpoint, activeFile, contextKey]);
 
   useEffect(() => {
     if (!shown || workspace) return;
@@ -56,6 +77,10 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
 
   async function changeInterview(action: 'send' | 'new') {
     if (!workspace || pending) return;
+    const sharedProject = shareContext && project ? {
+      activeFile, testOutput: project.testOutput || undefined, previewToken: preview?.info?.token,
+    } : undefined;
+    if (action === 'send' && sharedProject && (project?.saving || !sharedProject.previewToken)) return;
     setPending(action);
     setIssue('');
     try {
@@ -64,7 +89,7 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
         body: JSON.stringify({
           interviewId: active?.id ?? null,
           model: !fixedModel && (!active || action === 'new') ? model || undefined : undefined,
-          ...(action === 'send' && { message, ...(shareContext && (project ? { project } : { code })) }),
+          ...(action === 'send' && { message, ...(shareContext && (sharedProject ? { project: sharedProject } : { code })) }),
         }),
       });
       setWorkspace({ ...workspace, interview });
@@ -72,6 +97,7 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
       if (!isHelper) setShareContext(false);
     } catch (error) {
       setIssue(errorText(error));
+      if (action === 'send' && sharedProject) setContextRefresh((count) => count + 1);
       // A failed first turn can still create a resumable session.
       const latest = await api<InterviewWorkspace>(endpoint).catch(() => undefined);
       if (latest) setWorkspace(latest);
@@ -127,13 +153,33 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
             <textarea rows={3} value={message} disabled={!workspace.available || Boolean(pending)} maxLength={MAX_INTERVIEW_MESSAGE_BYTES}
               onChange={(event) => setMessage(event.target.value)} />
           </label>
+          {project && shareContext && workspace.available && <div className="interview-context quiet" aria-live="polite">
+            {preview?.info && !project.saving ? <>
+              <p>Focused file {preview.info.activeFile ? <code>{preview.info.activeFile}</code>
+                : activeFile ? 'excluded from the snapshot' : 'not selected'}</p>
+              <p>{preview.info.fileCount} saved {preview.info.fileCount === 1 ? 'file' : 'files'} included
+                {preview.info.omittedFiles > 0 && ` · ${preview.info.omittedFiles} omitted`}</p>
+              {preview.info.changedFiles.length > 0 && <details>
+                <summary>{preview.info.changedFiles.length} changed {preview.info.changedFiles.length === 1 ? 'file' : 'files'} included</summary>
+                <ul>{preview.info.changedFiles.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
+              </details>}
+              <p>{project.testOutput ? 'Latest test output included' : 'No test output attached'}</p>
+            </> : preview?.error && !project.saving ? <>
+              <p>{preview.error}</p>
+              <button type="button" disabled={Boolean(pending)} onClick={() => setContextRefresh((count) => count + 1)}>
+                Refresh context
+              </button>
+            </> : <p>Checking saved project files…</p>}
+            {project.unsavedChanges && <p>Save your edits to include them.</p>}
+          </div>}
           <div className="actions">
             <label className="interview-share">
               <input type="checkbox" checked={shareContext} disabled={!workspace.available || Boolean(pending)}
                 onChange={(event) => setShareContext(event.target.checked)} />
-              {isHelper ? 'Share saved files and visible test output' : 'Include current code'}
+              {isHelper ? 'Share project context' : 'Include current code'}
             </label>
-            <button type="submit" className="primary" disabled={!workspace.available || Boolean(pending) || !message.trim() || (!active && !validModel)}>Send</button>
+            <button type="submit" className="primary" disabled={!workspace.available || Boolean(pending) || !message.trim()
+              || (!active && !validModel) || Boolean(project && shareContext && (project.saving || !preview?.info))}>Send</button>
             {pending === 'send' && <span className="quiet" role="status">{role} is replying…</span>}
           </div>
         </form>

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -50,6 +50,14 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     const saved = await app.inject({ method: 'PUT', url: firstUrl + worker, headers, payload: { source: '# edited' } });
     assert.equal(saved.statusCode, 200, saved.body);
     assert.equal((await app.inject({ url: firstUrl + worker, headers })).json().source, '# edited');
+    assert.deepEqual((await app.inject({ url: firstUrl + '/changes', headers })).json().changes,
+      [{ path: 'notifications/worker.py', status: 'modified' }]);
+    assert.deepEqual((await app.inject({
+      url: firstUrl + '/changes/file?path=notifications%2Fworker.py', headers,
+    })).json(), { original, modified: '# edited' });
+    assert.equal((await app.inject({
+      url: firstUrl + '/changes/file?path=..%2Fpractice.sqlite', headers,
+    })).statusCode, 404);
 
     const other = await app.inject({ method: 'POST', url: attemptsUrl, headers });
     assert.equal(other.statusCode, 201);
@@ -57,6 +65,7 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     assert.notEqual(second.id, first.id);
     const secondUrl = attemptsUrl + '/' + second.id;
     assert.equal((await app.inject({ url: secondUrl + worker, headers })).json().source, original);
+    assert.deepEqual((await app.inject({ url: secondUrl + '/changes', headers })).json().changes, []);
 
     symlinkSync(options.databasePath, join(data, 'codebase-attempts', first.id, 'linked.sqlite'));
     for (const path of ['../practice.sqlite', 'linked.sqlite']) {
@@ -85,6 +94,16 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     assert.equal(workspace.problem.progress, 'In progress');
     const file = await reopened.inject({ url: attemptsUrl + '/' + first.id + worker, headers });
     assert.equal(file.json().source, '# edited');
+
+    const localStarter = join(data, 'question-bank', 'starter-projects', 'duplicate-notifications', 'v1', 'notifications');
+    mkdirSync(localStarter, { recursive: true });
+    writeFileSync(join(localStarter, 'worker.py'), '# from the configured question bank');
+    const local = await reopened.inject({ method: 'POST', url: attemptsUrl, headers });
+    assert.equal(local.statusCode, 201, local.body);
+    const localFile = await reopened.inject({ url: attemptsUrl + '/' + local.json<CodebaseAttempt>().id + worker, headers });
+    assert.equal(localFile.json().source, '# from the configured question bank');
+    const existingFile = await reopened.inject({ url: attemptsUrl + '/' + first.id + worker, headers });
+    assert.equal(existingFile.json().source, '# edited');
   } finally {
     await reopened.close();
   }

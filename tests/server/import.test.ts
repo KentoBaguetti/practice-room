@@ -110,6 +110,39 @@ test('retains source examples and generates unchecked tests only on explicit req
   assert.equal(judged.json().passed, 1);
 });
 
+test('honors explicit Function signature for generated and manual drafts', async (t) => {
+  const prompts: string[] = [];
+  const { app } = createApp({
+    databasePath: ':memory:',
+    importAgent: {
+      provider: 'Codex CLI',
+      async complete(instructions) {
+        prompts.push(instructions);
+        return prompts.length === 1 ? { ...definition, format: 'class' } : definition;
+      },
+    },
+  });
+  t.after(() => app.close());
+
+  for (const input of [source, { kind: 'statement', content: 'Return twice the integer.' },
+    { kind: 'prompt', content: 'Create an exercise about doubling an integer.' }]) {
+    for (const manual of [false, true]) {
+      const preview = await app.inject({
+        method: 'POST', url: '/api/import/preview', headers, payload: { source: input, format: 'function', manual },
+      });
+      assert.equal(preview.statusCode, 200, preview.body);
+      const draft = preview.json<ProblemDraft>();
+      assert.equal(draft.format, 'function');
+      assert.ok(draft.signature);
+      assert.equal(draft.classSignature, undefined);
+      if (!manual) assert.deepEqual(draft.signature, definition.signature);
+    }
+  }
+  assert.equal(prompts.length, 4);
+  assert.match(prompts[0], /user selected Function signature/);
+  assert.match(prompts[1], /Function signature was selected/);
+});
+
 test('retries a malformed prompt draft without publishing suggested examples', async (t) => {
   let attempts = 0;
   const { app } = createApp({
@@ -238,7 +271,7 @@ test('deleting a library problem removes its history and stays deleted after res
 
   const db = new DatabaseSync(databasePath);
   try {
-    assert.deepEqual(readdirSync(join(dir, 'questions')), []);
+    assert.deepEqual(readdirSync(join(dir, 'question-bank')), []);
     assert.equal(db.prepare('SELECT count(*) AS n FROM drafts').get()?.n, 0);
     assert.equal(db.prepare('SELECT count(*) AS n FROM submissions').get()?.n, 0);
   } finally {

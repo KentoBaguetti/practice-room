@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
-import { existsSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
@@ -31,7 +31,7 @@ test('migrates old question banks to JSON and keeps linked practice data private
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const privatePath = join(directory, 'practice.sqlite');
   const oldBank = join(directory, 'questions.sqlite');
-  const questions = join(directory, 'questions');
+  const questions = join(directory, 'question-bank');
   const path = join(questions, problem.id + '.json');
   const state = openStore(privatePath);
   state.addProblem(problem, ['Company One']); // Same ID also appears in the migrated shared bank.
@@ -79,7 +79,7 @@ test('migrates old question banks to JSON and keeps linked practice data private
     assert.deepEqual(readFileSync(oldBank), backup);
     assert.doesNotMatch(readFileSync(path, 'utf8'), /PRIVATE|10e18855/);
 
-    const snapshot = join(directory, 'other-device', 'questions');
+    const snapshot = join(directory, 'other-device', 'question-bank');
     const script = fileURLToPath(new URL('../../scripts/export-questions.ts', import.meta.url));
     const exportSnapshot = () => spawnSync(process.execPath, [script, snapshot], {
       env: { ...process.env, PRACTICE_ROOM_DATA_DIR: directory }, encoding: 'utf8',
@@ -136,7 +136,7 @@ test('question files validate IDs and project references, and migration protects
   state.addProblem(problem);
   assert.throws(() => state.addProblem(problem), /EEXIST/);
   state.setCompanies(problem.id, ['Existing']);
-  const path = join(directory, 'questions', problem.id + '.json');
+  const path = join(directory, 'question-bank', problem.id + '.json');
   const saved = readFileSync(path, 'utf8');
   const json = JSON.parse(saved);
   writeFileSync(path, JSON.stringify({ ...json, id: 'other-id' }));
@@ -153,6 +153,50 @@ test('question files validate IDs and project references, and migration protects
   db.exec('PRAGMA user_version = 8');
   db.close();
   assert.throws(() => openStore(privatePath), /legacy question bank and JSON differ/);
-  assert.deepEqual(readdirSync(join(directory, 'questions')), [problem.id + '.json']);
+  assert.deepEqual(readdirSync(join(directory, 'question-bank')), [problem.id + '.json']);
   assert.equal(readFileSync(path, 'utf8'), saved);
+});
+
+test('relocates legacy JSON without changing IDs, contents, or existing practice data', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-question-relocation-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const privatePath = join(directory, 'practice.sqlite');
+  const legacyDirectory = join(directory, 'questions');
+  const bankDirectory = join(directory, 'question-bank');
+  const companyFile = join(legacyDirectory, 'min-stack.json');
+  const legacyFile = join(legacyDirectory, problem.id + '.json');
+  const destination = join(bankDirectory, problem.id + '.json');
+  const original = JSON.stringify({ version: 1, id: problem.id, companies: [], problem }) + '\n';
+  mkdirSync(legacyDirectory);
+
+  const initial = openStore(privatePath);
+  initial.setCompanies('min-stack', ['Existing']);
+  initial.saveDraft(problem.id, 'python', 'saved code');
+  initial.close();
+  writeFileSync(companyFile, JSON.stringify({ version: 1, id: 'min-stack', companies: ['Divergent'] }));
+  writeFileSync(legacyFile, original);
+
+  assert.throws(() => openStore(privatePath), /Question files differ for min-stack/);
+  assert.equal(existsSync(destination), false);
+  assert.equal(readFileSync(legacyFile, 'utf8'), original);
+  writeFileSync(companyFile, JSON.stringify({ version: 1, id: 'min-stack', companies: ['Existing'] }));
+
+  const relocated = openStore(privatePath);
+  try {
+    assert.deepEqual(relocated.getProblem(problem.id), problem);
+    assert.equal(relocated.getDraft(problem.id, 'python'), 'saved code');
+    assert.deepEqual(relocated.companies('min-stack'), ['Existing']);
+    assert.equal(readFileSync(destination, 'utf8'), original);
+    assert.deepEqual(readdirSync(legacyDirectory), []);
+    relocated.deleteProblem(problem.id, false);
+  } finally {
+    relocated.close();
+  }
+
+  const reopened = openStore(privatePath);
+  try {
+    assert.equal(reopened.getProblem(problem.id), undefined);
+  } finally {
+    reopened.close();
+  }
 });

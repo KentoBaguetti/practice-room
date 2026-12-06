@@ -2,9 +2,12 @@ node_modules/
 /package-lock.json
 dist/
 /data/*
-!/data/questions/
-/data/questions/*
-!/data/questions/*.json
+!/data/question-bank/
+/data/question-bank/*
+!/data/question-bank/*.json
+!/data/question-bank/starter-projects/
+/data/question-bank/starter-projects/**/__pycache__/
+/data/question-bank/starter-projects/**/*.pyc
 .env
 .env.*
 *.log

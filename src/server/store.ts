@@ -2,7 +2,7 @@ import { MAX_PROBLEM_CASES } from '../domain.ts';
 import type { CodebaseAttempt, Example } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
-import { openQuestionBank, questionDirectory } from './question-bank.ts';
+import { openQuestionBank, questionDirectory, relocateLegacyQuestionFiles } from './question-bank.ts';
 import { convertLegacySeedCase } from './legacy-seed-cases.ts';
 import { legacyQuestions } from './legacy-question-bank.ts';
 import { findProblem } from './problems.ts';
@@ -15,6 +15,7 @@ function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQue
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
     if (schema > 9) throw new Error('This database was created by a newer version of Practice room.');
+    if (path !== ':memory:') relocateLegacyQuestionFiles(path, bank);
     if (schema === 0) {
       db.exec(`
         CREATE TABLE IF NOT EXISTS drafts (

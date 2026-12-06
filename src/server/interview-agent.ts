@@ -10,6 +10,7 @@ export interface InterviewTurn {
   message: string;
   code?: { language: string; source: string };
   projectContext?: {
+    activeFile?: string;
     files: { path: string; source: string; starterSource?: string }[];
     omittedFiles: number;
     testOutput?: string;

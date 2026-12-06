@@ -26,8 +26,8 @@ function runWorker(job: RunnerJob): Promise<WorkerResult> {
   });
 }
 
-export function runPythonProject(files: ProjectTestFile[]): Promise<RunResult> {
-  return runWorker({ phase: 'project', language: 'python', files });
+export function runPythonProject(files: ProjectTestFile[], testId?: string): Promise<RunResult> {
+  return runWorker({ phase: 'project', language: 'python', files, testId });
 }
 
 export async function compileCpp(source: string, signature?: FunctionSignature, classSignature?: ClassSignature): Promise<Compilation> {

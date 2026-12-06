@@ -23,6 +23,8 @@ import { cppClassStarter, javascriptClassStarter } from './solution-starters.ts'
 import { createJudge } from './judge.ts';
 import { storageUsage } from './storage-usage.ts';
 import { registerCodebaseRoutes } from './codebase-routes.ts';
+import { registerCodebaseImport } from './codebase-import.ts';
+import { registerCodebaseBundleRoutes } from './codebase-bundle.ts';
 
 interface Options {
   databasePath: string;
@@ -161,6 +163,8 @@ export function createApp(options: Options) {
   });
   const importAgent = options.importAgent === undefined ? createImportAgent() : options.importAgent;
   registerImportRoutes(app, store, importAgent);
+  registerCodebaseImport(app, store, options.databasePath);
+  registerCodebaseBundleRoutes(app, store, findProblem, options.databasePath);
   registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
   const codebaseContext = registerCodebaseRoutes(
     app, store, findProblem, options.databasePath, options.runProject ?? runPythonProject, withRunner,

@@ -50,3 +50,38 @@ export function Editor({ initialValue, language, onChange, label, readOnly = fal
   useEffect(() => instance.current?.updateOptions({ readOnly }), [label, language, readOnly]);
   return <div ref={target} className="code-editor" />;
 }
+
+export function DiffEditor({ original, modified, path }: { original: string; modified: string; path: string }) {
+  const target = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    if (!target.current) return;
+    const stopTheme = observeResolvedTheme((theme) => monaco.editor.setTheme(theme === 'dark' ? 'vs-dark' : 'vs'));
+    const language = path.endsWith('.py') ? 'python' : 'plaintext';
+    const originalModel = monaco.editor.createModel(original, language);
+    const modifiedModel = monaco.editor.createModel(modified, language);
+    const editor = monaco.editor.createDiffEditor(target.current, {
+      automaticLayout: true,
+      readOnly: true,
+      originalEditable: false,
+      originalAriaLabel: 'Starter version of ' + path,
+      modifiedAriaLabel: 'Saved version of ' + path,
+      renderSideBySide: false,
+      fontFamily: 'SFMono-Regular, Consolas, monospace',
+      fontSize: 14,
+      lineHeight: 24,
+      minimap: { enabled: false },
+      scrollBeyondLastLine: false,
+      wordWrap: 'on',
+    });
+    editor.setModel({ original: originalModel, modified: modifiedModel });
+    return () => {
+      stopTheme();
+      editor.dispose();
+      originalModel.dispose();
+      modifiedModel.dispose();
+    };
+  }, [original, modified, path]);
+
+  return <div ref={target} className="code-editor" />;
+}

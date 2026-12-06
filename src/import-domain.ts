@@ -4,7 +4,7 @@ export const MAX_IMPORT_BYTES = 128 * 1024;
 export const MAX_IMPORT_CASES = 12;
 export const MAX_CLASS_METHODS = 12;
 
-export type ImportFormat = 'auto' | 'class';
+export type ImportFormat = 'auto' | 'function' | 'class';
 export const CODEX_MODEL_ID = /^[a-zA-Z0-9][a-zA-Z0-9._-]{0,99}$/;
 
 export type ImportSource =

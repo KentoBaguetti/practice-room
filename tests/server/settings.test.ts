@@ -46,7 +46,7 @@ test('settings counts visible problems and measures database and interview files
     });
     assert.equal(imported.statusCode, 201, imported.body);
     const afterImport = await settings();
-    assert.equal(afterImport.storage?.questionBytes, statSync(join(directory, 'questions', imported.json().id + '.json')).size);
+    assert.equal(afterImport.storage?.questionBytes, statSync(join(directory, 'question-bank', imported.json().id + '.json')).size);
     const counts = afterImport.problems;
     assert.deepEqual(counts, { builtIn: initial.problems.builtIn - 1, imported: 1 });
     assert.equal(counts.builtIn + counts.imported, (await library()).length);

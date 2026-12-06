@@ -1,0 +1,68 @@
+{
+  "version": 1,
+  "id": "imported-2fcc5377-9eec-4859-8448-67ff073e2fb3",
+  "problem": {
+    "id": "imported-2fcc5377-9eec-4859-8448-67ff073e2fb3",
+    "title": "Valid Palindrome",
+    "statement": "Given a string, determine whether it is a palindrome. A string is a palindrome if it reads the same from left to right and from right to left. Compare characters exactly, including case, spaces, and punctuation.",
+    "inputFormat": "A single string s.",
+    "outputFormat": "Return true if s is a palindrome; otherwise, return false.",
+    "difficulty": "Easy",
+    "topics": [
+      "Strings",
+      "Two pointers"
+    ],
+    "constraints": [
+      "0 <= s.length <= 100000",
+      "s contains printable ASCII characters, including spaces.",
+      "Character comparisons are case-sensitive.",
+      "An empty string is a palindrome."
+    ],
+    "examples": [
+      {
+        "input": "[\"\"]",
+        "output": "true"
+      },
+      {
+        "input": "[\"x\"]",
+        "output": "true"
+      },
+      {
+        "input": "[\"abccba\"]",
+        "output": "true"
+      },
+      {
+        "input": "[\"Aba\"]",
+        "output": "false"
+      },
+      {
+        "input": "[\"a b!b a\"]",
+        "output": "true"
+      }
+    ],
+    "testCases": [],
+    "hidden": [],
+    "signature": {
+      "names": {
+        "python": "isPalindrome",
+        "javascript": "isPalindrome",
+        "cpp": "isPalindrome"
+      },
+      "parameters": [
+        {
+          "name": "s",
+          "type": "string"
+        }
+      ],
+      "returnType": "bool",
+      "style": "solution"
+    },
+    "starters": {
+      "python": "class Solution:\n    def isPalindrome(self, s: str) -> bool:\n        return False\n",
+      "javascript": "class Solution {\n  /**\n   * @param {string} s\n   * @returns {boolean}\n   */\n  isPalindrome(s) {\n    return false;\n  }\n}\n",
+      "cpp": "#include <string>\n\nclass Solution {\npublic:\n    bool isPalindrome(const std::string& s) {\n        return {};\n    }\n};\n"
+    }
+  },
+  "companies": [],
+  "createdAt": "2026-12-05T23:31:11.352Z"
+}

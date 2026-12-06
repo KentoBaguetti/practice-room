@@ -1,10 +1,11 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import { createApp } from '../../src/server/app.ts';
 import { AI_HELPER_MODEL } from '../../src/interview-domain.ts';
+import type { HelperContextPreview } from '../../src/interview-domain.ts';
 import type { InterviewTurn } from '../../src/server/interview-agent.ts';
 import { openStore } from '../../src/server/store.ts';
 
@@ -57,13 +58,34 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   assert.equal((await app.inject({ url: '/api/problems/duplicate-notifications/interview', headers })).statusCode, 404);
 
   const worker = 'notifications/worker.py';
+  const helper = first + '/helper';
+  const contextUrl = helper + '/context?activeFile=' + encodeURIComponent(worker);
+  const beforeSave = (await app.inject({ url: contextUrl, headers })).json<HelperContextPreview>();
+  assert.deepEqual(beforeSave.changedFiles, []);
+  assert.equal((await app.inject({ url: solo + '/context', headers })).statusCode, 404);
   const saved = await app.inject({
     method: 'PUT', url: first + '/file?path=' + encodeURIComponent(worker), headers, payload: { source: '# attempt one' },
   });
   assert.equal(saved.statusCode, 200);
   symlinkSync(databasePath, join(data, 'codebase-attempts', firstId, 'outside.sqlite'));
+  writeFileSync(join(data, 'codebase-attempts', firstId, 'oversized.txt'), 'x'.repeat(17 * 1024));
   const question = { interviewId: null, message: 'How do I debug this?' };
-  const helper = first + '/helper';
+  const previewResponse = await app.inject({ url: contextUrl, headers });
+  assert.equal(previewResponse.statusCode, 200);
+  assert.doesNotMatch(previewResponse.body, /attempt one|delivery.send|outside.sqlite/);
+  const preview = previewResponse.json<HelperContextPreview>();
+  assert.equal(preview.activeFile, worker);
+  assert.equal(preview.fileCount, 4);
+  assert.equal(preview.omittedFiles, 1);
+  assert.deepEqual(preview.changedFiles, [worker]);
+  const omittedFocus = await app.inject({ url: helper + '/context?activeFile=oversized.txt', headers });
+  assert.equal(omittedFocus.json<HelperContextPreview>().activeFile, null);
+  const stale = await app.inject({
+    method: 'POST', url: helper, headers,
+    payload: { ...question, project: { activeFile: worker, previewToken: beforeSave.token } },
+  });
+  assert.equal(stale.statusCode, 409);
+  assert.equal(turns.length, 0);
   const availability = (await app.inject({ url: helper, headers })).json();
   assert.deepEqual(availability.models, [AI_HELPER_MODEL]);
   assert.deepEqual(availability.fixedModel, AI_HELPER_MODEL);
@@ -74,7 +96,7 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   assert.equal(turns.length, 0);
   const firstReply = await app.inject({
     method: 'POST', url: helper, headers,
-    payload: { ...question, project: { activeFile: worker, testOutput: 'Retry failed.' } },
+    payload: { ...question, project: { activeFile: worker, testOutput: 'Retry failed.', previewToken: preview.token } },
   });
   assert.equal(firstReply.statusCode, 200, firstReply.body);
   const interviewId = firstReply.json().id;
@@ -85,6 +107,7 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   assert.match(turns[0].instructions!, /Do not edit files, run commands or tests/);
   assert.equal(turns[0].model, AI_HELPER_MODEL.id);
   assert.equal(firstReply.json().model, AI_HELPER_MODEL.id);
+  assert.equal(turns[0].projectContext?.activeFile, worker);
   assert.equal(turns[0].projectContext?.files[0].path, worker);
   assert.equal(turns[0].projectContext?.files[0].source, '# attempt one');
   assert.match(turns[0].projectContext?.files[0].starterSource ?? '', /delivery.send/);

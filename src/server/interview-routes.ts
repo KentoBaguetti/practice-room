@@ -1,8 +1,9 @@
+import { createHash } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
 import { isLanguage } from '../domain.ts';
 import { CODEX_MODEL_ID } from '../import-domain.ts';
 import { AI_HELPER_MODEL, CODEX_SESSION_ID, MAX_INTERVIEW_MESSAGE_BYTES, MAX_INTERVIEW_REPLY_BYTES } from '../interview-domain.ts';
-import type { InterviewWorkspace } from '../interview-domain.ts';
+import type { HelperContextPreview, InterviewWorkspace } from '../interview-domain.ts';
 import { agentPrompts } from './agent-prompts/index.ts';
 import { CodexBridgeError } from './codex-connection.ts';
 import type { InterviewAgent, InterviewTurn } from './interview-agent.ts';
@@ -15,12 +16,23 @@ type InterviewRoute = { Params: InterviewParams; Body: {
   model?: unknown;
   message?: unknown;
   code?: { language?: unknown; source?: unknown };
-  project?: { activeFile?: unknown; testOutput?: unknown };
+  project?: { activeFile?: unknown; testOutput?: unknown; previewToken?: unknown };
 } };
+
+type ProjectContext = NonNullable<InterviewTurn['projectContext']>;
 
 interface InterviewContext {
   problem: SeedProblem;
-  snapshot?: (activeFile?: string) => NonNullable<InterviewTurn['projectContext']>;
+  snapshot?: (activeFile?: string) => ProjectContext;
+}
+
+function focusedSnapshot(snapshot: NonNullable<InterviewContext['snapshot']>, activeFile?: string): ProjectContext {
+  const context = snapshot(activeFile);
+  return context.files.some(({ path }) => path === activeFile) ? { ...context, activeFile } : context;
+}
+
+function contextToken(context: ProjectContext) {
+  return createHash('sha256').update(JSON.stringify(context)).digest('hex');
 }
 
 const unavailable = 'Start Practice Room with Codex enabled to send interview messages.';
@@ -47,6 +59,27 @@ export function registerInterviewRoutes(
         : { models: models ?? [] }),
     };
   });
+
+  app.get<{ Params: InterviewParams; Querystring: { activeFile?: unknown } }>(
+    endpoint + '/context', async ({ params, query }, reply): Promise<HelperContextPreview | typeof reply> => {
+      const snapshot = resolveContext(params)?.snapshot;
+      if (!snapshot) return reply.code(404).send({ message: 'AI Helper context is unavailable.' });
+      const activeFile = query.activeFile;
+      if (activeFile !== undefined && (typeof activeFile !== 'string' || Buffer.byteLength(activeFile) > 4096)) {
+        return reply.code(400).send({ message: 'Choose a valid project file.' });
+      }
+      try {
+        const context = focusedSnapshot(snapshot, activeFile);
+        return {
+          token: contextToken(context), activeFile: context.activeFile ?? null, fileCount: context.files.length,
+          changedFiles: context.files.filter(({ starterSource }) => starterSource !== undefined).map(({ path }) => path),
+          omittedFiles: context.omittedFiles,
+        };
+      } catch {
+        return reply.code(409).send({ message: 'Could not preview saved project files.' });
+      }
+    },
+  );
 
   app.post<InterviewRoute>(endpoint + '/new', async ({ params, body }, reply) => {
     const { id, attempt } = params;
@@ -92,7 +125,8 @@ export function registerInterviewRoutes(
     }
     if (project !== undefined && (!snapshot || !project || typeof project !== 'object' || Array.isArray(project)
         || (project.activeFile !== undefined && (typeof project.activeFile !== 'string' || Buffer.byteLength(project.activeFile) > 4096))
-        || (project.testOutput !== undefined && (typeof project.testOutput !== 'string' || Buffer.byteLength(project.testOutput) > 16 * 1024)))) {
+        || (project.testOutput !== undefined && (typeof project.testOutput !== 'string' || Buffer.byteLength(project.testOutput) > 16 * 1024))
+        || (project.previewToken !== undefined && (typeof project.previewToken !== 'string' || !/^[a-f0-9]{64}$/.test(project.previewToken))))) {
       return reply.code(400).send({ message: 'Project context can include a file name and up to 16 KiB of test output.' });
     }
 
@@ -105,10 +139,13 @@ export function registerInterviewRoutes(
 
     pending.set(key, id);
     try {
-      const projectContext = project && snapshot ? {
-        ...snapshot(typeof project.activeFile === 'string' ? project.activeFile : undefined),
-        ...(typeof project.testOutput === 'string' && { testOutput: project.testOutput }),
-      } : undefined;
+      const projectContext = project && snapshot
+        ? focusedSnapshot(snapshot, typeof project.activeFile === 'string' ? project.activeFile : undefined)
+        : undefined;
+      if (projectContext && project?.previewToken !== undefined && project.previewToken !== contextToken(projectContext)) {
+        return reply.code(409).send({ message: 'Saved files changed. Review the updated context before sending again.' });
+      }
+      if (projectContext && typeof project?.testOutput === 'string') projectContext.testOutput = project.testOutput;
       const session = active ?? store.create(id, context.snapshot ? AI_HELPER_MODEL.id : model ?? null, attempt);
       const selectedModel = snapshot ? AI_HELPER_MODEL.id : session.model;
       const result = await agent.turn({

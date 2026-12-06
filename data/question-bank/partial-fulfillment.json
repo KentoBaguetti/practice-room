@@ -1,0 +1,30 @@
+{
+  "version": 1,
+  "id": "partial-fulfillment",
+  "companies": [],
+  "problem": {
+    "id": "partial-fulfillment",
+    "title": "Add Partial Order Fulfillment",
+    "difficulty": "Medium",
+    "topics": ["Python", "Feature development"],
+    "statement": "The fulfillment service currently rejects an order line if it cannot reserve the entire quantity. Add an opt-in mode that ships what is available and records how many units remain backordered on each line. Keep the existing strict mode as the default.",
+    "inputFormat": "An inventory and a sequence of (SKU, quantity) lines passed to fulfill_order. Orders can opt in with allow_partial=True.",
+    "outputFormat": "Return one Fulfillment per line in input order, with the SKU and reserved quantity. Add a backordered quantity that defaults to zero.",
+    "constraints": [
+      "Add Inventory.reserve_up_to(sku, quantity) to reserve no more than current stock and return the amount reserved.",
+      "Treat an unknown SKU as zero stock in partial mode. Never make inventory negative.",
+      "Repeated lines for the same SKU use the stock remaining after earlier lines.",
+      "Strict mode continues to raise InsufficientStock for a line that cannot be fully reserved."
+    ],
+    "examples": [],
+    "hidden": [],
+    "starters": {},
+    "starterProject": {
+      "directory": "partial-fulfillment",
+      "revision": "v1",
+      "entryFile": "orders/fulfillment.py",
+      "aiAssisted": true,
+      "testFramework": "python-unittest"
+    }
+  }
+}

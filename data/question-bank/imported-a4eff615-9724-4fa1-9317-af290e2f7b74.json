@@ -1,0 +1,67 @@
+{
+  "version": 1,
+  "id": "imported-a4eff615-9724-4fa1-9317-af290e2f7b74",
+  "problem": {
+    "id": "imported-a4eff615-9724-4fa1-9317-af290e2f7b74",
+    "title": "3Sum",
+    "statement": "Given an integer array nums, find all unique triplets whose elements sum to zero. Return each triplet in nondecreasing order, and return the triplets in lexicographic order. The result must not contain duplicate triplets.",
+    "inputFormat": "One integer array nums.",
+    "outputFormat": "Return all unique triplets as an array of integer arrays in lexicographic order.",
+    "difficulty": "Medium",
+    "topics": [
+      "Array",
+      "Sorting",
+      "Two Pointers"
+    ],
+    "constraints": [
+      "3 <= nums.length <= 3000",
+      "-100000 <= nums[i] <= 100000"
+    ],
+    "examples": [
+      {
+        "input": "[[0,0,0]]",
+        "output": "[[0,0,0]]"
+      },
+      {
+        "input": "[[1,2,3]]",
+        "output": "[]"
+      },
+      {
+        "input": "[[-1,0,1,2,-1,-4]]",
+        "output": "[[-1,-1,2],[-1,0,1]]"
+      },
+      {
+        "input": "[[0,0,0,0,-2,-2,2,2]]",
+        "output": "[[-2,0,2],[0,0,0]]"
+      },
+      {
+        "input": "[[3,-2,1,0,-1,2,-3]]",
+        "output": "[[-3,0,3],[-3,1,2],[-2,-1,3],[-2,0,2],[-1,0,1]]"
+      }
+    ],
+    "testCases": [],
+    "hidden": [],
+    "starters": {
+      "python": "class Solution:\n    def threeSum(self, nums: list[int]) -> list[list[int]]:\n        return []\n",
+      "javascript": "class Solution {\n  /**\n   * @param {number[]} nums\n   * @returns {number[][]}\n   */\n  threeSum(nums) {\n    return [];\n  }\n}\n",
+      "cpp": "#include <vector>\n\nclass Solution {\npublic:\n    std::vector<std::vector<int>> threeSum(const std::vector<int>& nums) {\n        return {};\n    }\n};\n"
+    },
+    "convertedFromStdio": true,
+    "signature": {
+      "names": {
+        "python": "threeSum",
+        "javascript": "threeSum",
+        "cpp": "threeSum"
+      },
+      "parameters": [
+        {
+          "name": "nums",
+          "type": "int[]"
+        }
+      ],
+      "returnType": "int[][]",
+      "style": "solution"
+    }
+  },
+  "companies": []
+}

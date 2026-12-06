@@ -25,3 +25,11 @@ export interface InterviewWorkspace {
   models: ImportModel[];
   fixedModel?: ImportModel;
 }
+
+export interface HelperContextPreview {
+  token: string;
+  activeFile: string | null;
+  fileCount: number;
+  changedFiles: string[];
+  omittedFiles: number;
+}

@@ -1,0 +1,32 @@
+{
+  "version": 1,
+  "id": "two-sum",
+  "companies": [],
+  "generatedExamples": [
+    {
+      "input": "[[-1000000000,1000000000],0]",
+      "output": "[0,1]",
+      "approved": false
+    },
+    {
+      "input": "[[0,6,4,0],0]",
+      "output": "[0,3]",
+      "approved": false
+    },
+    {
+      "input": "[[4,1,9,6],8]",
+      "output": "[1,3]",
+      "approved": false
+    },
+    {
+      "input": "[[12,12,12,2,9],11]",
+      "output": "[3,4]",
+      "approved": false
+    },
+    {
+      "input": "[[9,3,8,1],10]",
+      "output": "[0,3]",
+      "approved": false
+    }
+  ]
+}

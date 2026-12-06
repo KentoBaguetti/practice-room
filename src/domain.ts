@@ -145,7 +145,15 @@ export interface Problem extends ProblemSummary, ProblemCaseState {
 
 export type RunStatus = 'completed' | 'compile_error' | 'runtime_error' | 'timeout' | 'output_limit' | 'runner_error';
 
+export interface ProjectTestCaseResult {
+  id: string;
+  status: 'passed' | 'failed' | 'error' | 'skipped';
+  details?: string;
+  rerunnable?: false;
+}
+
 export interface RunResult {
+  tests?: ProjectTestCaseResult[];
   status: RunStatus;
   stdout: string;
   returnValue?: unknown;
@@ -193,6 +201,16 @@ export interface CodebaseAttempt {
 export interface CodebaseWorkspace {
   problem: ProblemSummary & { statement: string; canRunTests: boolean };
   attempts: CodebaseAttempt[];
+}
+
+export interface CodebaseChange {
+  path: string;
+  status: 'added' | 'modified' | 'deleted';
+}
+
+export interface CodebaseDiff {
+  original: string;
+  modified: string;
 }
 
 export interface CodebaseFiles {

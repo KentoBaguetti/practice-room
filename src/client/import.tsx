@@ -1,10 +1,11 @@
 import { problemDifficulties } from '../domain.ts';
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, ReactNode } from 'react';
 import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature, emptyFunctionSignature } from '../import-domain.ts';
 import type { ImportAvailability, ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
 import { ClassSignatureEditor, SignatureEditor } from './import-signature.tsx';
 import { api, errorText } from './api.ts';
+import { CodebaseImport } from './codebase-import.tsx';
 
 const sources: Array<{ kind: ImportSource['kind']; label: string }> = [
   { kind: 'file', label: 'Upload a file' },
@@ -42,7 +43,29 @@ function CaseEditor({ item, index, format, edit, remove }: {
 }
 
 export function ImportScreen({ openProblem }: { openProblem: (id: string) => void }) {
-  const [previewFormat, setPreviewFormat] = useState<ImportFormat>('auto');
+  const [format, setFormat] = useState<ImportFormat | 'codebase'>('auto');
+  const formatControl = <div>
+    <label htmlFor="import-problem-format">Problem format</label>
+    <select id="import-problem-format" value={format} onChange={(event) => setFormat(event.target.value as typeof format)}>
+      <option value="auto">Auto-detect</option>
+      <option value="function">Function signature</option>
+      <option value="class">Class design</option>
+      <option value="codebase">Codebase</option>
+    </select>
+  </div>;
+
+  return <main className="page-width">
+    <div className="page-heading"><h1>Import a problem</h1></div>
+    {format === 'codebase' ? <CodebaseImport openProblem={openProblem} formatControl={formatControl} />
+      : <CodingImport openProblem={openProblem} previewFormat={format} formatControl={formatControl} />}
+  </main>;
+}
+
+function CodingImport({ openProblem, previewFormat, formatControl }: {
+  openProblem: (id: string) => void;
+  previewFormat: ImportFormat;
+  formatControl: ReactNode;
+}) {
   const [kind, setKind] = useState<ImportSource['kind']>('file');
   const [texts, setTexts] = useState({ statement: '', prompt: '' });
   const [file, setFile] = useState<File | null>(null);
@@ -149,12 +172,12 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     generate: 'Generating test cases…',
     save: 'Saving problem…',
   };
+  const draftMatchesFormat = draft && (previewFormat === 'auto' || draft.format === previewFormat);
   const visibleCases = draft?.cases.filter(({ visibility }) => visibility === 'sample').length ?? 0;
   const approvedCases = draft?.cases.filter(({ approved }) => approved).length ?? 0;
   const modelReady = modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
   return (
-    <main className="page-width">
-      <div className="page-heading"><h1>Import a problem</h1></div>
+    <>
       {issue && <p className="notice" role="alert" ref={issueAlert}>{issue}</p>}
       <div className="import-layout">
         <section className="import-panel" aria-labelledby="source-heading">
@@ -164,6 +187,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
               {sources.map((source) => <button key={source.kind} aria-pressed={kind === source.kind}
                 type="button" onClick={() => setKind(source.kind)}>{source.label}</button>)}
             </div>
+            {formatControl}
             {kind === 'file' ? (
               <>
                 <label>Problem file<input type="file" accept=".md,.txt,text/markdown,text/plain" onChange={(event) => {
@@ -189,12 +213,6 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
                 <input value={customModel} maxLength={100} onChange={(event) => setCustomModel(event.target.value)} />
               </label>}
             </>}
-            <label>Problem format<select value={previewFormat} onChange={(event) => setPreviewFormat(
-              event.target.value === 'class' ? 'class' : 'auto',
-            )}>
-              <option value="auto">Auto-detect</option>
-              <option value="class">Class design</option>
-            </select></label>
             <div className="import-actions">
               {provider && <button type="button" className="primary" disabled={!sourceReady || !modelReady}
                 onClick={() => void preview(false)}>Preview draft</button>}
@@ -210,15 +228,16 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
           <h2 id="draft-heading">Review draft</h2>
           <p className="import-status quiet" role="status">
             {generating && <span className="import-spinner" aria-hidden="true" />}
-            {operation ? operationLabels[operation] : status}
+            {operation ? operationLabels[operation] : draft && !draftMatchesFormat
+              ? 'Preview a draft in the selected format.' : status}
           </p>
-          {draft ? (
+          {draftMatchesFormat ? (
             <form onSubmit={save}>
               <fieldset className="import-controls" disabled={busy}>
                 <label>Title<input value={draft.title} required onChange={(event) => update({ title: event.target.value })} /></label>
                 <label>Statement<textarea rows={5} value={draft.statement} required onChange={(event) => update({ statement: event.target.value })} /></label>
                 <div className="import-fields">
-                  <label>Submission format<select value={draft.format} onChange={(event) => {
+                  <label>Submission format<select disabled={previewFormat !== 'auto'} value={draft.format} onChange={(event) => {
                     switch (event.target.value) {
                       case 'class': update({ format: 'class', classSignature: draft.classSignature ?? emptyClassSignature() }); break;
                       case 'function': update({ format: 'function', signature: draft.signature ?? emptyFunctionSignature() }); break;
@@ -273,6 +292,6 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
           ) : !busy && <p className="quiet import-empty">Preview a source or start a manual draft.</p>}
         </section>
       </div>
-    </main>
+    </>
   );
 }

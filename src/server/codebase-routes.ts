@@ -1,32 +1,18 @@
 import { randomUUID } from 'node:crypto';
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync,
+  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { CodebaseAttempt } from '../domain.ts';
-import type { SeedProblem, StarterProject } from './problems.ts';
+import type { CodebaseAttempt, CodebaseChange } from '../domain.ts';
+import type { SeedProblem } from './problems.ts';
 import type { runPythonProject } from './runner.ts';
-import { isRelativeProjectPath, validateStarterProject } from './question-bank.ts';
+import { isRelativeProjectPath } from './question-bank.ts';
+import { projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
 import type { openStore } from './store.ts';
 
-const starters = fileURLToPath(new URL('../../starter-projects/', import.meta.url));
 const maxFileBytes = 64 * 1024;
 const maxProjectBytes = 1024 * 1024;
-
-function visibleEntry(name: string) {
-  return !name.startsWith('.') && name !== '__pycache__';
-}
-
-function projectFiles(root: string, prefix = ''): string[] {
-  return readdirSync(join(root, prefix), { withFileTypes: true }).flatMap((entry) => {
-    if (!visibleEntry(entry.name)) return [];
-    const path = prefix + entry.name;
-    if (entry.isDirectory()) return projectFiles(root, path + '/');
-    return entry.isFile() ? [path] : [];
-  });
-}
 
 function visibleFile(root: string, path: unknown) {
   if (typeof path !== 'string' || !isRelativeProjectPath(path) || !path.split('/').every(visibleEntry)) return;
@@ -34,14 +20,6 @@ function visibleFile(root: string, path: unknown) {
   if (!existsSync(file)) return;
   const metadata = lstatSync(file, { throwIfNoEntry: false });
   if (metadata?.isFile() && realpathSync(file) === file) return file;
-}
-
-function starterRoot(project: StarterProject, revision = project.revision) {
-  validateStarterProject(project);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(revision)) throw new Error('Invalid revision');
-  const root = join(realpathSync(starters), project.directory, revision);
-  if (realpathSync(root) !== root) throw new Error('Linked starter directory');
-  return root;
 }
 
 function assistantSnapshot(root: string, starter: string | undefined, activeFile?: string) {
@@ -96,6 +74,7 @@ export function registerCodebaseRoutes(
 ) {
   const attemptsRoot = databasePath && databasePath !== ':memory:'
     ? resolve(dirname(databasePath), 'codebase-attempts') : null;
+  const starterDirectories = starterPaths(databasePath);
   const endpoint = '/api/problems/:id/codebase/attempts';
 
   app.post<{ Params: { id: string } }>(endpoint, async ({ params: { id } }, reply) => {
@@ -106,7 +85,7 @@ export function registerCodebaseRoutes(
     let source: string;
     let files: string[];
     try {
-      source = starterRoot(project);
+      source = starterRoot(starterDirectories, project);
       files = projectFiles(source);
     } catch {
       return reply.code(409).send({ message: 'This starter project revision is unavailable.' });
@@ -156,29 +135,82 @@ export function registerCodebaseRoutes(
     return { files: projectFiles(root).sort() };
   });
 
-  app.post<AttemptRoute>(endpoint + '/:attempt/run-tests', async ({ params }, reply) => {
-    const root = findAttemptRoot(params.id, params.attempt);
-    if (!root) return reply.code(404).send({ message: 'Codebase attempt not found.' });
-    if (findProblem(params.id)?.starterProject?.testFramework !== 'python-unittest') {
-      return reply.code(422).send({ message: 'This project has no configured test suite.' });
-    }
-    return withRunner(reply, async () => {
-      const files: Parameters<typeof runProject>[0] = [];
-      let bytes = Buffer.byteLength('{"phase":"project","language":"python","files":[]}');
-      for (const path of projectFiles(root).sort()) {
-        const file = visibleFile(root, path);
-        if (!file) return reply.code(409).send({ message: 'A project file changed. Try running tests again.' });
-        const size = lstatSync(file).size;
-        if (size > maxFileBytes || bytes + size > maxProjectBytes) {
-          return reply.code(413).send({ message: 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.' });
-        }
-        const entry = { path, source: readFileSync(file, 'utf8') };
-        bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
-        if (bytes > maxProjectBytes) return reply.code(413).send({ message: 'The project test snapshot exceeds 1 MiB.' });
-        files.push(entry);
+  app.post<{ Params: AttemptRoute['Params']; Body: { testId?: unknown } }>(
+    endpoint + '/:attempt/run-tests', async ({ params, body }, reply) => {
+      const root = findAttemptRoot(params.id, params.attempt);
+      if (!root) return reply.code(404).send({ message: 'Codebase attempt not found.' });
+      if (findProblem(params.id)?.starterProject?.testFramework !== 'python-unittest') {
+        return reply.code(422).send({ message: 'This project has no configured test suite.' });
       }
-      return runProject(files);
-    });
+      const testId = body?.testId;
+      if (testId !== undefined && (typeof testId !== 'string' || !testId.trim() ||
+        testId.length > 1024 || /[\x00-\x1f\x7f]/.test(testId))) {
+        return reply.code(400).send({ message: 'Choose a valid test from the last run.' });
+      }
+      return withRunner(reply, async () => {
+        const files: Parameters<typeof runProject>[0] = [];
+        let bytes = Buffer.byteLength(JSON.stringify({ phase: 'project', language: 'python', files: [], testId }));
+        for (const path of projectFiles(root).sort()) {
+          const file = visibleFile(root, path);
+          if (!file) return reply.code(409).send({ message: 'A project file changed. Try running tests again.' });
+          const size = lstatSync(file).size;
+          if (size > maxFileBytes || bytes + size > maxProjectBytes) {
+            return reply.code(413).send({ message: 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.' });
+          }
+          const entry = { path, source: readFileSync(file, 'utf8') };
+          bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
+          if (bytes > maxProjectBytes) return reply.code(413).send({ message: 'The project test snapshot exceeds 1 MiB.' });
+          files.push(entry);
+        }
+        return runProject(files, testId);
+      });
+    },
+  );
+
+  function compareAttempt(params: AttemptRoute['Params'], reply: FastifyReply) {
+    const found = findAttempt(params.id, params.attempt);
+    if (!found) {
+      reply.code(404).send({ message: 'Codebase attempt not found.' });
+      return;
+    }
+    try {
+      const baseline = starterRoot(starterDirectories, found.project, found.attempt.revision);
+      return { baseline, root: found.root };
+    } catch {
+      reply.code(409).send({ message: 'The starter revision for this attempt is unavailable.' });
+    }
+  }
+
+  app.get<AttemptRoute>(endpoint + '/:attempt/changes', async ({ params }, reply) => {
+    const comparison = compareAttempt(params, reply);
+    if (!comparison) return reply;
+    const { baseline, root } = comparison;
+    const paths = new Set([...projectFiles(baseline), ...projectFiles(root)]);
+    const changes: CodebaseChange[] = [];
+    for (const path of [...paths].sort()) {
+      const original = visibleFile(baseline, path);
+      const modified = visibleFile(root, path);
+      if (!original && !modified) continue;
+      if (!original) changes.push({ path, status: 'added' });
+      else if (!modified) changes.push({ path, status: 'deleted' });
+      else if (!readFileSync(original).equals(readFileSync(modified))) changes.push({ path, status: 'modified' });
+    }
+    return { changes };
+  });
+
+  app.get<AttemptRoute>(endpoint + '/:attempt/changes/file', async ({ params, query }, reply) => {
+    const comparison = compareAttempt(params, reply);
+    if (!comparison) return reply;
+    const original = visibleFile(comparison.baseline, query.path);
+    const modified = visibleFile(comparison.root, query.path);
+    if (!original && !modified) return reply.code(404).send({ message: 'Project file not found.' });
+    if ([original, modified].some((file) => file && lstatSync(file).size > maxFileBytes)) {
+      return reply.code(413).send({ message: 'Diffs are available for files up to 64 KiB.' });
+    }
+    return {
+      original: original ? readFileSync(original, 'utf8') : '',
+      modified: modified ? readFileSync(modified, 'utf8') : '',
+    };
   });
 
   app.route<AttemptRoute>({
@@ -208,7 +240,7 @@ export function registerCodebaseRoutes(
       snapshot(activeFile?: string) {
         let baseline: string | undefined;
         try {
-          baseline = starterRoot(found.project, found.attempt.revision);
+          baseline = starterRoot(starterDirectories, found.project, found.attempt.revision);
         } catch {
           // An old attempt can still be shared when its starter is unavailable.
         }

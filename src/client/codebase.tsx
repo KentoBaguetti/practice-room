@@ -1,7 +1,8 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace, RunResult } from '../domain.ts';
+import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
 import { api, errorText } from './api.ts';
+import { CodebaseReview } from './codebase-review.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 
@@ -22,6 +23,10 @@ const testLabels: Record<RunResult['status'], string> = {
   timeout: 'Tests timed out',
   output_limit: 'Test output limit reached',
   runner_error: 'Runner unavailable',
+};
+
+const caseLabels: Record<ProjectTestCaseResult['status'], string> = {
+  passed: 'Passed', failed: 'Failed', error: 'Error', skipped: 'Skipped',
 };
 
 function outputForHelper(result: RunResult) {
@@ -85,7 +90,10 @@ export function CodebaseScreen({ data, header }: {
   const [closedFiles, setClosedFiles] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [action, setAction] = useState<'save' | 'run' | null>(null);
+  const [action, setAction] = useState<'save' | 'run' | 'review' | null>(null);
+  const [showReview, setShowReview] = useState(false);
+  const [exporting, setExporting] = useState(false);
+  const [savedRevision, setSavedRevision] = useState(0);
   const [testResult, setTestResult] = useState<RunResult | null>(null);
   const [showTests, setShowTests] = useState(false);
   const [testView, setTestView] = useState<'suite' | 'output'>('suite');
@@ -140,6 +148,7 @@ export function CodebaseScreen({ data, header }: {
     setClosedFiles([]);
     setTestResult(null);
     setSelected(null);
+    setShowReview(false);
     async function load() {
       try {
         const { files } = await api<CodebaseFiles>(url);
@@ -178,6 +187,24 @@ export function CodebaseScreen({ data, header }: {
     return !dirty || window.confirm('Leave this attempt with unsaved changes?');
   }
 
+  async function exportExercise() {
+    setExporting(true);
+    setIssue('');
+    try {
+      const bundle = await api<unknown>('/problems/' + encodeURIComponent(problem.id) + '/codebase/bundle');
+      const url = URL.createObjectURL(new Blob([JSON.stringify(bundle, null, 2) + '\n'], { type: 'application/json' }));
+      const link = document.createElement('a');
+      link.href = url;
+      link.download = problem.id + '.codebase.json';
+      link.click();
+      window.setTimeout(() => URL.revokeObjectURL(url), 1000);
+    } catch (error) {
+      setIssue(errorText(error));
+    } finally {
+      setExporting(false);
+    }
+  }
+
   async function newAttempt() {
     if (loading || !canLeave()) return;
     setLoading(true);
@@ -194,6 +221,7 @@ export function CodebaseScreen({ data, header }: {
 
   async function openFile(path: string) {
     if (!attemptUrl || loading || action) return;
+    setShowReview(false);
     if (docs.has(path)) {
       setSelected(path);
       return;
@@ -226,7 +254,7 @@ export function CodebaseScreen({ data, header }: {
     if (selected === path) setSelected(open[index + 1] ?? open[index - 1] ?? null);
   }
 
-  async function saveOrRun(next: 'save' | 'run') {
+  async function saveOrRun(next: 'save' | 'run' | 'review', testId?: string) {
     if (!attemptUrl || loading || action) return;
     setAction(next);
     setIssue('');
@@ -245,11 +273,15 @@ export function CodebaseScreen({ data, header }: {
         });
       }
       if (next === 'run') {
-        setTestResult(await api<RunResult>(attemptUrl + '/run-tests', { method: 'POST' }));
+        setTestResult(await api<RunResult>(attemptUrl + '/run-tests', {
+          method: 'POST', ...(testId && { body: JSON.stringify({ testId }) }),
+        }));
       }
+      if (next === 'review') setShowReview(true);
     } catch (error) {
       setIssue(errorText(error));
     } finally {
+      if (dirty) setSavedRevision((count) => count + 1);
       setAction(null);
     }
   }
@@ -275,6 +307,7 @@ export function CodebaseScreen({ data, header }: {
           </div>
         </div>
         <div className="codebase-actions">
+          <button disabled={exporting} onClick={() => void exportExercise()}>{exporting ? 'Exporting…' : 'Export exercise'}</button>
           {attempt && problem.aiAssisted && <button ref={helperToggle} className="codebase-pane-toggle" aria-expanded={helperOpen}
             aria-controls="codebase-helper" onClick={() => setShowHelper(!showHelper)}>AI Helper</button>}
           {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
@@ -328,20 +361,26 @@ export function CodebaseScreen({ data, header }: {
                 </nav>
                 <div className="codebase-actions">
                   <span className="save-state" role="status">
-                    {loading ? 'Opening…' : action === 'save' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
+                    {loading ? 'Opening…' : action === 'save' || action === 'review' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
                   </span>
                   {closedFiles.length > 0 && <button disabled={loading || action !== null} title={'Reopen ' + closedFiles.at(-1)}
                     onClick={() => openFile(closedFiles[closedFiles.length - 1])}>Reopen file</button>}
                   <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
+                  <button disabled={loading || action !== null} onClick={() => {
+                    if (showReview) setShowReview(false);
+                    else if (dirty) void saveOrRun('review');
+                    else setShowReview(true);
+                  }}>{showReview ? 'Back to editor' : dirty ? 'Save & review changes' : 'Review changes'}</button>
                   {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
                     onClick={() => saveOrRun('run')}>Run tests</button>}
                 </div>
               </div>
-              {active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
-                <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run'}
+              {showReview && attemptUrl ? <CodebaseReview key={attempt.id} attemptUrl={attemptUrl} revision={attempt.revision} />
+                : active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
+                <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run' || action === 'review'}
                   language={selected.endsWith('.py') ? 'python' : 'plaintext'} onChange={(source) => editFile(selected, source)} />
               </Suspense>}
-              {!loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
+              {!showReview && !loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
             </div>
             {problem.canRunTests && <PaneDivider orientation="horizontal" label="project tests pane" controls="codebase-tests" paneSide="after"
               minimum={120} otherMinimum={180} onResize={setTestsHeight} collapsed={!showTests}
@@ -371,7 +410,20 @@ export function CodebaseScreen({ data, header }: {
                     <span className="quiet">{testResult.durationMs} ms</span>
                   </div>
                   {testResult.message && <p>{testResult.message}</p>}
-                  {(testResult.stdout || testResult.stderr) && <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>}
+                  {testResult.tests && testResult.tests.length > 0 && <ul className="codebase-case-results">
+                    {testResult.tests.map((item) => <li key={item.id}>
+                      <div className="codebase-case-heading">
+                        <span className={item.status === 'passed' ? 'good' : item.status === 'skipped' ? 'quiet' : 'bad'}>{caseLabels[item.status]}</span>
+                        <code>{item.id}</code>
+                        {item.rerunnable !== false && <button className="plain" disabled={loading || action !== null}
+                          aria-label={'Rerun ' + item.id} onClick={() => void saveOrRun('run', item.id)}>Rerun</button>}
+                      </div>
+                      {item.details && <details><summary>Details</summary><pre>{item.details}</pre></details>}
+                    </li>)}
+                  </ul>}
+                  {(testResult.stdout || testResult.stderr) && (testResult.tests?.length
+                    ? <details><summary>Console output</summary><pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre></details>
+                    : <pre>{[testResult.stdout, testResult.stderr].filter(Boolean).join('\n')}</pre>)}
                 </> : action === 'run' ? <p className="quiet" role="status">Running project tests…</p>
                   : <p className="quiet">Run tests to see the results here.</p>}
               </div>
@@ -393,6 +445,7 @@ export function CodebaseScreen({ data, header }: {
             </div>
             <InterviewPanel key={attempt.id} endpoint={attemptUrl + '/helper'} shown={helperOpen} project={{
               activeFile: selected ?? undefined,
+              savedRevision, saving: action !== null, unsavedChanges: dirty,
               testOutput: testResult ? outputForHelper(testResult) : undefined,
             }} />
           </aside>}

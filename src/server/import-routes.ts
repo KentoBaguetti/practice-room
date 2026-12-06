@@ -1,5 +1,6 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { agentPrompts } from './agent-prompts/index.ts';
+import { codebaseBundleFromAgent } from './codebase-bundle.ts';
 import { MAX_PROBLEM_CASES } from '../domain.ts';
 import type { Example, ProblemCaseState } from '../domain.ts';
 import { CODEX_MODEL_ID, MAX_IMPORT_CASES } from '../import-domain.ts';
@@ -45,6 +46,35 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
     }
   });
 
+  app.post('/api/import/codebase/generate', async ({ body }, reply) => {
+    let description: string;
+    let includeTests: boolean;
+    let model: string | undefined;
+    try {
+      const input = record(body);
+      if (typeof input.description !== 'string' || !input.description.trim() || Buffer.byteLength(input.description) > 16000) {
+        throw new InvalidImport('Enter a codebase exercise description up to 16,000 bytes.');
+      }
+      if (typeof input.includeTests !== 'boolean') throw new InvalidImport('Choose whether to generate tests.');
+      description = input.description.trim();
+      includeTests = input.includeTests;
+      model = importModel(input.model);
+    } catch (error) {
+      return badDraft(reply, error);
+    }
+    if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled to generate a codebase.' });
+
+    try {
+      return await ask(agent, agentPrompts.codebaseDraft, { description, includeTests }, model,
+        (response) => codebaseBundleFromAgent(response, includeTests));
+    } catch (error) {
+      return reply.code(502).send({
+        message: error instanceof ImportAgentError ? error.message
+          : error instanceof InvalidImport ? error.message : 'Codex could not generate this codebase. Try again.',
+      });
+    }
+  });
+
   app.post('/api/import/preview', largeBody, async (request, reply) => {
     let source;
     let format;
@@ -63,9 +93,12 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
     if (manual) return manualDraft(source, format);
     if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled or use a manual draft.' });
     try {
-      const instructions = format === 'class'
-        ? agentPrompts.problemDraft + '\n\nThe user selected Class design. Return format "class" and a classSignature.'
-        : agentPrompts.problemDraft;
+      const formatInstructions = {
+        auto: '',
+        class: '\n\nThe user selected Class design. Return format "class" and a classSignature.',
+        function: '\n\nThe user selected Function signature. Return format "function" and a signature.',
+      };
+      const instructions = agentPrompts.problemDraft + formatInstructions[format];
       return await ask(agent, instructions, source, model, (response) => draftFromAgent(response, source, format));
     } catch (error) {
       return reply.code(502).send({

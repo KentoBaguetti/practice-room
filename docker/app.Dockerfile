@@ -17,6 +17,7 @@ COPY --from=build /app/node_modules ./node_modules
 COPY --from=build /app/dist ./dist
 COPY --from=build /app/src/*.ts ./src/
 COPY --from=build /app/src/server ./src/server
-COPY starter-projects ./starter-projects
+ENV PRACTICE_ROOM_BUNDLED_STARTERS=/app/bundled-starter-projects
+COPY data/question-bank/starter-projects ./bundled-starter-projects
 EXPOSE 4174
 CMD ["node", "src/server/index.ts"]

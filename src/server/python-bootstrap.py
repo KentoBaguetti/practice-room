@@ -4,6 +4,7 @@ import json
 import os
 import runpy
 import sys
+import tempfile
 import traceback
 import unittest
 from pathlib import Path, PurePosixPath
@@ -136,30 +137,114 @@ def run_class(job):
     return {"outputs": outputs}
 
 
-def run_project(files):
-    root = Path("/tmp/project")
-    root.mkdir()
-    for file in files:
-        relative = PurePosixPath(file["path"])
-        if relative.is_absolute() or ".." in relative.parts or not relative.parts:
-            raise ValueError("Expected a project-relative file path")
-        destination = root / relative
-        destination.parent.mkdir(parents=True, exist_ok=True)
-        destination.write_text(file["source"], encoding="utf-8")
+class ProjectTestResult(unittest.TextTestResult):
+    def __init__(self, discovered_ids, *args):
+        super().__init__(*args)
+        self.discovered_ids = discovered_ids
+        self.cases = {}
 
-    os.chdir(root)
-    sys.path.insert(0, str(root))
-    suite = unittest.defaultTestLoader.discover("tests")
-    if suite.countTestCases() == 0:
-        print("No tests were discovered.", file=sys.stderr)
-        return 1
-    result = unittest.TextTestRunner(verbosity=2).run(suite)
-    return 0 if result.wasSuccessful() else 1
+    def record(self, test, status, details=None):
+        test_id = test.id()
+        case = {"id": test_id, "status": status}
+        if details:
+            case["details"] = details if len(details) <= 2048 else "…\n" + details[-2048:]
+        if test_id not in self.discovered_ids:
+            case["rerunnable"] = False
+        self.cases[test_id] = case
+
+    def addSuccess(self, test):
+        super().addSuccess(test)
+        self.record(test, "passed")
+
+    def addFailure(self, test, err):
+        super().addFailure(test, err)
+        self.record(test, "failed", self.failures[-1][1])
+
+    def addError(self, test, err):
+        super().addError(test, err)
+        self.record(test, "error", self.errors[-1][1])
+
+    def addSkip(self, test, reason):
+        super().addSkip(test, reason)
+        self.record(test, "skipped", reason)
+
+    def addExpectedFailure(self, test, err):
+        super().addExpectedFailure(test, err)
+        self.record(test, "skipped", "Expected failure.")
+
+    def addUnexpectedSuccess(self, test):
+        super().addUnexpectedSuccess(test)
+        self.record(test, "failed", "This test passed but was marked as an expected failure.")
+
+    def addSubTest(self, test, subtest, err):
+        super().addSubTest(test, subtest, err)
+        if err and test.id() not in self.cases:
+            failed = issubclass(err[0], test.failureException)
+            details = self.failures[-1][1] if failed else self.errors[-1][1]
+            self.record(test, "failed" if failed else "error", details)
+
+
+def discovered_tests(suite):
+    for test in suite:
+        if isinstance(test, unittest.TestSuite):
+            yield from discovered_tests(test)
+        else:
+            yield test
+
+
+def write_project_report(output, cases=(), message=None):
+    tests = []
+    size = 0
+    for case in cases:
+        size += len(json.dumps(case)) + 2
+        if size > 48 * 1024:
+            message = f"Showing {len(tests)} of {len(cases)} test results."
+            break
+        tests.append(case)
+    json.dump({"tests": tests, **({"message": message} if message else {})}, output)
+
+
+def run_project(job, output):
+    with tempfile.TemporaryDirectory(prefix="project-") as directory:
+        root = Path(directory)
+        for file in job["files"]:
+            relative = PurePosixPath(file["path"])
+            if relative.is_absolute() or ".." in relative.parts or not relative.parts:
+                raise ValueError("Expected a project-relative file path")
+            destination = root / relative
+            destination.parent.mkdir(parents=True, exist_ok=True)
+            destination.write_text(file["source"], encoding="utf-8")
+
+        os.chdir(root)
+        sys.path.insert(0, str(root))
+        suite = unittest.defaultTestLoader.discover("tests") if (root / "tests").is_dir() else unittest.TestSuite()
+        tests = list(discovered_tests(suite))
+        if not tests:
+            write_project_report(output, message="No tests were discovered.")
+            return 1
+
+        test_id = job.get("testId")
+        if test_id is not None:
+            selected = [test for test in tests if test.id() == test_id]
+            if not selected:
+                write_project_report(output, message="That test is no longer in the suite. Run all tests again.")
+                return 1
+            suite = unittest.TestSuite(selected)
+
+        discovered_ids = {test.id() for test in tests}
+        runner = unittest.TextTestRunner(resultclass=lambda *args: ProjectTestResult(discovered_ids, *args))
+        result = runner.run(suite)
+        write_project_report(output, result.cases.values())
+        return 0 if result.wasSuccessful() else 1
 
 
 job = json.loads(sys.stdin.buffer.readline(1_048_577))
 if job.get("phase") == "project":
-    sys.exit(run_project(job["files"]))
+    result_fd = os.dup(1)
+    # Send project logs to stderr, leaving stdout for the test report.
+    os.dup2(2, 1)
+    with os.fdopen(result_fd, "w", encoding="utf-8") as output:
+        sys.exit(run_project(job, output))
 
 solution_file = "/tmp/solution.py"
 with open(solution_file, "w", encoding="utf-8") as source:
