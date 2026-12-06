@@ -2,7 +2,7 @@ import { solutionStarters } from './solution-starters.ts';
 import type { ClassSequence, Example, FunctionSignature, Language, Problem } from '../domain.ts';
 
 export interface StarterProject {
-  /** Directory relative to starter-projects/. */
+  /** Directory relative to the question bank’s starter-projects folder. */
   directory: string;
   revision: string;
   /** Optional file to open, relative to the project directory. */

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -85,6 +85,16 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     assert.equal(workspace.problem.progress, 'In progress');
     const file = await reopened.inject({ url: attemptsUrl + '/' + first.id + worker, headers });
     assert.equal(file.json().source, '# edited');
+
+    const localStarter = join(data, 'question-bank', 'starter-projects', 'duplicate-notifications', 'v1', 'notifications');
+    mkdirSync(localStarter, { recursive: true });
+    writeFileSync(join(localStarter, 'worker.py'), '# from the configured question bank');
+    const local = await reopened.inject({ method: 'POST', url: attemptsUrl, headers });
+    assert.equal(local.statusCode, 201, local.body);
+    const localFile = await reopened.inject({ url: attemptsUrl + '/' + local.json<CodebaseAttempt>().id + worker, headers });
+    assert.equal(localFile.json().source, '# from the configured question bank');
+    const existingFile = await reopened.inject({ url: attemptsUrl + '/' + first.id + worker, headers });
+    assert.equal(existingFile.json().source, '# edited');
   } finally {
     await reopened.close();
   }

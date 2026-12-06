@@ -7,5 +7,9 @@
 !vite.config.ts
 !src/
 !src/**
-!starter-projects/
-!starter-projects/**
+!data/
+!data/question-bank/
+!data/question-bank/starter-projects/
+!data/question-bank/starter-projects/**
+data/question-bank/starter-projects/**/__pycache__/
+data/question-bank/starter-projects/**/*.pyc

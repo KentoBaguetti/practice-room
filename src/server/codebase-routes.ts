@@ -3,30 +3,16 @@ import {
   copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
-import { fileURLToPath } from 'node:url';
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import type { CodebaseAttempt } from '../domain.ts';
 import type { SeedProblem, StarterProject } from './problems.ts';
 import type { runPythonProject } from './runner.ts';
-import { isRelativeProjectPath, validateStarterProject } from './question-bank.ts';
+import { isRelativeProjectPath } from './question-bank.ts';
+import { projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
 import type { openStore } from './store.ts';
 
-const starters = fileURLToPath(new URL('../../starter-projects/', import.meta.url));
 const maxFileBytes = 64 * 1024;
 const maxProjectBytes = 1024 * 1024;
-
-function visibleEntry(name: string) {
-  return !name.startsWith('.') && name !== '__pycache__';
-}
-
-function projectFiles(root: string, prefix = ''): string[] {
-  return readdirSync(join(root, prefix), { withFileTypes: true }).flatMap((entry) => {
-    if (!visibleEntry(entry.name)) return [];
-    const path = prefix + entry.name;
-    if (entry.isDirectory()) return projectFiles(root, path + '/');
-    return entry.isFile() ? [path] : [];
-  });
-}
 
 function visibleFile(root: string, path: unknown) {
   if (typeof path !== 'string' || !isRelativeProjectPath(path) || !path.split('/').every(visibleEntry)) return;
@@ -34,14 +20,6 @@ function visibleFile(root: string, path: unknown) {
   if (!existsSync(file)) return;
   const metadata = lstatSync(file, { throwIfNoEntry: false });
   if (metadata?.isFile() && realpathSync(file) === file) return file;
-}
-
-function starterRoot(project: StarterProject, revision = project.revision) {
-  validateStarterProject(project);
-  if (!/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(revision)) throw new Error('Invalid revision');
-  const root = join(realpathSync(starters), project.directory, revision);
-  if (realpathSync(root) !== root) throw new Error('Linked starter directory');
-  return root;
 }
 
 function assistantSnapshot(root: string, starter: string | undefined, activeFile?: string) {
@@ -96,6 +74,7 @@ export function registerCodebaseRoutes(
 ) {
   const attemptsRoot = databasePath && databasePath !== ':memory:'
     ? resolve(dirname(databasePath), 'codebase-attempts') : null;
+  const starterDirectories = starterPaths(databasePath);
   const endpoint = '/api/problems/:id/codebase/attempts';
 
   app.post<{ Params: { id: string } }>(endpoint, async ({ params: { id } }, reply) => {
@@ -106,7 +85,7 @@ export function registerCodebaseRoutes(
     let source: string;
     let files: string[];
     try {
-      source = starterRoot(project);
+      source = starterRoot(starterDirectories, project);
       files = projectFiles(source);
     } catch {
       return reply.code(409).send({ message: 'This starter project revision is unavailable.' });
@@ -215,7 +194,7 @@ export function registerCodebaseRoutes(
       snapshot(activeFile?: string) {
         let baseline: string | undefined;
         try {
-          baseline = starterRoot(found.project, found.attempt.revision);
+          baseline = starterRoot(starterDirectories, found.project, found.attempt.revision);
         } catch {
           // An old attempt can still be shared when its starter is unavailable.
         }

@@ -238,7 +238,7 @@ test('deleting a library problem removes its history and stays deleted after res
 
   const db = new DatabaseSync(databasePath);
   try {
-    assert.deepEqual(readdirSync(join(dir, 'questions')), []);
+    assert.deepEqual(readdirSync(join(dir, 'question-bank')), []);
     assert.equal(db.prepare('SELECT count(*) AS n FROM drafts').get()?.n, 0);
     assert.equal(db.prepare('SELECT count(*) AS n FROM submissions').get()?.n, 0);
   } finally {

@@ -14,7 +14,7 @@ export function isRelativeProjectPath(path: string) {
 
 export function validateStarterProject({ directory, revision, entryFile }: StarterProject) {
   if (!isRelativeProjectPath(directory)) {
-    throw new Error('Starter project directory must be a relative path under starter-projects/.');
+    throw new Error('Starter project directory must be a relative path under the question bank’s starter-projects folder.');
   }
   if (!revision.trim()) {
     throw new Error('Starter project revision is required.');
@@ -111,7 +111,27 @@ function validate(value: unknown, id: string, source: string): QuestionFile {
 }
 
 export function questionDirectory(databasePath: string) {
-  return join(dirname(databasePath), 'questions');
+  return join(dirname(databasePath), 'question-bank');
+}
+
+export function relocateLegacyQuestionFiles(databasePath: string, bank: ReturnType<typeof openQuestionBank>) {
+  const legacyDirectory = join(dirname(databasePath), 'questions');
+  if (!lstatSync(legacyDirectory, { throwIfNoEntry: false })) return;
+
+  const destination = questionDirectory(databasePath);
+  const files = openQuestionBank(legacyDirectory).all().map((file) => {
+    const existing = bank.get(file.id);
+    if (existing && !isDeepStrictEqual(file, existing)) {
+      throw new Error('Question files differ for ' + file.id + ' in ' + legacyDirectory + ' and ' +
+        destination + '. Reconcile the two files before restarting.');
+    }
+    return { name: file.id + '.json', alreadyMoved: Boolean(existing) };
+  });
+  for (const { name, alreadyMoved } of files) {
+    const source = join(legacyDirectory, name);
+    if (!alreadyMoved) linkSync(source, join(destination, name));
+    unlinkSync(source);
+  }
 }
 
 export function openQuestionBank(directory?: string) {
