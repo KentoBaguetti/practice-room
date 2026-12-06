@@ -56,11 +56,16 @@ export function registerCodebaseImport(app: FastifyInstance, store: ReturnType<t
         throw new InvalidImport('Add a Python unittest file named test_*.py under tests/ to enable the suite.');
       }
       const topics = normalizeTopics(field(body.topics, 'topics', 500, true).split(',').map((topic) => topic.trim()).filter(Boolean));
+      const constraints = body.constraints === undefined
+        ? []
+        : Array.isArray(body.constraints) && body.constraints.length <= 100
+          ? body.constraints.map((item) => field(item, 'a constraint', 500))
+          : (() => { throw new InvalidImport('Enter up to 100 constraints.'); })();
       const companies = parseCompanies(body.companies);
       const id = 'imported-' + randomUUID();
       store.addProblem({
         id, title, statement, difficulty, topics,
-        inputFormat: '', outputFormat: '', constraints: [], examples: [], hidden: [], starters: {},
+        inputFormat: '', outputFormat: '', constraints, examples: [], hidden: [], starters: {},
         starterProject: {
           directory, revision, aiAssisted: body.aiAssisted,
           ...(entryFile && { entryFile }),

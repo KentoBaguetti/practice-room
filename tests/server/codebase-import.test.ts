@@ -66,9 +66,13 @@ test('generates a multi-file preview and saves it through the codebase bundle fl
       provider: 'Codex CLI',
       async complete(instructions, input) {
         calls++;
-        assert.match(instructions, /Draft a Python codebase exercise/);
-        const { description, includeTests } = input as { description: string; includeTests: boolean };
+        assert.match(instructions, /Draft a Python codebase interview exercise/);
+        const { description, includeTests, difficulty, aiAssisted } = input as {
+          description: string; includeTests: boolean; difficulty?: string; aiAssisted?: boolean;
+        };
         assert.equal(description, 'Add totals to an order service.');
+        if (difficulty) assert.equal(difficulty, 'Hard');
+        if (aiAssisted !== undefined) assert.equal(aiAssisted, true);
         if (calls === 1) return { question, files: [...files, { path: '../outside.py', source: '' }] };
         if (calls === 2) assert.match(instructions, /Validation feedback/);
         return { question, files: includeTests ? [...files, suite] : files };
@@ -83,12 +87,15 @@ test('generates a multi-file preview and saves it through the codebase bundle fl
   const generate = '/api/import/codebase/generate';
   const description = 'Add totals to an order service.';
   assert.equal((await post(generate, { description: ' ', includeTests: false })).statusCode, 400);
-  const preview = await post(generate, { description, includeTests: true });
+  assert.equal((await post(generate, { description, includeTests: true, difficulty: 'Extreme' })).statusCode, 400);
+  assert.equal((await post(generate, { description, includeTests: true, aiAssisted: 'yes' })).statusCode, 400);
+  const preview = await post(generate, { description, includeTests: true, difficulty: 'Hard', aiAssisted: true });
   assert.equal(preview.statusCode, 200, preview.body);
   assert.equal(calls, 2);
   const bundle = preview.json();
   assert.deepEqual(bundle.files, [...files, suite]);
   assert.equal(bundle.question.starterProject.testFramework, 'python-unittest');
+  assert.equal(bundle.question.starterProject.aiAssisted, true);
   assert.deepEqual(readdirSync(join(directory, 'question-bank')), []);
 
   const withoutTests = (await post(generate, { description, includeTests: false })).json();

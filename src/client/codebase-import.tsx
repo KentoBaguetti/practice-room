@@ -22,7 +22,9 @@ export function CodebaseImport({ openProblem, formatControl }: {
 }) {
   const [source, setSource] = useState<(typeof sources)[number]['id']>('description');
   const [description, setDescription] = useState('');
-  const [includeTests, setIncludeTests] = useState(false);
+  const [generateDifficulty, setGenerateDifficulty] = useState('');
+  const [generateAiAssisted, setGenerateAiAssisted] = useState(true);
+  const [includeTests, setIncludeTests] = useState(true);
   const [directory, setDirectory] = useState('');
   const [revision, setRevision] = useState('');
   const [starter, setStarter] = useState<StarterPreview>();
@@ -39,7 +41,13 @@ export function CodebaseImport({ openProblem, formatControl }: {
     setOperation('generate');
     try {
       setBundle(await api<CodebaseBundle>('/import/codebase/generate', {
-        method: 'POST', body: JSON.stringify({ description, includeTests }),
+        method: 'POST',
+        body: JSON.stringify({
+          description,
+          includeTests,
+          aiAssisted: generateAiAssisted,
+          ...(generateDifficulty && { difficulty: generateDifficulty }),
+        }),
       }));
     } catch (error) {
       setIssue(errorText(error));
@@ -97,9 +105,14 @@ export function CodebaseImport({ openProblem, formatControl }: {
     const aiAssisted = form.has('aiAssisted');
     const runTests = form.has('runTests');
     const topics = String(form.get('topics'));
+    const constraints = String(form.get('constraints') ?? '')
+      .split('\n')
+      .map((line) => line.trim())
+      .filter(Boolean);
     const metadata = {
       title: String(form.get('title')), statement: String(form.get('statement')), difficulty: form.get('difficulty'),
       companies: String(form.get('companies')).split(','),
+      constraints,
     };
     setIssue('');
     setOperation('save');
@@ -159,8 +172,17 @@ export function CodebaseImport({ openProblem, formatControl }: {
               <textarea value={description} onChange={(event) => setDescription(event.target.value)} required rows={6} maxLength={16000}
                 placeholder="For example, add partial refunds to a Python order service with separate order, payment, and reporting modules." />
             </label>
+            <div className="import-fields">
+              <label>Difficulty<select value={generateDifficulty} onChange={(event) => setGenerateDifficulty(event.target.value)}>
+                <option value="">Auto</option>
+                {problemDifficulties.map((level) => <option key={level} value={level}>{level}</option>)}
+              </select></label>
+            </div>
             <label className="import-inline">
               <input type="checkbox" checked={includeTests} onChange={(event) => setIncludeTests(event.target.checked)} /> Generate tests
+            </label>
+            <label className="import-inline">
+              <input type="checkbox" checked={generateAiAssisted} onChange={(event) => setGenerateAiAssisted(event.target.checked)} /> Design for AI-assisted interview
             </label>
             <div className="import-actions">
               <button type="submit" className="primary" disabled={!description.trim()}>Generate exercise</button>
@@ -199,6 +221,9 @@ export function CodebaseImport({ openProblem, formatControl }: {
             <label>Task and acceptance criteria
               <textarea name="statement" defaultValue={draft?.statement} required rows={7} maxLength={16000} />
             </label>
+            <label>Constraints, one per line
+              <textarea name="constraints" defaultValue={draft?.constraints.join('\n') ?? ''} rows={3} maxLength={16000} />
+            </label>
             <div className="import-fields">
               <label>Difficulty<select name="difficulty" defaultValue={draft?.difficulty}>
                 {problemDifficulties.map((level) => <option key={level}>{level}</option>)}
@@ -219,7 +244,7 @@ export function CodebaseImport({ openProblem, formatControl }: {
                 : files.map((path) => <li key={path}>{path}</li>)}</ul>
             </details>
             <label className="import-inline"><input name="runTests" type="checkbox" defaultChecked={hasTests} disabled={!hasTests} /> Enable Python unittest suite</label>
-            <label className="import-inline"><input name="aiAssisted" type="checkbox" /> Enable read-only AI Helper</label>
+            <label className="import-inline"><input name="aiAssisted" type="checkbox" defaultChecked={draft?.starterProject.aiAssisted === true} /> Enable AI Helper</label>
             <div className="import-actions"><button className="primary" type="submit">Save exercise</button></div>
           </fieldset>
         </form> : !operation && source !== 'bundle' && <p className="quiet">
