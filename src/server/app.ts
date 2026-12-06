@@ -177,7 +177,10 @@ export function createApp(options: Options) {
     },
   );
   const helperPending = registerInterviewRoutes(
-    app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/helper', codebaseContext,
+    app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/helper', codebaseContext.helper,
+  );
+  const codebaseInterviewerPending = registerInterviewRoutes(
+    app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/interviewer', codebaseContext.interviewer,
   );
   app.get('/api/problems', async () => [...visibleSeeds(), ...store.problems()].map(summary));
   app.get('/api/settings', async (): Promise<LibrarySettings> => ({
@@ -189,7 +192,14 @@ export function createApp(options: Options) {
     if (!problem) return missing(reply);
     if (problem.starterProject) {
       return {
-        problem: { ...summary(problem), statement: problem.statement, canRunTests: problem.starterProject.testFramework === 'python-unittest' },
+        problem: {
+          ...summary(problem),
+          statement: problem.statement,
+          ...(problem.inputFormat && { inputFormat: problem.inputFormat }),
+          ...(problem.outputFormat && { outputFormat: problem.outputFormat }),
+          ...(problem.constraints.length > 0 && { constraints: problem.constraints }),
+          canRunTests: problem.starterProject.testFramework === 'python-unittest',
+        },
         attempts: store.codebaseAttempts(problem.id),
       };
     }
@@ -225,7 +235,7 @@ export function createApp(options: Options) {
     const { id } = request.params;
     if (!findProblem(id)) return missing(reply);
     if (busy) return reply.code(409).send({ message: 'Wait for the current code job to finish before deleting a problem.' });
-    if (interviewPending(id) || helperPending(id)) return reply.code(409).send({ message: 'Wait for the current interview reply before deleting this problem.' });
+    if (interviewPending(id) || helperPending(id) || codebaseInterviewerPending(id)) return reply.code(409).send({ message: 'Wait for the current interview reply before deleting this problem.' });
     store.deleteProblem(id, Boolean(findSeedProblem(id)));
     return { deleted: true };
   });

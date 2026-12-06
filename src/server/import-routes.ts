@@ -1,8 +1,8 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { agentPrompts } from './agent-prompts/index.ts';
 import { codebaseBundleFromAgent } from './codebase-bundle.ts';
-import { MAX_PROBLEM_CASES } from '../domain.ts';
-import type { Example, ProblemCaseState } from '../domain.ts';
+import { MAX_PROBLEM_CASES, problemDifficulties } from '../domain.ts';
+import type { Example, ProblemCaseState, ProblemDifficulty } from '../domain.ts';
 import { CODEX_MODEL_ID, MAX_IMPORT_CASES } from '../import-domain.ts';
 import { ImportAgentError } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
@@ -49,6 +49,8 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
   app.post('/api/import/codebase/generate', async ({ body }, reply) => {
     let description: string;
     let includeTests: boolean;
+    let difficulty: ProblemDifficulty | undefined;
+    let aiAssisted: boolean | undefined;
     let model: string | undefined;
     try {
       const input = record(body);
@@ -56,6 +58,14 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
         throw new InvalidImport('Enter a codebase exercise description up to 16,000 bytes.');
       }
       if (typeof input.includeTests !== 'boolean') throw new InvalidImport('Choose whether to generate tests.');
+      if (input.difficulty !== undefined && input.difficulty !== '') {
+        difficulty = problemDifficulties.find((level) => level === input.difficulty);
+        if (!difficulty) throw new InvalidImport('Choose a valid difficulty.');
+      }
+      if (input.aiAssisted !== undefined) {
+        if (typeof input.aiAssisted !== 'boolean') throw new InvalidImport('Choose whether to design for an AI-assisted interview.');
+        aiAssisted = input.aiAssisted;
+      }
       description = input.description.trim();
       includeTests = input.includeTests;
       model = importModel(input.model);
@@ -65,8 +75,13 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
     if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled to generate a codebase.' });
 
     try {
-      return await ask(agent, agentPrompts.codebaseDraft, { description, includeTests }, model,
-        (response) => codebaseBundleFromAgent(response, includeTests));
+      const promptInput = {
+        description, includeTests,
+        ...(difficulty && { difficulty }),
+        ...(aiAssisted !== undefined && { aiAssisted }),
+      };
+      return await ask(agent, agentPrompts.codebaseDraft, promptInput, model,
+        (response) => codebaseBundleFromAgent(response, includeTests, aiAssisted));
     } catch (error) {
       return reply.code(502).send({
         message: error instanceof ImportAgentError ? error.message

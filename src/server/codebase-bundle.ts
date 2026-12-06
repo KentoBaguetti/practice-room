@@ -125,7 +125,7 @@ function parseFiles(value: unknown, starter: StarterProject): BundleFile[] {
   return result;
 }
 
-export function codebaseBundleFromAgent(value: unknown, includeTests: boolean): CodebaseBundle {
+export function codebaseBundleFromAgent(value: unknown, includeTests: boolean, aiAssisted?: boolean): CodebaseBundle {
   const output = record(value);
   const draft = record(output.question);
   const id = 'imported-' + randomUUID();
@@ -134,6 +134,7 @@ export function codebaseBundleFromAgent(value: unknown, includeTests: boolean): 
     starterProject: {
       directory: id, revision: 'v1',
       entryFile: textField(draft.entryFile, 'an opening file', 512, true),
+      ...(aiAssisted !== undefined && { aiAssisted }),
       ...(includeTests && { testFramework: 'python-unittest' }),
     },
   });
