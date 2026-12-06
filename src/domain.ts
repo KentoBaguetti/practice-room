@@ -145,7 +145,15 @@ export interface Problem extends ProblemSummary, ProblemCaseState {
 
 export type RunStatus = 'completed' | 'compile_error' | 'runtime_error' | 'timeout' | 'output_limit' | 'runner_error';
 
+export interface ProjectTestCaseResult {
+  id: string;
+  status: 'passed' | 'failed' | 'error' | 'skipped';
+  details?: string;
+  rerunnable?: false;
+}
+
 export interface RunResult {
+  tests?: ProjectTestCaseResult[];
   status: RunStatus;
   stdout: string;
   returnValue?: unknown;

@@ -3,10 +3,10 @@ import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
 import { parentPort, workerData } from 'node:worker_threads';
 import { cppClassBinding, javascriptClassBinding, languages } from '../domain.ts';
-import type { ClassSignature, FunctionSignature, Language, RunResult, RunnerAvailability } from '../domain.ts';
+import type { ClassSignature, FunctionSignature, Language, ProjectTestCaseResult, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
-  python: 'practice-room-python:0.7',
+  python: 'practice-room-python:0.8',
   javascript: 'practice-room-javascript:0.6',
   cpp: 'practice-room-cpp:0.6',
 };
@@ -78,7 +78,7 @@ export async function runnerAvailability(language: Language): Promise<RunnerAvai
 }
 
 export type RunnerJob = (
-  | { phase: 'project'; language: 'python'; files: ProjectTestFile[] }
+  | { phase: 'project'; language: 'python'; files: ProjectTestFile[]; testId?: string }
   | { phase: 'compile'; language: 'cpp'; source: string }
   | { phase: 'run'; language: 'cpp'; executable: string; input: string }
   | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
@@ -86,6 +86,20 @@ export type RunnerJob = (
 
 export interface WorkerResult extends RunResult {
   executable?: string;
+}
+
+function projectReport(output: string): { tests: ProjectTestCaseResult[]; message?: string } | undefined {
+  try {
+    const { tests, message } = JSON.parse(output);
+    if (!Array.isArray(tests) || (message !== undefined && typeof message !== 'string') ||
+      tests.some((test) => !test || typeof test.id !== 'string' ||
+        !['passed', 'failed', 'error', 'skipped'].includes(test.status) ||
+        (test.details !== undefined && typeof test.details !== 'string') ||
+        (test.rerunnable !== undefined && test.rerunnable !== false))) return;
+    return { tests, message };
+  } catch {
+    return;
+  }
 }
 
 async function runJob(job: RunnerJob): Promise<WorkerResult> {
@@ -119,14 +133,23 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
       ? { ...job, artifactLimit: ARTIFACT_LIMIT, classBinding: classSignature && cppClassBinding(classSignature) }
       : { ...job, entrypoint: signature?.name, classBinding };
     const timeout = compiling ? COMPILE_TIMEOUT : project ? PROJECT_TIMEOUT : RUN_TIMEOUT;
-    const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : undefined;
+    const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : project ? OUTPUT_LIMIT : undefined;
     const ran = await docker(['start', '--attach', '--interactive', name], timeout, JSON.stringify(payload) + '\n', stdoutLimit);
-    const stdout = compiling ? '' : ran.stdout;
+    const stdout = compiling || project ? '' : ran.stdout;
     if (ran.failure === 'timeout') {
       return result('timeout', stdout, ran.stderr, compiling ? 'Compilation exceeded 15 seconds.' : 'The run exceeded ' + timeout / 1000 + ' seconds.');
     }
     if (ran.failure === 'output_limit') {
       return result('output_limit', stdout, ran.stderr, compiling ? 'Compiler output or executable exceeded its limit.' : 'The run exceeded 64 KiB of output.');
+    }
+    if (project && !ran.failure && (ran.code === 0 || ran.code === 1)) {
+      const report = projectReport(ran.stdout);
+      if (report) {
+        const status = ran.code === 0 ? 'completed' : 'runtime_error';
+        const message = report.message ?? (status === 'runtime_error' ? 'The project test command did not pass.' : undefined);
+        return { ...result(status, '', ran.stderr, message), tests: report.tests };
+      }
+      if (ran.code === 0) return result('runner_error', '', ran.stderr, 'The project runner did not report test results.');
     }
     if (ran.code === 0 && !ran.failure) {
       if (compiling) return { ...result('completed', '', ran.stderr), executable: ran.stdout };

@@ -156,30 +156,37 @@ export function registerCodebaseRoutes(
     return { files: projectFiles(root).sort() };
   });
 
-  app.post<AttemptRoute>(endpoint + '/:attempt/run-tests', async ({ params }, reply) => {
-    const root = findAttemptRoot(params.id, params.attempt);
-    if (!root) return reply.code(404).send({ message: 'Codebase attempt not found.' });
-    if (findProblem(params.id)?.starterProject?.testFramework !== 'python-unittest') {
-      return reply.code(422).send({ message: 'This project has no configured test suite.' });
-    }
-    return withRunner(reply, async () => {
-      const files: Parameters<typeof runProject>[0] = [];
-      let bytes = Buffer.byteLength('{"phase":"project","language":"python","files":[]}');
-      for (const path of projectFiles(root).sort()) {
-        const file = visibleFile(root, path);
-        if (!file) return reply.code(409).send({ message: 'A project file changed. Try running tests again.' });
-        const size = lstatSync(file).size;
-        if (size > maxFileBytes || bytes + size > maxProjectBytes) {
-          return reply.code(413).send({ message: 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.' });
-        }
-        const entry = { path, source: readFileSync(file, 'utf8') };
-        bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
-        if (bytes > maxProjectBytes) return reply.code(413).send({ message: 'The project test snapshot exceeds 1 MiB.' });
-        files.push(entry);
+  app.post<{ Params: AttemptRoute['Params']; Body: { testId?: unknown } }>(
+    endpoint + '/:attempt/run-tests', async ({ params, body }, reply) => {
+      const root = findAttemptRoot(params.id, params.attempt);
+      if (!root) return reply.code(404).send({ message: 'Codebase attempt not found.' });
+      if (findProblem(params.id)?.starterProject?.testFramework !== 'python-unittest') {
+        return reply.code(422).send({ message: 'This project has no configured test suite.' });
       }
-      return runProject(files);
-    });
-  });
+      const testId = body?.testId;
+      if (testId !== undefined && (typeof testId !== 'string' || !testId.trim() ||
+        testId.length > 1024 || /[\x00-\x1f\x7f]/.test(testId))) {
+        return reply.code(400).send({ message: 'Choose a valid test from the last run.' });
+      }
+      return withRunner(reply, async () => {
+        const files: Parameters<typeof runProject>[0] = [];
+        let bytes = Buffer.byteLength(JSON.stringify({ phase: 'project', language: 'python', files: [], testId }));
+        for (const path of projectFiles(root).sort()) {
+          const file = visibleFile(root, path);
+          if (!file) return reply.code(409).send({ message: 'A project file changed. Try running tests again.' });
+          const size = lstatSync(file).size;
+          if (size > maxFileBytes || bytes + size > maxProjectBytes) {
+            return reply.code(413).send({ message: 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.' });
+          }
+          const entry = { path, source: readFileSync(file, 'utf8') };
+          bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
+          if (bytes > maxProjectBytes) return reply.code(413).send({ message: 'The project test snapshot exceeds 1 MiB.' });
+          files.push(entry);
+        }
+        return runProject(files, testId);
+      });
+    },
+  );
 
   app.route<AttemptRoute>({
     method: ['GET', 'PUT'],
