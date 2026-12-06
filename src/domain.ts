@@ -203,6 +203,16 @@ export interface CodebaseWorkspace {
   attempts: CodebaseAttempt[];
 }
 
+export interface CodebaseChange {
+  path: string;
+  status: 'added' | 'modified' | 'deleted';
+}
+
+export interface CodebaseDiff {
+  original: string;
+  modified: string;
+}
+
 export interface CodebaseFiles {
   files: string[];
 }

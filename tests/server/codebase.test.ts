@@ -50,6 +50,14 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     const saved = await app.inject({ method: 'PUT', url: firstUrl + worker, headers, payload: { source: '# edited' } });
     assert.equal(saved.statusCode, 200, saved.body);
     assert.equal((await app.inject({ url: firstUrl + worker, headers })).json().source, '# edited');
+    assert.deepEqual((await app.inject({ url: firstUrl + '/changes', headers })).json().changes,
+      [{ path: 'notifications/worker.py', status: 'modified' }]);
+    assert.deepEqual((await app.inject({
+      url: firstUrl + '/changes/file?path=notifications%2Fworker.py', headers,
+    })).json(), { original, modified: '# edited' });
+    assert.equal((await app.inject({
+      url: firstUrl + '/changes/file?path=..%2Fpractice.sqlite', headers,
+    })).statusCode, 404);
 
     const other = await app.inject({ method: 'POST', url: attemptsUrl, headers });
     assert.equal(other.statusCode, 201);
@@ -57,6 +65,7 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     assert.notEqual(second.id, first.id);
     const secondUrl = attemptsUrl + '/' + second.id;
     assert.equal((await app.inject({ url: secondUrl + worker, headers })).json().source, original);
+    assert.deepEqual((await app.inject({ url: secondUrl + '/changes', headers })).json().changes, []);
 
     symlinkSync(options.databasePath, join(data, 'codebase-attempts', first.id, 'linked.sqlite'));
     for (const path of ['../practice.sqlite', 'linked.sqlite']) {

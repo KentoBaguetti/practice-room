@@ -1,11 +1,11 @@
 import { randomUUID } from 'node:crypto';
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, readdirSync, realpathSync, renameSync, rmSync, writeFileSync,
+  copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
-import type { CodebaseAttempt } from '../domain.ts';
-import type { SeedProblem, StarterProject } from './problems.ts';
+import type { CodebaseAttempt, CodebaseChange } from '../domain.ts';
+import type { SeedProblem } from './problems.ts';
 import type { runPythonProject } from './runner.ts';
 import { isRelativeProjectPath } from './question-bank.ts';
 import { projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
@@ -166,6 +166,52 @@ export function registerCodebaseRoutes(
       });
     },
   );
+
+  function compareAttempt(params: AttemptRoute['Params'], reply: FastifyReply) {
+    const found = findAttempt(params.id, params.attempt);
+    if (!found) {
+      reply.code(404).send({ message: 'Codebase attempt not found.' });
+      return;
+    }
+    try {
+      const baseline = starterRoot(starterDirectories, found.project, found.attempt.revision);
+      return { baseline, root: found.root };
+    } catch {
+      reply.code(409).send({ message: 'The starter revision for this attempt is unavailable.' });
+    }
+  }
+
+  app.get<AttemptRoute>(endpoint + '/:attempt/changes', async ({ params }, reply) => {
+    const comparison = compareAttempt(params, reply);
+    if (!comparison) return reply;
+    const { baseline, root } = comparison;
+    const paths = new Set([...projectFiles(baseline), ...projectFiles(root)]);
+    const changes: CodebaseChange[] = [];
+    for (const path of [...paths].sort()) {
+      const original = visibleFile(baseline, path);
+      const modified = visibleFile(root, path);
+      if (!original && !modified) continue;
+      if (!original) changes.push({ path, status: 'added' });
+      else if (!modified) changes.push({ path, status: 'deleted' });
+      else if (!readFileSync(original).equals(readFileSync(modified))) changes.push({ path, status: 'modified' });
+    }
+    return { changes };
+  });
+
+  app.get<AttemptRoute>(endpoint + '/:attempt/changes/file', async ({ params, query }, reply) => {
+    const comparison = compareAttempt(params, reply);
+    if (!comparison) return reply;
+    const original = visibleFile(comparison.baseline, query.path);
+    const modified = visibleFile(comparison.root, query.path);
+    if (!original && !modified) return reply.code(404).send({ message: 'Project file not found.' });
+    if ([original, modified].some((file) => file && lstatSync(file).size > maxFileBytes)) {
+      return reply.code(413).send({ message: 'Diffs are available for files up to 64 KiB.' });
+    }
+    return {
+      original: original ? readFileSync(original, 'utf8') : '',
+      modified: modified ? readFileSync(modified, 'utf8') : '',
+    };
+  });
 
   app.route<AttemptRoute>({
     method: ['GET', 'PUT'],

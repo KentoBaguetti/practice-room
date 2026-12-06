@@ -11,6 +11,7 @@ const caseFormats = [readPrompt('./function-cases.md'), readPrompt('./class-case
 export const agentPrompts = {
   interviewer: readPrompt('./interviewer.md'),
   codebaseAssistant: readPrompt('./codebase-assistant.md'),
+  codebaseDraft: readPrompt('./codebase-draft.md'),
   problemDraft: [readPrompt('./problem-draft.md'), ...caseFormats].join('\n\n'),
   testCases: [readPrompt('./test-cases.md'), ...caseFormats].join('\n\n'),
 };

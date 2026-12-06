@@ -116,8 +116,8 @@ function parseClassSignature(value: unknown): ClassSignature {
 
 export function parseImportFormat(value: unknown): ImportFormat {
   if (value === undefined || value === 'auto') return 'auto';
-  if (value === 'class') return 'class';
-  throw new InvalidImport('Choose Auto-detect or Class design.');
+  if (value === 'class' || value === 'function') return value;
+  throw new InvalidImport('Choose Auto-detect, Function signature, or Class design.');
 }
 
 export function parseImportSource(value: unknown): ImportSource {
@@ -231,6 +231,9 @@ export function draftFromAgent(response: unknown, source: ImportSource, format: 
   const draft = record(response);
   if (format === 'class' && draft.format !== 'class') {
     throw new InvalidImport('Class design was selected. Return format "class" and a classSignature.');
+  }
+  if (format === 'function' && draft.format !== 'function') {
+    throw new InvalidImport('Function signature was selected. Return format "function" and a signature.');
   }
   const examples = source.kind === 'prompt' ? [] : draft.examples;
   if (!Array.isArray(examples)) throw new InvalidImport('The model did not return source examples in the expected format.');

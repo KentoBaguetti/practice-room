@@ -71,7 +71,7 @@ test('previews class design from each source and generates validated cases on re
     method: 'POST', url: '/api/import/' + action, headers, payload,
   });
   const prompt = { kind: 'prompt', content: 'Create a NumberBuffer class-design problem.' };
-  assert.equal((await post('preview', { source: prompt, format: 'function' })).statusCode, 400);
+  assert.equal((await post('preview', { source: prompt, format: 'codebase' })).statusCode, 400);
   const created = await post('preview', { source: prompt, format: 'class' });
   assert.equal(created.statusCode, 200, created.body);
   assert.deepEqual(created.json().cases, []);
