@@ -30,8 +30,8 @@ const caseLabels: Record<ProjectTestCaseResult['status'], string> = {
   passed: 'Passed', failed: 'Failed', error: 'Error', skipped: 'Skipped',
 };
 
-function FileTree({ files, path = '', selected, open }: {
-  files: string[]; path?: string; selected: string | null; open: (file: string) => void;
+function FileTree({ files, path = '', selected, dirtyPaths, open }: {
+  files: string[]; path?: string; selected: string | null; dirtyPaths: Set<string>; open: (file: string) => void;
 }) {
   const folders = new Map<string, string[]>();
   const leafFiles: string[] = [];
@@ -55,9 +55,9 @@ function FileTree({ files, path = '', selected, open }: {
           <summary className="project-tree-row">
             <span className="project-tree-chevron" aria-hidden="true" />
             <span className="project-tree-folder" aria-hidden="true" />
-            <span>{folder}</span>
+            <span className="project-tree-label">{folder}</span>
           </summary>
-          <FileTree files={children} path={path + folder + '/'} selected={selected} open={open} />
+          <FileTree files={children} path={path + folder + '/'} selected={selected} dirtyPaths={dirtyPaths} open={open} />
         </details>
       </li>
     ))}
@@ -66,11 +66,20 @@ function FileTree({ files, path = '', selected, open }: {
         <button className="plain project-tree-row" aria-label={'Open ' + file} aria-current={selected === file || undefined}
           onClick={() => open(file)}>
           <span className="project-tree-file" aria-hidden="true" />
-          <span>{file.slice(path.length)}</span>
+          <span className="project-tree-label">{file.slice(path.length)}</span>
+          {dirtyPaths.has(file) && <span className="dirty-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
         </button>
       </li>
     ))}
   </ul>;
+}
+
+function tabLabel(path: string, openPaths: string[]): string {
+  const base = path.split('/').at(-1) ?? path;
+  const duplicates = openPaths.filter((candidate) => (candidate.split('/').at(-1) ?? candidate) === base);
+  if (duplicates.length <= 1) return base;
+  const parts = path.split('/');
+  return parts.length >= 2 ? parts.slice(-2).join('/') : path;
 }
 
 export function CodebaseScreen({ data, header }: {
@@ -107,9 +116,13 @@ export function CodebaseScreen({ data, header }: {
   const helperToggle = useRef<HTMLButtonElement>(null);
   const interviewerToggle = useRef<HTMLButtonElement>(null);
   const [issue, setIssue] = useState('');
-  const dirty = [...docs.values()].some(({ source, saved }) => source !== saved);
+  const dirtyPaths = new Set([...docs.entries()].filter(([, { source, saved }]) => source !== saved).map(([path]) => path));
+  const dirty = dirtyPaths.size > 0;
+  const openPaths = [...docs.keys()];
   const active = selected ? docs.get(selected) : undefined;
   const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
+  const passedTests = testResult?.tests?.filter((item) => item.status === 'passed').length ?? 0;
+  const totalTests = testResult?.tests?.length ?? 0;
   const activeSideTab: 'helper' | 'interviewer' = problem.aiAssisted ? sideTab : 'interviewer';
   const sidePaneOpen = showSidePane;
   const sidePaneOnRight = sideBySide;
@@ -313,34 +326,43 @@ export function CodebaseScreen({ data, header }: {
   return <>
     {header(canLeave)}
     <main className="workspace-page">
-      <div className="workspace-heading">
-        <div>
+      <div className="workspace-heading codebase-heading">
+        <div className="codebase-title-block">
           <h1>{problem.title}</h1>
-          <div className="codebase-actions codebase-heading-details">
-            {attempt && <button ref={problemToggle} className="codebase-pane-toggle" aria-expanded={showProblem} aria-controls="codebase-problem"
-              onClick={() => setShowProblem(!showProblem)}>Problem &amp; files</button>}
-            <p className="quiet">{problem.difficulty} · Codebase {problem.aiAssisted && <span className="tag">AI Assisted</span>}</p>
-          </div>
+          <p className="codebase-meta quiet">
+            <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
+            <span aria-hidden="true">·</span>
+            <span>Codebase</span>
+            {problem.aiAssisted && <span className="tag">AI Assisted</span>}
+          </p>
         </div>
-        <div className="codebase-actions">
-          <button disabled={exporting} onClick={() => void exportExercise()}>{exporting ? 'Exporting…' : 'Export exercise'}</button>
-          {attempt && problem.aiAssisted && <button ref={helperToggle} className="codebase-pane-toggle"
-            aria-expanded={sidePaneOpen && activeSideTab === 'helper'} aria-controls="codebase-helper"
-            onClick={() => toggleSideTab('helper')}>AI Helper</button>}
-          {attempt && <button ref={interviewerToggle} className="codebase-pane-toggle"
-            aria-expanded={sidePaneOpen && activeSideTab === 'interviewer'} aria-controls="codebase-helper"
-            onClick={() => toggleSideTab('interviewer')}>Interviewer</button>}
-          {attempt && <label>Attempt <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
-            const next = attempts.find(({ id }) => id === event.target.value);
-            if (next && canLeave()) setAttempt(next);
-          }}>
-            {attempts.map(({ id, revision }, index) => <option value={id} key={id}>
-              {attempts.length - index} · {revision}
-            </option>)}
-          </select></label>}
-          <button className={attempt ? undefined : 'primary'} disabled={loading || action !== null} onClick={newAttempt}>
-            {attempt ? 'New attempt' : 'Start attempt'}
-          </button>
+        <div className="codebase-heading-controls">
+          {attempt && <div className="segmented codebase-pane-toggles" role="group" aria-label="Workspace panes">
+            <button ref={problemToggle} type="button" className="codebase-pane-toggle" aria-expanded={showProblem}
+              aria-pressed={showProblem} aria-controls="codebase-problem"
+              onClick={() => setShowProblem(!showProblem)}>Problem &amp; files</button>
+            {problem.aiAssisted && <button ref={helperToggle} type="button" className="codebase-pane-toggle"
+              aria-expanded={sidePaneOpen && activeSideTab === 'helper'} aria-pressed={sidePaneOpen && activeSideTab === 'helper'}
+              aria-controls="codebase-helper" onClick={() => toggleSideTab('helper')}>AI Helper</button>}
+            <button ref={interviewerToggle} type="button" className="codebase-pane-toggle"
+              aria-expanded={sidePaneOpen && activeSideTab === 'interviewer'} aria-pressed={sidePaneOpen && activeSideTab === 'interviewer'}
+              aria-controls="codebase-helper" onClick={() => toggleSideTab('interviewer')}>Interviewer</button>
+          </div>}
+          <div className="codebase-attempt-controls">
+            {attempt && <label className="codebase-attempt-select"><span>Attempt</span> <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
+              const next = attempts.find(({ id }) => id === event.target.value);
+              if (next && canLeave()) setAttempt(next);
+            }}>
+              {attempts.map(({ id, revision }, index) => <option value={id} key={id}>
+                {attempts.length - index} · {revision}
+              </option>)}
+            </select></label>}
+            <button className={attempt ? undefined : 'primary'} disabled={loading || action !== null} onClick={newAttempt}>
+              {attempt ? 'New attempt' : 'Start attempt'}
+            </button>
+            <button className="plain codebase-export-btn" disabled={exporting} title="Export exercise bundle"
+              onClick={() => void exportExercise()}>{exporting ? 'Exporting…' : 'Export'}</button>
+          </div>
         </div>
       </div>
       {issue && <p className="notice" role="alert">{issue}</p>}
@@ -364,8 +386,11 @@ export function CodebaseScreen({ data, header }: {
             </>}
           </div>
           {files.length > 0 && <nav className="project-files" aria-labelledby="project-files-heading">
-            <h3 id="project-files-heading">Project files</h3>
-            <FileTree files={files} selected={selected} open={(path) => void openFile(path)} />
+            <div className="project-files-heading">
+              <h3 id="project-files-heading">Project files</h3>
+              <span className="quiet project-file-count">{files.length}</span>
+            </div>
+            <FileTree files={files} selected={selected} dirtyPaths={dirtyPaths} open={(path) => void openFile(path)} />
           </nav>}
         </aside>
         {attempt && <PaneDivider orientation="vertical" label="problem and files pane" controls="codebase-problem"
@@ -377,11 +402,13 @@ export function CodebaseScreen({ data, header }: {
               <div className="editor-bar">
                 <nav className="codebase-tabs" aria-label="Open files">
                   {[...docs.entries()].map(([path, { source, saved }]) => (
-                    <div className="codebase-tab" key={path} data-active={selected === path}>
-                      <button aria-current={selected === path || undefined} title={path} onClick={() => openFile(path)}>
-                        {path.split('/').at(-1)}{source !== saved && ' *'}
+                    <div className="codebase-tab" key={path} data-active={selected === path && !showReview}>
+                      <button aria-current={selected === path && !showReview ? 'page' : undefined} title={path} onClick={() => void openFile(path)}>
+                        <span>{tabLabel(path, openPaths)}</span>
+                        {source !== saved && <span className="dirty-dot" aria-label="Unsaved changes" />}
                       </button>
-                      <button aria-label={'Close ' + path} disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
+                      <button className="codebase-tab-close" aria-label={'Close ' + path} title={'Close ' + path}
+                        disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
                     </div>
                   ))}
                 </nav>
@@ -416,11 +443,17 @@ export function CodebaseScreen({ data, header }: {
               onToggle={() => setShowTests((open) => !open)} />}
             {problem.canRunTests && <section id="codebase-tests" className="results codebase-test-result" aria-label="Project tests">
               <div className="codebase-test-toolbar">
-                <div className="segmented" role="group" aria-label="Test views">
-                  <button aria-pressed={showTests && testView === 'suite'} aria-controls="codebase-test-content"
-                    onClick={() => { setTestView('suite'); setShowTests(true); }}>Suite</button>
-                  <button aria-pressed={showTests && testView === 'output'} aria-controls="codebase-test-content"
-                    onClick={() => { setTestView('output'); setShowTests(true); }}>Results</button>
+                <div className="codebase-test-toolbar-left">
+                  <div className="segmented" role="group" aria-label="Test views">
+                    <button aria-pressed={showTests && testView === 'suite'} aria-controls="codebase-test-content"
+                      onClick={() => { setTestView('suite'); setShowTests(true); }}>Suite</button>
+                    <button aria-pressed={showTests && testView === 'output'} aria-controls="codebase-test-content"
+                      onClick={() => { setTestView('output'); setShowTests(true); }}>Results</button>
+                  </div>
+                  {testResult && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
+                    {totalTests > 0 ? `${passedTests}/${totalTests} passed` : testLabels[testResult.status]}
+                    {testResultStale && <span className="quiet"> · edited</span>}
+                  </span>}
                 </div>
                 <button className="plain" aria-controls="codebase-test-content" aria-expanded={showTests}
                   onClick={() => setShowTests(!showTests)}>{showTests ? 'Collapse tests' : 'Expand tests'}</button>
@@ -465,7 +498,7 @@ export function CodebaseScreen({ data, header }: {
             onToggle={() => setShowSidePane((open) => !open)} />
           {attemptUrl && <aside id="codebase-helper" className="results codebase-helper"
             hidden={!sidePaneOpen} aria-labelledby="codebase-helper-heading">
-            <div className="codebase-pane-heading">
+            <div className="codebase-pane-heading codebase-helper-header">
               {problem.aiAssisted ? <div className="segmented" role="group" aria-label="Conversation pane" id="codebase-helper-heading">
                 <button type="button" aria-pressed={activeSideTab === 'helper'} onClick={() => setSideTab('helper')}>AI Helper</button>
                 <button type="button" aria-pressed={activeSideTab === 'interviewer'} onClick={() => setSideTab('interviewer')}>Interviewer</button>
