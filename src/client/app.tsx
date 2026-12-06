@@ -87,12 +87,28 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
   const [deleting, setDeleting] = useState(false);
   const [deleteIssue, setDeleteIssue] = useState('');
   const [libraryStatus, setLibraryStatus] = useState('');
+  const library = useRef<HTMLElement>(null);
   const deleteDialog = useRef<HTMLDialogElement>(null);
+  const deleteTrigger = useRef<HTMLElement | null>(null);
   const companyDialog = useRef<HTMLDialogElement>(null);
   const companyTrigger = useRef<HTMLElement | null>(null);
   const libraryTitle = useRef<HTMLHeadingElement>(null);
 
-  function confirmDelete(problem: ProblemSummary) {
+  useEffect(() => {
+    function closeOutsideMenus(event: PointerEvent) {
+      if (!(event.target instanceof Node)) return;
+      for (const menu of library.current?.querySelectorAll<HTMLDetailsElement>('.record-menu[open]') ?? []) {
+        if (!menu.contains(event.target)) menu.open = false;
+      }
+    }
+    document.addEventListener('pointerdown', closeOutsideMenus);
+    return () => document.removeEventListener('pointerdown', closeOutsideMenus);
+  }, []);
+
+  function confirmDelete(problem: ProblemSummary, trigger: HTMLButtonElement) {
+    const menu = trigger.closest('details');
+    deleteTrigger.current = menu?.querySelector('summary') ?? null;
+    if (menu) menu.open = false;
     setPendingDelete(problem);
     setDeleteIssue('');
     deleteDialog.current?.showModal();
@@ -107,6 +123,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
       const remaining = problems?.filter(({ id }) => id !== pendingDelete.id) ?? [];
       setProblems(remaining);
       if (topic && !remaining.some(({ topics }) => hasTopic(topics, topic))) setTopic('');
+      deleteTrigger.current = null;
       deleteDialog.current?.close();
       libraryTitle.current?.focus();
       setLibraryStatus(pendingDelete.title + ' deleted.');
@@ -118,7 +135,9 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
   }
 
   function editCompanies(problem: ProblemSummary, trigger: HTMLButtonElement) {
-    companyTrigger.current = trigger.closest('details')?.querySelector('summary') ?? null;
+    const menu = trigger.closest('details');
+    companyTrigger.current = menu?.querySelector('summary') ?? null;
+    if (menu) menu.open = false;
     setCompanyProblem(problem);
     setCompanyText(problem.companies.join('\n'));
     setCompanyIssue('');
@@ -174,14 +193,18 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
 
   return (
     <>
-      <main className="library page-width">
+      <main className="library page-width" ref={library}>
         <div className="page-heading workspace-heading">
           <h1 ref={libraryTitle} tabIndex={-1}>Problem library</h1>
           <button className="primary" onClick={startImport}>Import problem</button>
         </div>
         {libraryStatus && <p className="library-status quiet" role="status">{libraryStatus}</p>}
         <dialog className="delete-dialog" ref={deleteDialog} aria-labelledby="delete-title" aria-describedby="delete-description"
-          onCancel={(event) => { if (deleting) event.preventDefault(); }} onClose={() => setPendingDelete(null)}>
+          onCancel={(event) => { if (deleting) event.preventDefault(); }} onClose={() => {
+            setPendingDelete(null);
+            deleteTrigger.current?.focus();
+            deleteTrigger.current = null;
+          }}>
           <h2 id="delete-title">{pendingDelete ? 'Delete ' + pendingDelete.title + '?' : 'Delete problem?'}</h2>
           <p id="delete-description">This permanently removes the problem, its drafts, and its submission history.</p>
           {deleteIssue && <p className="bad" role="alert">{deleteIssue}</p>}
@@ -292,7 +315,8 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
                     <div className="record-actions">
                       <span className="progress-badge" data-state={progressTone[problem.progress]}>{problem.progress}</span>
                       <details className="record-menu" onBlur={(event) => {
-                        if (!event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+                        // A pointer click can blur the summary without focusing the clicked menu item.
+                        if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
                       }} onKeyDown={(event) => {
                         if (event.key === 'Escape' && event.currentTarget.open) {
                           event.currentTarget.open = false;
@@ -302,7 +326,7 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
                         <summary aria-label={'Actions for ' + problem.title} title={'Actions for ' + problem.title}><span aria-hidden="true" /></summary>
                         <div className="record-menu-items">
                           <button className="plain" onClick={(event) => editCompanies(problem, event.currentTarget)}>{problem.companies.length ? 'Edit companies' : 'Add companies'}</button>
-                          <button className="plain delete-link" onClick={() => confirmDelete(problem)}>Delete problem</button>
+                          <button className="plain delete-link" onClick={(event) => confirmDelete(problem, event.currentTarget)}>Delete problem</button>
                         </div>
                       </details>
                     </div>
