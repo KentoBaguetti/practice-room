@@ -1,5 +1,9 @@
 # Practice Room contributor instructions
 
+## Design context
+
+For UI work, read the [product brief](docs/design/PRODUCT.md), [design system](docs/design/DESIGN.md), and any relevant sections of the [coding workspace brief](docs/design/workspace.md) directly from `docs/design/`.
+
 ## Pull requests and commits
 
 Kentaro recorded these preferences on 2026-11-17.
