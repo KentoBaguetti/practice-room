@@ -3,7 +3,7 @@ import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { isStarterRevision, MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES } from '../codebase-domain.ts';
 import type { StarterProject } from './problems.ts';
-import { InvalidImport } from './import-draft.ts';
+import { InvalidImport } from './validation.ts';
 import { isRelativeProjectPath, questionDirectory, validateStarterProject } from './question-bank.ts';
 
 const bundledStarters = process.env.PRACTICE_ROOM_BUNDLED_STARTERS ??

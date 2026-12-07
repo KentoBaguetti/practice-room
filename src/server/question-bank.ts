@@ -1,4 +1,4 @@
-import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync, renameSync, rmSync, unlinkSync, writeFileSync } from 'node:fs';
+import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { MAX_PROBLEM_CASES, functionValueTypes, isFunctionParameterType, isLanguage, problemDifficulties } from '../domain.ts';
@@ -7,6 +7,9 @@ import type { Example } from '../domain.ts';
 import { problemCaseCount } from './problem-cases.ts';
 import { findProblem } from './problems.ts';
 import type { SeedProblem, StarterProject } from './problems.ts';
+
+import { writeTextAtomically } from './fs-utils.ts';
+import { isRecord, isTextList } from './validation.ts';
 
 export function isRelativeProjectPath(path: string) {
   return !/[\\:\x00-\x1f\x7f]/.test(path)
@@ -36,22 +39,14 @@ export interface QuestionFile {
 
 const problemId = /^[a-z0-9][a-z0-9-]*$/;
 
-function record(value: unknown): value is Record<string, unknown> {
-  return value !== null && typeof value === 'object' && !Array.isArray(value);
-}
-
-function textList(value: unknown): value is string[] {
-  return Array.isArray(value) && value.every((item) => typeof item === 'string');
-}
-
 function cases(value: unknown) {
   return Array.isArray(value) && value.every((item) =>
-    record(item) && typeof item.input === 'string' && typeof item.output === 'string');
+    isRecord(item) && typeof item.input === 'string' && typeof item.output === 'string');
 }
 
 function parameters(value: unknown) {
   return Array.isArray(value) && value.every((item) =>
-    record(item) && typeof item.name === 'string' && isFunctionParameterType(item.type));
+    isRecord(item) && typeof item.name === 'string' && isFunctionParameterType(item.type));
 }
 
 function returns(value: unknown) {
@@ -59,32 +54,32 @@ function returns(value: unknown) {
 }
 
 function validProblem(problem: unknown, id: string) {
-  if (!record(problem) || problem.id !== id ||
+  if (!isRecord(problem) || problem.id !== id ||
     (problem.convertedFromStdio !== undefined && problem.convertedFromStdio !== true) ||
     !['title', 'statement', 'inputFormat', 'outputFormat'].every((field) => typeof problem[field] === 'string') ||
     !problemDifficulties.some((difficulty) => difficulty === problem.difficulty) ||
-    !textList(problem.topics) || !textList(problem.constraints) || !cases(problem.examples) || !cases(problem.hidden) ||
+    !isTextList(problem.topics) || !isTextList(problem.constraints) || !cases(problem.examples) || !cases(problem.hidden) ||
     (problem.testCases !== undefined && !cases(problem.testCases)) ||
-    !record(problem.starters) || !Object.entries(problem.starters).every(([language, code]) => isLanguage(language) && typeof code === 'string')) {
+    !isRecord(problem.starters) || !Object.entries(problem.starters).every(([language, code]) => isLanguage(language) && typeof code === 'string')) {
     return false;
   }
 
   const { signature, classSignature, starterProject } = problem;
   if ([signature, classSignature, starterProject].filter((part) => part !== undefined).length > 1) return false;
   if (signature !== undefined) {
-    return record(signature) && record(signature.names) &&
+    return isRecord(signature) && isRecord(signature.names) &&
       typeof signature.names.python === 'string' && typeof signature.names.javascript === 'string' &&
       typeof signature.names.cpp === 'string' && parameters(signature.parameters) && functionValueTypes.some((type) => type === signature.returnType) &&
       (signature.style === undefined || signature.style === 'solution');
   }
   if (classSignature !== undefined) {
-    return record(classSignature) && typeof classSignature.name === 'string' &&
+    return isRecord(classSignature) && typeof classSignature.name === 'string' &&
       parameters(classSignature.constructorParameters) && Array.isArray(classSignature.methods) &&
-      classSignature.methods.every((method) => record(method) && typeof method.name === 'string' &&
+      classSignature.methods.every((method) => isRecord(method) && typeof method.name === 'string' &&
         parameters(method.parameters) && (returns(method.returnType) || method.returnType === 'void'));
   }
   if (starterProject !== undefined) {
-    if (!record(starterProject) || typeof starterProject.directory !== 'string' || typeof starterProject.revision !== 'string' ||
+    if (!isRecord(starterProject) || typeof starterProject.directory !== 'string' || typeof starterProject.revision !== 'string' ||
       (starterProject.entryFile !== undefined && typeof starterProject.entryFile !== 'string') ||
       (starterProject.aiAssisted !== undefined && typeof starterProject.aiAssisted !== 'boolean') ||
       (starterProject.testFramework !== undefined && starterProject.testFramework !== 'python-unittest')) return false;
@@ -94,7 +89,7 @@ function validProblem(problem: unknown, id: string) {
 }
 
 function validate(value: unknown, id: string, source: string): QuestionFile {
-  if (!record(value) || !problemId.test(id) || value.version !== 1 || value.id !== id || !textList(value.companies) ||
+  if (!isRecord(value) || !problemId.test(id) || value.version !== 1 || value.id !== id || !isTextList(value.companies) ||
     (value.createdAt !== undefined && (typeof value.createdAt !== 'string' || !Number.isFinite(Date.parse(value.createdAt)))) ||
     (value.problem === undefined ? !findProblem(id) : Boolean(findProblem(id)) || !validProblem(value.problem, id))) {
     throw new Error('Invalid question file: ' + source);
@@ -103,7 +98,7 @@ function validate(value: unknown, id: string, source: string): QuestionFile {
   const base = file.problem ?? findProblem(id);
   const generated = file.generatedExamples ?? [];
   if ((value.generatedExamples !== undefined && (!Array.isArray(value.generatedExamples) ||
-    !value.generatedExamples.every((entry) => record(entry) && typeof entry.input === 'string' &&
+    !value.generatedExamples.every((entry) => isRecord(entry) && typeof entry.input === 'string' &&
       typeof entry.output === 'string' && typeof entry.approved === 'boolean'))) ||
     (base && (problemCaseCount(base) + generated.length > MAX_PROBLEM_CASES || (base.starterProject && generated.length)))) {
     throw new Error('Invalid generated examples or too many cases in question file: ' + source);
@@ -170,16 +165,7 @@ export function openQuestionBank(directory?: string) {
       memory.set(id, json);
       return;
     }
-    const destination = join(directory, id + '.json');
-    const temporary = mkdtempSync(join(directory, '.write-'));
-    try {
-      const path = join(temporary, 'question.json');
-      writeFileSync(path, json, { flag: 'wx' });
-      if (replace) renameSync(path, destination);
-      else linkSync(path, destination);
-    } finally {
-      rmSync(temporary, { recursive: true, force: true });
-    }
+    writeTextAtomically(join(directory, id + '.json'), json, replace);
   }
 
   function all() {

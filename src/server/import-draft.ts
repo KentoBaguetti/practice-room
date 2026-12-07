@@ -10,23 +10,18 @@ import type { SeedProblem } from './problems.ts';
 import { classSequence, invalidClassReturn } from './class-values.ts';
 import { pythonClassStarter, solutionStarters } from './solution-starters.ts';
 
-export class InvalidImport extends Error {}
+import { InvalidImport, readList, readText, record } from './validation.ts';
 
-export function record(value: unknown): Record<string, unknown> {
-  if (!value || typeof value !== 'object' || Array.isArray(value)) throw new InvalidImport('Expected a structured draft.');
-  return value as Record<string, unknown>;
-}
+export { InvalidImport, record } from './validation.ts';
 
 function stringField(value: unknown, name: string, limit: number, required = false): string {
-  if (typeof value !== 'string' || Buffer.byteLength(value) > limit || (required && !value.trim())) {
-    throw new InvalidImport(name + ' must be ' + (required ? 'nonempty text' : 'text') + ', up to ' + limit + ' bytes.');
-  }
-  return value;
+  return readText(value, limit, name + ' must be ' + (required ? 'nonempty text' : 'text') + ', up to ' + limit + ' bytes.', required);
 }
 
 function strings(value: unknown, name: string, count: number, limit: number): string[] {
-  if (!Array.isArray(value) || value.length > count) throw new InvalidImport(name + ' can have up to ' + count + ' entries.');
-  return [...new Set(value.map((entry) => stringField(entry, name, limit).trim()).filter(Boolean))];
+  const entries = readList(value, count, name + ' can have up to ' + count + ' entries.',
+    (entry) => stringField(entry, name, limit).trim());
+  return [...new Set(entries.filter(Boolean))];
 }
 
 export function parseCompanies(value: unknown): string[] {
