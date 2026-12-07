@@ -8,7 +8,6 @@ import { normalizeTopics } from '../problem-topics.ts';
 import { readStarterFiles, starterFitsProjectLimit, starterRoot } from './starter-projects.ts';
 import { agentPrompts } from './agent-prompts/index.ts';
 import { codebaseBundleFromAgent } from './codebase-bundle.ts';
-import { ImportAgentError } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
 import { ask, importModel } from './import-provider.ts';
 import { ProviderError, RouteError } from './errors.ts';
@@ -100,7 +99,8 @@ export function createCodebaseAuthoring(store: ReturnType<typeof openStore>, dir
       return await ask(agent, agentPrompts.codebaseDraft, promptInput, model,
         (response) => codebaseBundleFromAgent(response, includeTests, aiAssisted));
     } catch (error) {
-      throw new ProviderError(error instanceof ImportAgentError || error instanceof InvalidImport
+      if (error instanceof ProviderError) throw error;
+      throw new ProviderError(error instanceof InvalidImport
         ? error.message : 'Codex could not generate this codebase. Try again.');
     }
   }

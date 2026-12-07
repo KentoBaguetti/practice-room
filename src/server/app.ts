@@ -5,8 +5,8 @@ import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Language, RunnerAvailability } from '../domain.ts';
 import { compileCpp, runPythonProject, runnerAvailability, runSolution } from './runner.ts';
 import { openStore } from './store.ts';
-import { createImportAgent } from './import-agent.ts';
-import { createInterviewAgent } from './interview-agent.ts';
+import { createCodexProvider } from './codex-connection.ts';
+import type { AiProvider } from './codex-connection.ts';
 import type { ImportAgent } from './import-agent.ts';
 import type { InterviewAgent } from './interview-agent.ts';
 import { registerInterviewRoutes } from './interview-routes.ts';
@@ -17,14 +17,18 @@ import { registerCodebaseRoutes } from './codebase-routes.ts';
 import { registerLibraryRoutes } from './library-routes.ts';
 import { registerProblemRoutes } from './problem-routes.ts';
 import { createProblemCatalog } from './problem-catalog.ts';
+import { CODEX_MODEL_ID } from '../import-domain.ts';
+import { AI_HELPER_MODEL } from '../interview-domain.ts';
 import { ConflictError, sendRouteError } from './errors.ts';
 
 interface Options {
   databasePath: string;
   port?: number;
   staticRoot?: string;
+  provider?: AiProvider | null;
   importAgent?: ImportAgent | null;
   interviewAgent?: InterviewAgent | null;
+  helperModel?: string;
   run?: typeof runSolution;
   runProject?: typeof runPythonProject;
   compile?: typeof compileCpp;
@@ -39,6 +43,11 @@ export function createApp(options: Options) {
   const localHosts = ['127.0.0.1', 'localhost'];
   const origins = new Set(ports.flatMap((port) => localHosts.map((host) => 'http://' + host + ':' + port)));
   const hosts = new Set([...origins].map((origin) => new URL(origin).host));
+  const override = (options.helperModel ?? process.env.PRACTICE_ROOM_HELPER_MODEL)?.trim();
+  if (override && !CODEX_MODEL_ID.test(override)) {
+    throw new Error('PRACTICE_ROOM_HELPER_MODEL must be a valid Codex model ID.');
+  }
+  const helperModel = override && override !== AI_HELPER_MODEL.id ? { id: override, name: override } : AI_HELPER_MODEL;
   const store = openStore(options.databasePath);
   const judge = createJudge(options.run ?? runSolution, options.compile ?? compileCpp);
   const availability = options.availability ?? runnerAvailability;
@@ -70,14 +79,15 @@ export function createApp(options: Options) {
   app.setErrorHandler(sendRouteError);
   registerProblemRoutes(app, store, catalog, judge, availability, withRunner);
 
-  const importAgent = options.importAgent === undefined ? createImportAgent() : options.importAgent;
+  const provider = options.provider === undefined ? createCodexProvider() : options.provider;
+  const importAgent = options.importAgent === undefined ? provider : options.importAgent;
   registerImportRoutes(app, store, importAgent);
   const testGenerationPending = registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
   const codebaseContext = createCodebaseService(
     store, findProblem, options.databasePath, options.runProject ?? runPythonProject, importAgent,
   );
   registerCodebaseRoutes(app, codebaseContext, withRunner);
-  const interviewAgent = options.interviewAgent === undefined ? createInterviewAgent() : options.interviewAgent;
+  const interviewAgent = options.interviewAgent === undefined ? provider : options.interviewAgent;
   const interviewPending = registerInterviewRoutes(
     app, store.interviews, interviewAgent, '/api/problems/:id/interview', ({ id }) => {
       const problem = findProblem(id);
@@ -85,7 +95,7 @@ export function createApp(options: Options) {
     },
   );
   const helperPending = registerInterviewRoutes(
-    app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/helper', codebaseContext.helper,
+    app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/helper', codebaseContext.helper, helperModel,
   );
   const codebaseInterviewerPending = registerInterviewRoutes(
     app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/interviewer', codebaseContext.interviewer,

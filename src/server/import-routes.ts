@@ -5,7 +5,6 @@ import { agentPrompts } from './agent-prompts/index.ts';
 import { MAX_PROBLEM_CASES } from '../domain.ts';
 import type { Example, ProblemCaseState } from '../domain.ts';
 import { MAX_IMPORT_CASES } from '../import-domain.ts';
-import { ImportAgentError } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
 import { casesFromAgent, draftFromAgent, importedProblem, manualDraft, parseImportFormat, parseImportSource, parseProblemDraft } from './import-draft.ts';
 import { InvalidImport, record } from './validation.ts';
@@ -44,7 +43,7 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
       const instructions = agentPrompts.problemDraft + formatInstructions[format];
       return await ask(agent, instructions, source, model, (response) => draftFromAgent(response, source, format));
     } catch (error) {
-      if (error instanceof ImportAgentError) throw new ProviderError(error.message);
+      if (error instanceof ProviderError) throw error;
       throw new ProviderError('Codex could not prepare this draft. Try again or start a manual draft.');
     }
   });
@@ -61,7 +60,7 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
       const cases = await ask(agent, agentPrompts.testCases, { draft, limit }, model, (response) => casesFromAgent(response, draft, limit));
       return { cases };
     } catch (error) {
-      if (error instanceof ImportAgentError) throw new ProviderError(error.message);
+      if (error instanceof ProviderError) throw error;
       throw new ProviderError('Codex could not prepare test cases. You can retry or keep editing the draft.');
     }
   });
@@ -125,7 +124,7 @@ export function registerEditorTestGeneration(
         added.push(...batch);
       }
     } catch (error) {
-      if (error instanceof ImportAgentError) throw new ProviderError(error.message);
+      if (error instanceof ProviderError) throw error;
       throw new ProviderError('Codex could not generate distinct, valid cases. Try a smaller batch.');
     } finally {
       pending.delete(id);

@@ -6,6 +6,7 @@ import { homedir, tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { CODEX_MODEL_ID } from '../src/import-domain.ts';
 import { CODEX_SESSION_ID, MAX_INTERVIEW_MESSAGE_BYTES } from '../src/interview-domain.ts';
+import { createCodexConcurrency } from './codex-concurrency.ts';
 import { runInterview } from './codex-interview.mjs';
 
 const mode = process.argv[2];
@@ -97,7 +98,7 @@ async function runCodex({ instructions, input, model }, signal) {
   }
 }
 
-let busy = false;
+const acquire = createCodexConcurrency();
 async function handle(request, signal) {
   if (typeof request?.token !== 'string' || !/^[0-9a-f]{64}$/.test(request.token)
       || !timingSafeEqual(token, Buffer.from(request.token, 'hex'))) {
@@ -115,8 +116,8 @@ async function handle(request, signal) {
         : typeof request.sessionId !== 'string' || !CODEX_SESSION_ID.test(request.sessionId)))) {
     return { error: 'Invalid interview request.' };
   }
-  if (busy) return { error: 'Codex CLI is already processing a request. Try again when it finishes.' };
-  busy = true;
+  const release = acquire(interview, request.sessionId);
+  if (!release) return { error: 'Codex CLI is already processing this session or has reached its concurrency limit. Try again when a request finishes.' };
   try {
     if (interview) {
       const data = mode === 'compose' ? process.env.PRACTICE_ROOM_DATA_DIR || 'data' : 'data';
@@ -128,7 +129,7 @@ async function handle(request, signal) {
   } catch {
     return { error: interview ? 'Codex CLI failed or timed out during the interview.' : 'Codex CLI failed or timed out. Try again or use a manual draft.' };
   } finally {
-    busy = false;
+    release();
   }
 }
 
