@@ -29,6 +29,8 @@ export function registerCodebaseRoutes(
   app.put<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query, body }) =>
     codebase.saveFile(id, attempt, query.path, body?.source));
 
+  app.delete<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query }) =>
+    codebase.deleteFile(id, attempt, query.path));
   app.get<AttemptRoute>(endpoint + '/:attempt/test-runs', async ({ params: { id, attempt } }) =>
     codebase.testRuns(id, attempt));
 

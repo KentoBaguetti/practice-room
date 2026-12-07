@@ -219,13 +219,80 @@ export function createCodebaseService(
     return { source: readFileSync(requireFile(id, attemptId, path), 'utf8') };
   }
 
-  function saveFile(id: string, attemptId: string, path: unknown, source: unknown) {
-    const file = requireFile(id, attemptId, path);
-    if (!fitsText(source, MAX_CODEBASE_FILE_BYTES)) {
-      throw new ValidationError('Save a text file up to 64 KiB.');
+  function writableFile(root: string, path: string) {
+    const segments = path.split('/');
+    const comparable = (name: string) => name.normalize('NFC').toLowerCase();
+    let parent = root;
+    for (const [index, segment] of segments.entries()) {
+      const entries = readdirSync(parent);
+      if (entries.some((name) => name !== segment && comparable(name) === comparable(segment))) {
+        throw new ConflictError('A project path differs only by case or Unicode normalization.');
+      }
+      if (!entries.includes(segment)) break;
+      const candidate = join(parent, segment);
+      const stat = lstatSync(candidate, { throwIfNoEntry: false });
+      if (!stat || (index === segments.length - 1 ? !stat.isFile() : !stat.isDirectory()) ||
+        realpathSync(candidate) !== candidate) {
+        throw new NotFoundError('Project file not found.');
+      }
+      parent = candidate;
     }
-    writeTextAtomically(file, source, true);
+    return join(root, path);
+  }
+
+  function saveFile(id: string, attemptId: string, path: unknown, source: unknown) {
+    const { root, project } = requireAttempt(id, attemptId);
+    if (typeof path !== 'string' || !isPortableStarterPath(path)) throw new NotFoundError('Project file not found.');
+    if (!fitsText(source, MAX_CODEBASE_FILE_BYTES) || !isStarterText(source)) {
+      throw new ValidationError('Save a UTF-8 text file up to 64 KiB without NUL bytes.');
+    }
+    const destination = writableFile(root, path);
+    const paths = projectFiles(root);
+    const existing = paths.includes(path);
+    const framework = project.testFramework ?? PYTHON_UNITTEST;
+    const overhead = Buffer.byteLength(JSON.stringify(projectJob(framework, [])));
+    const entryBytes = (path: string, source: string) => Buffer.byteLength(JSON.stringify({ path, source }));
+    const nextBytes = entryBytes(path, source);
+    let bytes = overhead + nextBytes + paths.length - Number(existing);
+    let previousBytes = 0;
+    for (const currentPath of paths) {
+      const file = join(root, currentPath);
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile() || realpathSync(file) !== file) throw new ConflictError('A project file changed. Try saving again.');
+      const size = stat.size;
+      // Large legacy files already exceed the budget. Avoid reading them just to estimate their contribution.
+      const currentBytes = size > MAX_CODEBASE_PROJECT_BYTES
+        ? size : entryBytes(currentPath, readFileSync(file, 'utf8'));
+      if (currentPath === path) previousBytes = currentBytes;
+      else bytes += currentBytes;
+    }
+    // Existing attempts over the current limits can still be edited without growing them.
+    if ((!existing && paths.length >= MAX_STARTER_FILES) ||
+      (bytes > MAX_CODEBASE_PROJECT_BYTES && (!existing || nextBytes > previousBytes))) {
+      throw new RouteError(413, 'Keep the project under 1 MiB and at most ' + MAX_STARTER_FILES + ' files.');
+    }
+    mkdirSync(dirname(destination), { recursive: true });
+    writeTextAtomically(destination, source, true);
     return { saved: true };
+  }
+
+  function deleteFile(id: string, attemptId: string, path: unknown) {
+    const { root } = requireAttempt(id, attemptId);
+    const file = visibleFile(root, path);
+    if (!file) throw new NotFoundError('Project file not found.');
+    unlinkSync(file);
+    recoverDeletion(() => {
+      for (let parent = dirname(file); parent !== root; parent = dirname(parent)) {
+        try {
+          rmdirSync(parent);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === 'ENOTEMPTY' || code === 'EEXIST') break;
+          if (code !== 'ENOENT') throw error;
+        }
+      }
+    }, 'prune empty directories in attempt ' + attemptId);
+    return { deleted: true };
   }
 
   function testRuns(id: string, attemptId: string) {
@@ -246,7 +313,7 @@ export function createCodebaseService(
   }
 
   return {
-    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, changes, diff, readFile, saveFile, testRuns,
+    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, changes, diff, readFile, saveFile, deleteFile, testRuns,
     helper({ id, attempt: attemptId }: { id: string; attempt?: string }) {
       const found = attemptId && findAttempt(id, attemptId);
       if (!found || found.project.aiAssisted !== true) return;
