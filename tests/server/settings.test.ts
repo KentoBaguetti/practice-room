@@ -9,7 +9,7 @@ import { createApp } from '../../src/server/app.ts';
 const host = '127.0.0.1:4174';
 const headers = { host, origin: 'http://' + host };
 
-test('settings counts visible problems and measures database and interview files', async (t) => {
+test('settings counts visible problems and measures database, interview, and codebase files', async (t) => {
   const directory = mkdtempSync(join(tmpdir(), 'practice-settings-'));
   t.after(() => rmSync(directory, { recursive: true, force: true }));
   const databasePath = join(directory, 'practice.sqlite');
@@ -20,6 +20,10 @@ test('settings counts visible problems and measures database and interview files
   const other = join(directory, 'unrelated');
   writeFileSync(other, 'not interview data');
   symlinkSync(other, join(interviews, 'linked-file'));
+  const attempts = join(directory, 'codebase-attempts', 'attempt');
+  mkdirSync(attempts, { recursive: true });
+  writeFileSync(join(attempts, 'solution.py'), 'pass\n');
+  symlinkSync(other, join(attempts, 'linked-file'));
 
   const { app } = createApp({ databasePath });
   try {
@@ -33,6 +37,7 @@ test('settings counts visible problems and measures database and interview files
       databaseBytes: databaseFiles.reduce((bytes, file) => bytes + statSync(file).size, 0),
       questionBytes: 0,
       interviewBytes: 14,
+      codebaseAttemptBytes: 5,
     });
 
     const deleted = await app.inject({ method: 'DELETE', url: '/api/problems/pair-sum', headers });
