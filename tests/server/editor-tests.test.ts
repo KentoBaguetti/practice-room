@@ -88,9 +88,14 @@ test('rejects concurrent generation and does not save when the provider cannot r
     const first = generate();
     await waiting;
     assert.equal((await generate()).statusCode, 409);
+    const remove = () => app.inject({ method: 'DELETE', url: pairSum, headers });
+    const blocked = await remove();
+    assert.equal(blocked.statusCode, 409);
+    assert.match(blocked.json().message, /test generation/);
     release();
     assert.equal((await first).statusCode, 502);
     assert.equal((await app.inject({ url: pairSum, headers })).json().problem.caseCount, 5);
+    assert.equal((await remove()).statusCode, 200);
   } finally {
     release();
     await app.close();

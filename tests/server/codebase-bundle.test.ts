@@ -2,9 +2,11 @@ import assert from 'node:assert/strict';
 import { cpSync, existsSync, mkdtempSync, readdirSync, rmSync, symlinkSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
 import { createApp } from '../../src/server/app.ts';
+import { openStore } from '../../src/server/store.ts';
 
 type Bundle = {
   format: string;
@@ -12,6 +14,7 @@ type Bundle = {
   question: {
     id: string;
     title: string;
+    topics: string[];
     companies: string[];
     starterProject: { directory: string; revision: string; aiAssisted: boolean };
   };
@@ -66,6 +69,7 @@ test('round-trips a codebase starter revision and keeps private attempts outside
 
   const copy = structuredClone(bundle);
   copy.question.id = 'shared-notifications';
+  copy.question.topics = ['Array', ' arrays ', 'BFS'];
   const imported = await app.inject({ method: 'POST', url: uploadPath, headers, payload: copy });
   assert.equal(imported.statusCode, 201, imported.body);
   assert.equal(imported.json().id, 'shared-notifications');
@@ -87,6 +91,7 @@ test('round-trips a codebase starter revision and keeps private attempts outside
     (await app.inject({ url: url + '/codebase/bundle', headers })).json<Bundle>(),
   ));
   assert.notEqual(first.question.starterProject.directory, second.question.starterProject.directory);
+  assert.deepEqual(first.question.topics, ['Arrays', 'Breadth-first search']);
   assert.deepEqual(first.files, bundle.files);
   assert.deepEqual(second.files, editedCopy.files);
 });
@@ -101,8 +106,13 @@ test('rejects invalid bundle metadata and files before publishing anything', asy
   const original = (await app.inject({ url: bundlePath, headers })).json<Bundle>();
   for (const change of [
     (bundle: Bundle) => { bundle.version = 2; },
+    (bundle: Bundle) => { bundle.question.starterProject.revision = '../other'; },
     (bundle: Bundle) => { bundle.files[0].path = '../outside.txt'; },
     (bundle: Bundle) => { bundle.files[0].path = '.hidden'; },
+    (bundle: Bundle) => { bundle.files[0].source = 'before\u0000after'; },
+    (bundle: Bundle) => {
+      bundle.files.find(({ path }) => path === 'tests/test_worker.py')!.path = 'tests/test_helpers/utils.py';
+    },
     (bundle: Bundle) => { bundle.files.push({ path: 'README.MD', source: '' }); },
     (bundle: Bundle) => { bundle.files.push({ path: 'Notifications/extra.py', source: '' }); },
     (bundle: Bundle) => { bundle.files[0].source = 'x'.repeat(64 * 1024 + 1); },
@@ -115,4 +125,64 @@ test('rejects invalid bundle metadata and files before publishing anything', asy
   }
   assert.deepEqual(readdirSync(join(directory, 'question-bank')), []);
   assert.equal(existsSync(join(directory, 'outside.txt')), false);
+});
+
+test('deleting a codebase removes its attempts and only removes the bundle after its last reference', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-delete-bundle-'));
+  const databasePath = join(directory, 'practice.sqlite');
+  const { app } = createApp({ databasePath, importAgent: null, interviewAgent: null });
+  t.after(async () => {
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+  });
+  const bundle = (await app.inject({ url: bundlePath, headers })).json<Bundle>();
+  bundle.question.id = 'shared-notifications';
+  const imported = await app.inject({ method: 'POST', url: uploadPath, headers, payload: bundle });
+  assert.equal(imported.statusCode, 201, imported.body);
+  const id = imported.json().id as string;
+  const copiedProblem = '/api/problems/' + id;
+  const attempt = await app.inject({ method: 'POST', url: copiedProblem + '/codebase/attempts', headers });
+  assert.equal(attempt.statusCode, 201, attempt.body);
+  const attemptPath = join(directory, 'codebase-attempts', attempt.json().id);
+  const store = openStore(databasePath);
+  t.after(() => store.close());
+  const problem = store.getProblem(id)!;
+  const starterPath = join(directory, 'question-bank', 'starter-projects', problem.starterProject!.directory);
+  assert.ok(existsSync(attemptPath));
+  assert.ok(existsSync(starterPath));
+  store.addProblem({ ...problem, id: 'other-copy' });
+
+  assert.equal((await app.inject({ method: 'DELETE', url: copiedProblem, headers })).statusCode, 200);
+  assert.deepEqual(store.codebaseAttempts(id), []);
+  assert.equal(existsSync(attemptPath), false);
+  assert.ok(existsSync(starterPath));
+  assert.equal((await app.inject({ url: '/api/problems/other-copy/codebase/bundle', headers })).statusCode, 200);
+
+  const removeLast = () => app.inject({ method: 'DELETE', url: '/api/problems/other-copy', headers });
+  const db = new DatabaseSync(databasePath);
+  try {
+    db.exec(`
+      CREATE TRIGGER reject_bundle_deletion BEFORE DELETE ON codebase_attempts
+      BEGIN SELECT RAISE(ROLLBACK, 'fixture deletion failure'); END;
+    `);
+    const lastAttempt = await app.inject({ method: 'POST', url: '/api/problems/other-copy/codebase/attempts', headers });
+    assert.equal(lastAttempt.statusCode, 201, lastAttempt.body);
+    const lastAttemptPath = join(directory, 'codebase-attempts', lastAttempt.json().id);
+    const failed = await removeLast();
+    assert.equal(failed.statusCode, 500);
+    assert.match(failed.json().message, /fixture deletion failure/);
+    assert.ok(existsSync(starterPath));
+    assert.ok(existsSync(lastAttemptPath));
+    assert.equal(store.codebaseAttempts('other-copy').length, 1);
+
+    db.exec('DROP TRIGGER reject_bundle_deletion');
+    assert.equal((await removeLast()).statusCode, 200);
+    assert.equal(existsSync(lastAttemptPath), false);
+  } finally {
+    db.close();
+  }
+  assert.equal(existsSync(starterPath), false);
+  const reimported = await app.inject({ method: 'POST', url: uploadPath, headers, payload: bundle });
+  assert.equal(reimported.statusCode, 201, reimported.body);
+  assert.equal(reimported.json().id, id);
 });

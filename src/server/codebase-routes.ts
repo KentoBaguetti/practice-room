@@ -2,18 +2,16 @@ import { randomUUID } from 'node:crypto';
 import {
   copyFileSync, existsSync, lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, renameSync, rmSync, writeFileSync,
 } from 'node:fs';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join } from 'node:path';
 import type { FastifyInstance, FastifyReply } from 'fastify';
+import { MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES } from '../codebase-domain.ts';
 import type { CodebaseAttempt, CodebaseChange } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
 import type { runPythonProject } from './runner.ts';
 import { isRelativeProjectPath } from './question-bank.ts';
-import { projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
+import { codebaseAttemptsDirectory, projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
 import type { openStore } from './store.ts';
 import { unifiedDiff } from './text-diff.ts';
-
-const maxFileBytes = 64 * 1024;
-const maxProjectBytes = 1024 * 1024;
 
 function visibleFile(root: string, path: unknown) {
   if (typeof path !== 'string' || !isRelativeProjectPath(path) || !path.split('/').every(visibleEntry)) return;
@@ -43,7 +41,7 @@ function assistantSnapshot(root: string, starter: string | undefined, activeFile
     if (!file || lstatSync(file).size > fileLimit) continue;
     const source = readFileSync(file, 'utf8');
     const original = starter ? visibleFile(starter, path) : undefined;
-    const starterSource = original && lstatSync(original).size <= maxFileBytes
+    const starterSource = original && lstatSync(original).size <= MAX_CODEBASE_FILE_BYTES
       ? readFileSync(original, 'utf8') : undefined;
     const diff = starterSource !== undefined
       ? unifiedDiff(path, starterSource, source)
@@ -91,8 +89,7 @@ export function registerCodebaseRoutes(
   runProject: typeof runPythonProject,
   withRunner: <T>(reply: FastifyReply, task: () => Promise<T>) => Promise<T | FastifyReply>,
 ) {
-  const attemptsRoot = databasePath && databasePath !== ':memory:'
-    ? resolve(dirname(databasePath), 'codebase-attempts') : null;
+  const attemptsRoot = codebaseAttemptsDirectory(databasePath);
   const starterDirectories = starterPaths(databasePath);
   const endpoint = '/api/problems/:id/codebase/attempts';
 
@@ -173,12 +170,12 @@ export function registerCodebaseRoutes(
           const file = visibleFile(root, path);
           if (!file) return reply.code(409).send({ message: 'A project file changed. Try running tests again.' });
           const size = lstatSync(file).size;
-          if (size > maxFileBytes || bytes + size > maxProjectBytes) {
+          if (size > MAX_CODEBASE_FILE_BYTES || bytes + size > MAX_CODEBASE_PROJECT_BYTES) {
             return reply.code(413).send({ message: 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.' });
           }
           const entry = { path, source: readFileSync(file, 'utf8') };
           bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
-          if (bytes > maxProjectBytes) return reply.code(413).send({ message: 'The project test snapshot exceeds 1 MiB.' });
+          if (bytes > MAX_CODEBASE_PROJECT_BYTES) return reply.code(413).send({ message: 'The project test snapshot exceeds 1 MiB.' });
           files.push(entry);
         }
         return runProject(files, testId);
@@ -223,7 +220,7 @@ export function registerCodebaseRoutes(
     const original = visibleFile(comparison.baseline, query.path);
     const modified = visibleFile(comparison.root, query.path);
     if (!original && !modified) return reply.code(404).send({ message: 'Project file not found.' });
-    if ([original, modified].some((file) => file && lstatSync(file).size > maxFileBytes)) {
+    if ([original, modified].some((file) => file && lstatSync(file).size > MAX_CODEBASE_FILE_BYTES)) {
       return reply.code(413).send({ message: 'Diffs are available for files up to 64 KiB.' });
     }
     return {
@@ -243,7 +240,7 @@ export function registerCodebaseRoutes(
         return reply.code(404).send({ message: 'Project file not found.' });
       }
       if (method === 'GET') return { source: readFileSync(file, 'utf8') };
-      if (typeof body?.source !== 'string' || Buffer.byteLength(body.source) > maxFileBytes) {
+      if (typeof body?.source !== 'string' || Buffer.byteLength(body.source) > MAX_CODEBASE_FILE_BYTES) {
         return reply.code(400).send({ message: 'Save a text file up to 64 KiB.' });
       }
       saveFile(root, file, body.source);
