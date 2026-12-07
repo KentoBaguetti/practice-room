@@ -134,6 +134,20 @@ function removeOrphanedMessages(db: DatabaseSync) {
   `);
 }
 
+function createCodebaseTestRuns(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE codebase_test_runs (
+      id INTEGER PRIMARY KEY,
+      attempt_id TEXT NOT NULL REFERENCES codebase_attempts(id) ON DELETE CASCADE,
+      test_id TEXT,
+      verdict TEXT NOT NULL CHECK (verdict IN ('passed', 'failed', 'incomplete')),
+      created_at TEXT NOT NULL,
+      result TEXT NOT NULL
+    );
+    CREATE INDEX codebase_test_runs_by_attempt ON codebase_test_runs(attempt_id, id DESC);
+  `);
+}
+
 const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [1, createPracticeTables],
   [2, createImportedProblems],
@@ -145,6 +159,7 @@ const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [9, migrateQuestionBank],
   [10, trackSharedFiles],
   [11, removeOrphanedMessages],
+  [12, createCodebaseTestRuns],
 ];
 
 export function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQuestionBank>) {

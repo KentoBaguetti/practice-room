@@ -28,6 +28,7 @@ test('removes legacy orphaned interview messages and cascades future problem del
   openStore(path).close();
   const legacy = new DatabaseSync(path, { enableForeignKeyConstraints: false });
   legacy.exec(`
+    DROP TABLE codebase_test_runs;
     PRAGMA user_version = 10;
     INSERT INTO interviews (id, problem_id) VALUES (1, 'pair-sum'), (2, 'two-sum');
     INSERT INTO interview_messages (interview_id, role, text, shared_code)
@@ -85,6 +86,7 @@ test('migrates old question banks to JSON and keeps linked practice data private
 
   const embedded = new DatabaseSync(privatePath);
   embedded.exec(legacySchema + `
+    DROP TABLE codebase_test_runs;
     DROP TABLE codebase_attempts;
     DROP INDEX interviews_by_scope;
     ALTER TABLE interviews DROP COLUMN attempt_id;

@@ -152,6 +152,14 @@ export interface ProjectTestCaseResult {
   rerunnable?: false;
 }
 
+export interface CodebaseTestRun {
+  id: number;
+  testId: string | null;
+  verdict: 'passed' | 'failed' | 'incomplete';
+  createdAt: string;
+  result: RunResult;
+}
+
 export interface RunResult {
   tests?: ProjectTestCaseResult[];
   status: RunStatus;

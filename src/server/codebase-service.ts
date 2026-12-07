@@ -166,6 +166,7 @@ export function createCodebaseService(
         files.push(entry);
       }
       const result = await runProject(files, testId, testFramework);
+      store.recordCodebaseRun(attemptId, testId, result);
       return result;
     };
   }
@@ -227,6 +228,11 @@ export function createCodebaseService(
     return { saved: true };
   }
 
+  function testRuns(id: string, attemptId: string) {
+    requireAttempt(id, attemptId);
+    return { runs: store.codebaseRuns(attemptId) };
+  }
+
   function attemptSnapshot(found: NonNullable<ReturnType<typeof findAttempt>>) {
     return (activeFile?: string) => {
       let baseline: string | undefined;
@@ -240,7 +246,7 @@ export function createCodebaseService(
   }
 
   return {
-    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, changes, diff, readFile, saveFile,
+    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, changes, diff, readFile, saveFile, testRuns,
     helper({ id, attempt: attemptId }: { id: string; attempt?: string }) {
       const found = attemptId && findAttempt(id, attemptId);
       if (!found || found.project.aiAssisted !== true) return;
