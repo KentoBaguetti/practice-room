@@ -1,9 +1,10 @@
 import { randomUUID } from 'node:crypto';
 import type { FastifyInstance } from 'fastify';
+import { isProjectTestFile } from '../codebase-domain.ts';
 import { problemDifficulties } from '../domain.ts';
 import { InvalidImport, parseCompanies, record } from './import-draft.ts';
 import { normalizeTopics } from '../problem-topics.ts';
-import { projectFiles, starterPaths, starterRoot } from './starter-projects.ts';
+import { readStarterFiles, starterFitsProjectLimit, starterPaths, starterRoot } from './starter-projects.ts';
 import type { openStore } from './store.ts';
 
 function field(value: unknown, label: string, limit: number, optional = false) {
@@ -20,12 +21,17 @@ export function registerCodebaseImport(app: FastifyInstance, store: ReturnType<t
     const body = record(value);
     const directory = field(body.directory, 'a starter directory', 200);
     const revision = field(body.revision, 'a starter revision', 100);
-    let files: string[];
+    let root: string;
     try {
-      files = projectFiles(starterRoot(directories, { directory, revision })).sort();
+      root = starterRoot(directories, { directory, revision });
     } catch {
       throw new InvalidImport('The specified starter revision could not be opened.');
     }
+    const snapshot = readStarterFiles(root);
+    if (!starterFitsProjectLimit(snapshot)) {
+      throw new InvalidImport('Keep the starter project under 1 MiB including file paths.');
+    }
+    const files = snapshot.map(({ path }) => path);
     if (!files.length) throw new InvalidImport('The starter revision has no project files.');
     return { directory, revision, files };
   }
@@ -52,7 +58,7 @@ export function registerCodebaseImport(app: FastifyInstance, store: ReturnType<t
       if (typeof body.aiAssisted !== 'boolean' || typeof body.runTests !== 'boolean') {
         throw new InvalidImport('Choose whether to enable the AI Helper and Python tests.');
       }
-      if (body.runTests && !files.some((path) => /^tests\/(?:.*\/)?test_.*\.py$/.test(path))) {
+      if (body.runTests && !files.some(isProjectTestFile)) {
         throw new InvalidImport('Add a Python unittest file named test_*.py under tests/ to enable the suite.');
       }
       const topics = normalizeTopics(field(body.topics, 'topics', 500, true).split(',').map((topic) => topic.trim()).filter(Boolean));

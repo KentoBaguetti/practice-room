@@ -1,19 +1,21 @@
 import { randomUUID } from 'node:crypto';
-import { lstatSync, mkdirSync, mkdtempSync, readFileSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
 import type { FastifyInstance } from 'fastify';
+import { isProjectTestFile, isStarterRevision, MAX_CODEBASE_FILE_BYTES } from '../codebase-domain.ts';
+import { normalizeTopics } from '../problem-topics.ts';
 import { problemDifficulties } from '../domain.ts';
 import { InvalidImport, parseCompanies, record } from './import-draft.ts';
 import type { SeedProblem, StarterProject } from './problems.ts';
-import { isRelativeProjectPath, questionDirectory } from './question-bank.ts';
-import { projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
+import { questionDirectory } from './question-bank.ts';
+import {
+  isPortableStarterPath, isStarterText, MANAGED_BUNDLE_PREFIX, MAX_STARTER_FILES,
+  readStarterFiles, starterFitsProjectLimit, starterPaths, starterRoot,
+} from './starter-projects.ts';
 import type { openStore } from './store.ts';
 
 const format = 'practice-room-codebase';
 const maxBundleBytes = 2 * 1024 * 1024;
-const maxFileBytes = 64 * 1024;
-const maxProjectBytes = 1024 * 1024;
-const maxFiles = 1000;
 
 type BundleFile = { path: string; source: string };
 type BundleQuestion = Pick<SeedProblem, 'id' | 'title' | 'statement' | 'difficulty' | 'topics' |
@@ -38,12 +40,6 @@ function textList(value: unknown, label: string, count: number, limit: number) {
   return value.map((item) => textField(item, label, limit, true));
 }
 
-function portablePath(path: string) {
-  return isRelativeProjectPath(path) && !/[<>"|?*\uD800-\uDFFF]/u.test(path) &&
-    path.split('/').every((part) => visibleEntry(part) && Buffer.byteLength(part) <= 255 &&
-      !/[. ]$/.test(part) && !/^(con|prn|aux|nul|com[1-9]|lpt[1-9])(?:\.|$)/i.test(part));
-}
-
 function parseQuestion(value: unknown): BundleQuestion {
   const question = record(value);
   const starter = record(question.starterProject);
@@ -54,8 +50,8 @@ function parseQuestion(value: unknown): BundleQuestion {
   const directory = textField(starter.directory, 'a starter directory', 512, true);
   const revision = textField(starter.revision, 'a starter revision', 100, true);
   const entryFile = starter.entryFile === undefined ? undefined : textField(starter.entryFile, 'an opening file', 512, true);
-  if (!portablePath(directory) || !/^[a-zA-Z0-9][a-zA-Z0-9._-]*$/.test(revision) || !portablePath(revision) ||
-    (entryFile && !portablePath(entryFile))) {
+  if (!isPortableStarterPath(directory) || !isStarterRevision(revision) ||
+    (entryFile && !isPortableStarterPath(entryFile))) {
     throw new InvalidImport('The bundle contains an invalid starter directory, revision, or opening file.');
   }
   if ((starter.aiAssisted !== undefined && typeof starter.aiAssisted !== 'boolean') ||
@@ -69,7 +65,7 @@ function parseQuestion(value: unknown): BundleQuestion {
     statement: textField(question.statement, 'a task statement', 16000, true),
     inputFormat: textField(question.inputFormat, 'an input description', 4096),
     outputFormat: textField(question.outputFormat, 'an output description', 4096),
-    topics: textList(question.topics, 'topics', 50, 100),
+    topics: normalizeTopics(textList(question.topics, 'topics', 50, 100)),
     constraints: textList(question.constraints, 'constraints', 100, 500),
     companies: parseCompanies(question.companies),
     starterProject: {
@@ -82,8 +78,8 @@ function parseQuestion(value: unknown): BundleQuestion {
 }
 
 function parseFiles(value: unknown, starter: StarterProject): BundleFile[] {
-  if (!Array.isArray(value) || !value.length || value.length > maxFiles) {
-    throw new InvalidImport('A bundle must contain 1 to ' + maxFiles + ' starter files.');
+  if (!Array.isArray(value) || !value.length || value.length > MAX_STARTER_FILES) {
+    throw new InvalidImport('A bundle must contain 1 to ' + MAX_STARTER_FILES + ' starter files.');
   }
   const files = new Set<string>();
   const directories = new Map<string, string>();
@@ -91,8 +87,8 @@ function parseFiles(value: unknown, starter: StarterProject): BundleFile[] {
   const result = value.map((entry) => {
     const file = record(entry);
     const path = textField(file.path, 'a starter file path', 512, true);
-    const source = textField(file.source, 'each starter file', maxFileBytes);
-    if (!portablePath(path) || /[\u0000\uD800-\uDFFF]/u.test(source)) {
+    const source = textField(file.source, 'each starter file', MAX_CODEBASE_FILE_BYTES);
+    if (!isPortableStarterPath(path) || !isStarterText(source)) {
       throw new InvalidImport('Starter files must contain UTF-8 text and use visible relative paths.');
     }
     const key = comparable(path);
@@ -115,11 +111,10 @@ function parseFiles(value: unknown, starter: StarterProject): BundleFile[] {
   if (starter.entryFile && !result.some(({ path }) => path === starter.entryFile)) {
     throw new InvalidImport('The bundle is missing its opening file.');
   }
-  if (starter.testFramework && !result.some(({ path }) => /^tests\/(?:.*\/)?test_.*\.py$/.test(path))) {
+  if (starter.testFramework && !result.some(({ path }) => isProjectTestFile(path))) {
     throw new InvalidImport('The bundle is missing its Python unittest files.');
   }
-  const snapshot = { phase: 'project', language: 'python', files: result };
-  if (Buffer.byteLength(JSON.stringify(snapshot)) > maxProjectBytes) {
+  if (!starterFitsProjectLimit(result)) {
     throw new InvalidImport('Keep the starter project under 1 MiB including file paths.');
   }
   return result;
@@ -152,30 +147,6 @@ export function codebaseBundleFromAgent(value: unknown, includeTests: boolean, a
     throw new InvalidImport('Omit test files when test generation is disabled.');
   }
   return { format, version: 1, question, files };
-}
-
-function readStarterFiles(root: string) {
-  const paths = projectFiles(root).sort();
-  if (paths.length > maxFiles) throw new InvalidImport('Export up to ' + maxFiles + ' starter files.');
-  const utf8 = new TextDecoder('utf-8', { fatal: true, ignoreBOM: true });
-  let size = 0;
-  return paths.map((path) => {
-    const file = join(root, path);
-    const metadata = lstatSync(file, { throwIfNoEntry: false });
-    if (!metadata?.isFile() || realpathSync(file) !== file) {
-      throw new InvalidImport('The starter changed while being read. Try the export again.');
-    }
-    size += metadata.size;
-    if (metadata.size > maxFileBytes || size > maxProjectBytes) {
-      throw new InvalidImport('Keep starter files under 64 KiB each and the starter project under 1 MiB.');
-    }
-    const bytes = readFileSync(file);
-    try {
-      return { path, source: utf8.decode(bytes) };
-    } catch {
-      throw new InvalidImport('Only UTF-8 text files can be included in a bundle.');
-    }
-  });
 }
 
 export function registerCodebaseBundleRoutes(
@@ -233,7 +204,7 @@ export function registerCodebaseBundleRoutes(
     if (realpathSync(starters) !== starters) {
       return reply.code(409).send({ message: 'Keep the starter projects directory inside the local question bank.' });
     }
-    const starterDirectory = mkdtempSync(join(starters, 'bundle-'));
+    const starterDirectory = mkdtempSync(join(starters, MANAGED_BUNDLE_PREFIX));
     try {
       const { companies, starterProject, ...metadata } = question;
       const revision = join(starterDirectory, starterProject.revision);

@@ -1,5 +1,5 @@
 import assert from 'node:assert/strict';
-import { mkdtempSync, readdirSync, rmSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
@@ -25,6 +25,38 @@ test('previews and imports a versioned codebase exercise with optional AI and te
   const preview = await post('/api/import/codebase/preview', draft);
   assert.equal(preview.statusCode, 200, preview.body);
   assert.ok(preview.json().files.includes(draft.entryFile));
+
+  const oversized = join(directory, 'question-bank', 'starter-projects', 'oversized', 'v1');
+  mkdirSync(oversized, { recursive: true });
+  writeFileSync(join(oversized, 'main.py'), 'x'.repeat(64 * 1024 + 1));
+  const invalid = await post('/api/import/codebase/preview', { directory: 'oversized', revision: 'v1' });
+  assert.equal(invalid.statusCode, 400, invalid.body);
+  assert.match(invalid.json().message, /64 KiB/);
+  const localDraft = { ...draft, directory: 'oversized', entryFile: 'main.py' };
+  writeFileSync(join(oversized, 'main.py'), 'before\u0000after');
+  for (const url of ['/api/import/codebase/preview', '/api/import/codebase']) {
+    const rejected = await post(url, localDraft);
+    assert.equal(rejected.statusCode, 400, rejected.body);
+    assert.match(rejected.json().message, /NUL/);
+  }
+  writeFileSync(join(oversized, 'main.py'), 'pass\n');
+  if (process.platform !== 'win32') {
+    const reserved = join(oversized, 'con.py');
+    writeFileSync(reserved, 'pass\n');
+    const rejected = await post('/api/import/codebase/preview', localDraft);
+    assert.equal(rejected.statusCode, 400, rejected.body);
+    assert.match(rejected.json().message, /portable relative paths/);
+    rmSync(reserved);
+  }
+  const nested = join(oversized, 'tests', 'test_helpers');
+  mkdirSync(nested, { recursive: true });
+  writeFileSync(join(nested, 'utils.py'), 'pass\n');
+  const missingTests = await post('/api/import/codebase', localDraft);
+  assert.equal(missingTests.statusCode, 400, missingTests.body);
+  assert.match(missingTests.json().message, /Python unittest file/);
+  writeFileSync(join(nested, 'test_main.py'), 'pass\n');
+  const withTests = await post('/api/import/codebase', localDraft);
+  assert.equal(withTests.statusCode, 201, withTests.body);
   for (const invalid of [{ ...draft, directory: '../duplicate-notifications' }, { ...draft, entryFile: 'missing.py' }]) {
     assert.equal((await post('/api/import/codebase', invalid)).statusCode, 400);
   }

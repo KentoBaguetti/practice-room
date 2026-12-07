@@ -21,6 +21,36 @@ const project = {
   starterProject: { directory: 'python/duplicate-notifications', revision: 'fixture-v1', entryFile: 'src/worker.py' },
 };
 
+test('removes legacy orphaned interview messages and cascades future problem deletions', (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-interview-cleanup-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const path = join(directory, 'practice.sqlite');
+  openStore(path).close();
+  const legacy = new DatabaseSync(path, { enableForeignKeyConstraints: false });
+  legacy.exec(`
+    PRAGMA user_version = 10;
+    INSERT INTO interviews (id, problem_id) VALUES (1, 'pair-sum'), (2, 'two-sum');
+    INSERT INTO interview_messages (interview_id, role, text, shared_code)
+      VALUES (1, 'candidate', 'first', 0), (2, 'candidate', 'second', 0), (999, 'candidate', 'orphan', 0);
+  `);
+  legacy.close();
+
+  const store = openStore(path);
+  try {
+    assert.equal(store.interviews.view(store.interviews.active('pair-sum')!).messages.length, 1);
+    store.deleteProblem('pair-sum', true);
+  } finally {
+    store.close();
+  }
+  const db = new DatabaseSync(path);
+  try {
+    assert.deepEqual(db.prepare('SELECT interview_id FROM interview_messages').all().map(({ interview_id }) => interview_id), [2]);
+    assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(), []);
+  } finally {
+    db.close();
+  }
+});
+
 const legacySchema = `
   CREATE TABLE imported_problems (id TEXT PRIMARY KEY, definition TEXT NOT NULL);
   CREATE TABLE problem_companies (problem_id TEXT PRIMARY KEY, companies TEXT NOT NULL);
@@ -128,6 +158,7 @@ test('question files validate IDs and project references, and migration protects
   for (const [overrides, error] of [
     [{ directory: '../other-project' }, /Starter project directory/],
     [{ revision: '' }, /Starter project revision/],
+    [{ revision: '../other' }, /Starter project revision/],
     [{ entryFile: '../other-project/worker.py' }, /Starter project entry file/],
   ] as const) {
     assert.throws(() => state.addProblem({ ...project, starterProject: { ...project.starterProject, ...overrides } }), error);

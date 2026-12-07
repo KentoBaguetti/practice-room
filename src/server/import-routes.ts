@@ -225,4 +225,5 @@ export function registerEditorTestGeneration(
     }
     return { ...caseState(findProblem(id) ?? current), added: added.length };
   });
+  return (id: string) => pending.has(id);
 }

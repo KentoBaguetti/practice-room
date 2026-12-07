@@ -165,7 +165,7 @@ export function createApp(options: Options) {
   registerImportRoutes(app, store, importAgent);
   registerCodebaseImport(app, store, options.databasePath);
   registerCodebaseBundleRoutes(app, store, findProblem, options.databasePath);
-  registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
+  const testGenerationPending = registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
   const codebaseContext = registerCodebaseRoutes(
     app, store, findProblem, options.databasePath, options.runProject ?? runPythonProject, withRunner,
   );
@@ -236,6 +236,7 @@ export function createApp(options: Options) {
     if (!findProblem(id)) return missing(reply);
     if (busy) return reply.code(409).send({ message: 'Wait for the current code job to finish before deleting a problem.' });
     if (interviewPending(id) || helperPending(id) || codebaseInterviewerPending(id)) return reply.code(409).send({ message: 'Wait for the current interview reply before deleting this problem.' });
+    if (testGenerationPending(id)) return reply.code(409).send({ message: 'Wait for test generation to finish before deleting this problem.' });
     store.deleteProblem(id, Boolean(findSeedProblem(id)));
     return { deleted: true };
   });

@@ -2,6 +2,7 @@ import { linkSync, lstatSync, mkdirSync, mkdtempSync, readdirSync, readFileSync,
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
 import { MAX_PROBLEM_CASES, functionValueTypes, isFunctionParameterType, isLanguage, problemDifficulties } from '../domain.ts';
+import { isStarterRevision } from '../codebase-domain.ts';
 import type { Example } from '../domain.ts';
 import { problemCaseCount } from './problem-cases.ts';
 import { findProblem } from './problems.ts';
@@ -16,8 +17,8 @@ export function validateStarterProject({ directory, revision, entryFile }: Start
   if (!isRelativeProjectPath(directory)) {
     throw new Error('Starter project directory must be a relative path under the question bank’s starter-projects folder.');
   }
-  if (!revision.trim()) {
-    throw new Error('Starter project revision is required.');
+  if (!isStarterRevision(revision)) {
+    throw new Error('Starter project revision must be a portable directory name.');
   }
   if (entryFile !== undefined && !isRelativeProjectPath(entryFile)) {
     throw new Error('Starter project entry file must be relative to the project directory.');

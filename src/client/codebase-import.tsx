@@ -1,5 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
+import { isProjectTestFile } from '../codebase-domain.ts';
 import { problemDifficulties } from '../domain.ts';
 import type { CodebaseBundle } from '../server/codebase-bundle.ts';
 import { api, errorText } from './api.ts';
@@ -152,7 +153,7 @@ export function CodebaseImport({ openProblem, formatControl }: {
 
   const draft = activeBundle?.question;
   const files = activeBundle?.files.map(({ path }) => path) ?? activeStarter?.files ?? [];
-  const hasTests = files.some((path) => /^tests\/(?:.*\/)?test_.*\.py$/.test(path));
+  const hasTests = files.some(isProjectTestFile);
 
   return <>
     {issue && <p className="notice" role="alert">{issue}</p>}

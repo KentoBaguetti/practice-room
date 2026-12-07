@@ -50,10 +50,13 @@ export function SettingsScreen() {
             <h2 id="storage-heading">Local app storage</h2>
             {storage ? <>
               <dl>
-                <div className="settings-total"><dt>Data used</dt><dd>{formatBytes(storage.databaseBytes + storage.questionBytes + storage.interviewBytes)}</dd></div>
+                <div className="settings-total"><dt>Data used</dt><dd>{formatBytes(
+                  storage.databaseBytes + storage.questionBytes + storage.interviewBytes + storage.codebaseAttemptBytes,
+                )}</dd></div>
                 <div><dt>Question bank</dt><dd>{formatBytes(storage.questionBytes)}</dd></div>
                 <div><dt>Private practice database</dt><dd>{formatBytes(storage.databaseBytes)}</dd></div>
                 <div><dt>Interview working files</dt><dd>{formatBytes(storage.interviewBytes)}</dd></div>
+                <div><dt>Codebase attempt files</dt><dd>{formatBytes(storage.codebaseAttemptBytes)}</dd></div>
               </dl>
               <p className="quiet">File sizes in the Practice Room data folder.</p>
             </> : <p className="quiet">Storage usage is unavailable.</p>}

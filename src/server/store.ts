@@ -1,11 +1,14 @@
 import { MAX_PROBLEM_CASES } from '../domain.ts';
 import type { CodebaseAttempt, Example } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
+import { lstatSync, mkdtempSync, realpathSync, renameSync, rmSync, rmdirSync } from 'node:fs';
+import { join } from 'node:path';
 import { prepareInterviews } from './interview-store.ts';
 import { openQuestionBank, questionDirectory, relocateLegacyQuestionFiles } from './question-bank.ts';
 import { convertLegacySeedCase } from './legacy-seed-cases.ts';
 import { legacyQuestions } from './legacy-question-bank.ts';
-import { findProblem } from './problems.ts';
+import { findProblem, problems } from './problems.ts';
+import { codebaseAttemptsDirectory, isManagedBundleDirectory, starterPaths } from './starter-projects.ts';
 import { judgingCases, problemCaseCount } from './problem-cases.ts';
 import type { SeedProblem } from './problems.ts';
 import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
@@ -14,7 +17,7 @@ function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQue
   db.exec('BEGIN IMMEDIATE');
   try {
     const schema = Number(db.prepare('PRAGMA user_version').get()?.user_version);
-    if (schema > 10) throw new Error('This database was created by a newer version of Practice room.');
+    if (schema > 11) throw new Error('This database was created by a newer version of Practice room.');
     if (path !== ':memory:') relocateLegacyQuestionFiles(path, bank);
     if (schema === 0) {
       db.exec(`
@@ -138,6 +141,13 @@ function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQue
       }
       db.exec('PRAGMA user_version = 10');
     }
+    if (schema < 11) {
+      db.exec(`
+        DELETE FROM interview_messages
+        WHERE NOT EXISTS (SELECT 1 FROM interviews WHERE id = interview_messages.interview_id);
+        PRAGMA user_version = 11;
+      `);
+    }
     db.exec('COMMIT');
   } catch (error) {
     db.exec('ROLLBACK');
@@ -145,9 +155,46 @@ function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQue
   }
 }
 
+function recoverDeletion(action: () => void, description: string) {
+  try {
+    action();
+  } catch (error) {
+    process.emitWarning('Could not ' + description + ': ' + error);
+  }
+}
+
+function stageCodebaseArtifact(parent: string, name: string) {
+  if (!lstatSync(parent, { throwIfNoEntry: false })?.isDirectory()) return;
+  const root = realpathSync(parent);
+  const original = join(root, name);
+  if (!lstatSync(original, { throwIfNoEntry: false })?.isDirectory() || realpathSync(original) !== original) return;
+
+  const staging = mkdtempSync(join(root, '.delete-'));
+  const destination = join(staging, 'project');
+  try {
+    renameSync(original, destination);
+  } catch (error) {
+    recoverDeletion(() => rmdirSync(staging), 'remove the empty staging directory ' + staging);
+    throw error;
+  }
+  return {
+    restore() {
+      renameSync(destination, original);
+      rmdirSync(staging);
+    },
+    discard() {
+      try {
+        rmSync(staging, { recursive: true, force: true, maxRetries: 2 });
+      } catch (error) {
+        process.emitWarning('Could not remove a staged codebase artifact at ' + staging + ': ' + error);
+      }
+    },
+  };
+}
+
 export function openStore(path: string) {
   const bank = openQuestionBank(path === ':memory:' ? undefined : questionDirectory(path));
-  const db = new DatabaseSync(path, { timeout: 5000 });
+  const db = new DatabaseSync(path, { timeout: 5000, enableForeignKeyConstraints: true });
   try {
     db.exec('PRAGMA journal_mode = DELETE;');
     migrate(db, path, bank);
@@ -163,6 +210,7 @@ export function openStore(path: string) {
   const insertCodebaseAttempt = db.prepare(
     'INSERT INTO codebase_attempts (id, problem_id, revision, entry_file) VALUES (?, ?, ?, ?)',
   );
+  const removeCodebaseAttempts = db.prepare('DELETE FROM codebase_attempts WHERE problem_id = ?');
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
   const deletedSeed = db.prepare('SELECT 1 FROM deleted_seed_problems WHERE id = ?');
@@ -253,23 +301,47 @@ export function openStore(path: string) {
     },
     deleteProblem(id: string, seeded: boolean) {
       const file = bank.get(id);
+      const staged: NonNullable<ReturnType<typeof stageCodebaseArtifact>>[] = [];
+      const stage = (parent: string, name: string) => {
+        const artifact = stageCodebaseArtifact(parent, name);
+        if (artifact) staged.push(artifact);
+      };
       let removed = false;
       db.exec('BEGIN IMMEDIATE');
       try {
+        const attemptsDirectory = codebaseAttemptsDirectory(path);
+        if (attemptsDirectory) {
+          for (const { id: attemptId } of listCodebaseAttempts.all(id)) {
+            if (typeof attemptId === 'string' && /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i.test(attemptId)) {
+              stage(attemptsDirectory, attemptId);
+            }
+          }
+          const bundle = file?.problem?.starterProject?.directory;
+          if (bundle && isManagedBundleDirectory(bundle)) {
+            const directory = bundle.toLowerCase();
+            const otherProblems = [...problems, ...bank.all().flatMap(({ problem }) => problem ? [problem] : [])];
+            const referenced = otherProblems.some((problem) => problem.id !== id &&
+              problem.starterProject?.directory.split('/')[0].toLowerCase() === directory);
+            if (!referenced) stage(starterPaths(path)[0], bundle);
+          }
+        }
         if (seeded) removeSeed.run(id);
         interviews.remove(id);
         removeDrafts.run(id);
         removeSubmissions.run(id);
+        removeCodebaseAttempts.run(id);
         if (file) {
           bank.remove(id);
           removed = true;
         }
         db.exec('COMMIT');
       } catch (error) {
-        db.exec('ROLLBACK');
-        if (removed && file) bank.write(file);
+        if (db.isTransaction) recoverDeletion(() => db.exec('ROLLBACK'), 'roll back problem deletion for ' + id);
+        for (const artifact of staged.reverse()) recoverDeletion(() => artifact.restore(), 'restore a codebase artifact for ' + id);
+        if (removed && file) recoverDeletion(() => bank.write(file), 'restore the question file for ' + id);
         throw error;
       }
+      for (const artifact of staged) artifact.discard();
     },
     problems(): SeedProblem[] {
       return bank.all().flatMap(({ problem }) => problem ? [problem] : []);
