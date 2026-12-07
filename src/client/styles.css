@@ -782,3 +782,61 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .library-family, .library-sort { grid-column: 1 / -1; }
   .record { padding-inline: .8rem; }
 }
+
+/* Celebration: a short, non-blocking flourish when every test passes. */
+.celebration {
+  position: fixed; inset: 0; z-index: 60; pointer-events: none;
+  display: grid; justify-items: center; align-items: start;
+  padding-top: calc(var(--app-bar-height) + 1.1rem);
+}
+.celebration-sweep {
+  position: absolute; top: var(--app-bar-height); left: 0; right: 0; height: 2px;
+  background: linear-gradient(90deg, transparent, var(--good) 35%, var(--good) 65%, transparent);
+  transform-origin: left; transform: scaleX(0); opacity: 0;
+  animation: celebration-sweep 900ms cubic-bezier(.2, .7, .2, 1) forwards;
+}
+.celebration-card {
+  display: flex; align-items: center; gap: .7rem;
+  padding: .55rem .95rem .55rem .65rem;
+  color: var(--ink); background: var(--surface);
+  border: 1px solid color-mix(in srgb, var(--good) 45%, var(--line));
+  border-radius: var(--radius-surface);
+  box-shadow: 0 10px 28px light-dark(rgb(32 33 36 / .12), rgb(0 0 0 / .45));
+  animation: celebration-card var(--celebration-ms) cubic-bezier(.2, .8, .2, 1) forwards;
+}
+.celebration-mark { position: relative; display: grid; place-items: center; width: 28px; height: 28px; color: var(--good); }
+.celebration-mark svg { width: 28px; height: 28px; fill: none; stroke: currentColor; stroke-width: 1.8; stroke-linecap: round; stroke-linejoin: round; }
+.celebration-mark circle { stroke-dasharray: 66; stroke-dashoffset: 66; animation: celebration-draw 520ms 120ms ease-out forwards; }
+.celebration-mark path { stroke-width: 2.2; stroke-dasharray: 16; stroke-dashoffset: 16; animation: celebration-draw 320ms 480ms ease-out forwards; }
+.celebration-mark i {
+  position: absolute; left: 50%; top: 50%; width: 4px; height: 4px; margin: -2px 0 0 -2px;
+  border-radius: 50%; background: var(--good); opacity: 0;
+  animation: celebration-dot 760ms 520ms cubic-bezier(.15, .7, .3, 1) forwards;
+}
+.celebration-mark i:nth-child(even) { background: var(--accent); width: 3px; height: 3px; margin: -1.5px 0 0 -1.5px; }
+.celebration-text { display: grid; line-height: 1.25; }
+.celebration-text strong { font-weight: 680; letter-spacing: -.01em; }
+.celebration-text small { color: var(--quiet); font-size: .8rem; font-variant-numeric: tabular-nums; }
+@keyframes celebration-sweep {
+  0% { transform: scaleX(0); opacity: 1; }
+  70% { transform: scaleX(1); opacity: 1; }
+  100% { transform: scaleX(1); opacity: 0; }
+}
+@keyframes celebration-card {
+  0% { opacity: 0; transform: translateY(-8px) scale(.97); }
+  12% { opacity: 1; transform: translateY(0) scale(1); }
+  82% { opacity: 1; transform: translateY(0); }
+  100% { opacity: 0; transform: translateY(-4px); }
+}
+@keyframes celebration-draw { to { stroke-dashoffset: 0; } }
+@keyframes celebration-dot {
+  0% { opacity: 0; transform: rotate(var(--angle)) translateY(0); }
+  25% { opacity: 1; }
+  100% { opacity: 0; transform: rotate(var(--angle)) translateY(-22px); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .celebration-sweep, .celebration-mark i { display: none; }
+  .celebration-mark :is(circle, path) { animation: none; stroke-dashoffset: 0; }
+  .celebration-card { animation-name: celebration-fade; }
+}
+@keyframes celebration-fade { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }

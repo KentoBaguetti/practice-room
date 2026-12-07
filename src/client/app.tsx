@@ -1,6 +1,9 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
+import { CelebrationBurst } from './celebration-burst.tsx';
+import type { CelebrationCue } from './celebration-burst.tsx';
+import { submissionCleared } from './celebration.ts';
 import { ClassCase } from './class-case.tsx';
 import { CodebaseScreen } from './codebase.tsx';
 import { ImportScreen } from './import.tsx';
@@ -424,6 +427,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   const [example, setExample] = useState(examples.length ? 0 : -1);
   const [customInput, setCustomInput] = useState('');
   const [singleRun, setSingleRun] = useState<{ example: number; result: RunResult } | null>(null);
+  const [celebration, setCelebration] = useState<CelebrationCue | null>(null);
   const [batch, setBatch] = useState<RunBatchResult | null>(null);
   const selectedResult = batch?.cases[example];
   const result = (singleRun?.example === example ? singleRun.result : undefined) ?? selectedResult?.result;
@@ -567,6 +571,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
         });
         setSubmissions((items) => [submission, ...items].slice(0, 25));
         setNewSubmission(submission);
+        if (submissionCleared(submission)) setCelebration({ key: submission.id, passed: submission.passed, total: submission.total });
         setPanel('history');
       }
     } catch (error) {
@@ -610,6 +615,7 @@ function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigatio
   return (
     <>
       <Header wide timerProblemId={problem.id} onLibrary={() => void afterSave(leave)} />
+      <CelebrationBurst cue={celebration} />
       <main className="workspace-page">
         <div className="page-heading workspace-heading">
           <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>

@@ -2,6 +2,9 @@ import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
 import { api, errorText } from './api.ts';
+import { CelebrationBurst } from './celebration-burst.tsx';
+import type { CelebrationCue } from './celebration-burst.tsx';
+import { projectTestsCleared } from './celebration.ts';
 import { CodebaseReview } from './codebase-review.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
@@ -103,6 +106,7 @@ export function CodebaseScreen({ data, header }: {
   const [savedRevision, setSavedRevision] = useState(0);
   const [helperActivity, setHelperActivity] = useState(0);
   const [testResult, setTestResult] = useState<RunResult | null>(null);
+  const [celebration, setCelebration] = useState<CelebrationCue | null>(null);
   const [testResultStale, setTestResultStale] = useState(false);
   const [showTests, setShowTests] = useState(false);
   const [testCases, setTestCases] = useState<ProjectTestCaseResult[]>([]);
@@ -332,7 +336,13 @@ export function CodebaseScreen({ data, header }: {
           method: 'POST', ...(testId && { body: JSON.stringify({ testId }) }),
         });
         setTestResult(result);
-        if (!testId) setTestCases(result.tests ?? []);
+        if (!testId) {
+          setTestCases(result.tests ?? []);
+          if (projectTestsCleared(result)) {
+            const total = result.tests?.length ?? 0;
+            setCelebration({ key: Date.now(), passed: total, total });
+          }
+        }
         else {
           const rerun = result.tests ?? [];
           if (rerun.length) setTestCases((current) =>
@@ -358,6 +368,7 @@ export function CodebaseScreen({ data, header }: {
 
   return <>
     {header(canLeave)}
+    <CelebrationBurst cue={celebration} />
     <main className="workspace-page">
       <div className="workspace-heading codebase-heading">
         <div className="codebase-title-block">
