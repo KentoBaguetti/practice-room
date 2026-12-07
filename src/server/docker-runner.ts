@@ -1,7 +1,6 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { parentPort, workerData } from 'node:worker_threads';
 import { cppClassBinding, javascriptClassBinding, languages } from '../domain.ts';
 import type { ClassSignature, FunctionSignature, Language, ProjectTestCaseResult, RunResult, RunnerAvailability } from '../domain.ts';
 
@@ -84,7 +83,7 @@ export type RunnerJob = (
   | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
 ) & { signature?: FunctionSignature; classSignature?: ClassSignature };
 
-export interface WorkerResult extends RunResult {
+export interface RunnerResult extends RunResult {
   executable?: string;
 }
 
@@ -102,7 +101,7 @@ function projectReport(output: string): { tests: ProjectTestCaseResult[]; messag
   }
 }
 
-async function runJob(job: RunnerJob): Promise<WorkerResult> {
+export async function runJob(job: RunnerJob): Promise<RunnerResult> {
   const { language, signature, classSignature } = job;
   const compiling = job.phase === 'compile';
   const project = job.phase === 'project';
@@ -187,12 +186,4 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
   } finally {
     await docker(['rm', '--force', name], 3000);
   }
-}
-
-if (parentPort) {
-  const port = parentPort;
-  runJob(workerData as RunnerJob).then(
-    (result) => port.postMessage(result),
-    () => port.postMessage({ status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message: 'The solution runner failed.' }),
-  );
 }

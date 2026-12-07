@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
 import type { CodebaseAttempt, CodebaseWorkspace, ProblemSummary } from '../../src/domain.ts';
-import type { ProjectTestFile } from '../../src/server/runner-worker.ts';
+import type { ProjectTestFile } from '../../src/server/docker-runner.ts';
 import { createApp } from '../../src/server/app.ts';
 
 test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
