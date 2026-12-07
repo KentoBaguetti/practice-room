@@ -23,8 +23,8 @@ import { cppClassStarter, javascriptClassStarter } from './solution-starters.ts'
 import { createJudge } from './judge.ts';
 import { storageUsage } from './storage-usage.ts';
 import { registerCodebaseRoutes } from './codebase-routes.ts';
-import { registerCodebaseImport } from './codebase-import.ts';
-import { registerCodebaseBundleRoutes } from './codebase-bundle.ts';
+import { createCodebaseService } from './codebase-service.ts';
+import { sendRouteError } from './errors.ts';
 
 interface Options {
   databasePath: string;
@@ -155,6 +155,7 @@ export function createApp(options: Options) {
 
   app.addHook('onRequest', protect);
   app.addHook('onClose', async () => store.close());
+  app.setErrorHandler(sendRouteError);
 
   app.get<{ Querystring: LanguageQuery }>('/api/health', async (request, reply) => {
     const language = request.query.language ?? 'python';
@@ -163,12 +164,11 @@ export function createApp(options: Options) {
   });
   const importAgent = options.importAgent === undefined ? createImportAgent() : options.importAgent;
   registerImportRoutes(app, store, importAgent);
-  registerCodebaseImport(app, store, options.databasePath);
-  registerCodebaseBundleRoutes(app, store, findProblem, options.databasePath);
   const testGenerationPending = registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
-  const codebaseContext = registerCodebaseRoutes(
-    app, store, findProblem, options.databasePath, options.runProject ?? runPythonProject, withRunner,
+  const codebaseContext = createCodebaseService(
+    store, findProblem, options.databasePath, options.runProject ?? runPythonProject, importAgent,
   );
+  registerCodebaseRoutes(app, codebaseContext, withRunner);
   const interviewAgent = options.interviewAgent === undefined ? createInterviewAgent() : options.interviewAgent;
   const interviewPending = registerInterviewRoutes(
     app, store.interviews, interviewAgent, '/api/problems/:id/interview', ({ id }) => {

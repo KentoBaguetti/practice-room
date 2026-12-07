@@ -1,9 +1,9 @@
 import type { FastifyInstance, FastifyReply } from 'fastify';
 import { agentPrompts } from './agent-prompts/index.ts';
-import { codebaseBundleFromAgent } from './codebase-bundle.ts';
-import { MAX_PROBLEM_CASES, problemDifficulties } from '../domain.ts';
-import type { Example, ProblemCaseState, ProblemDifficulty } from '../domain.ts';
-import { CODEX_MODEL_ID, MAX_IMPORT_CASES } from '../import-domain.ts';
+import { ask, importModel } from './import-provider.ts';
+import { MAX_PROBLEM_CASES } from '../domain.ts';
+import type { Example, ProblemCaseState } from '../domain.ts';
+import { MAX_IMPORT_CASES } from '../import-domain.ts';
 import { ImportAgentError } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
 import { casesFromAgent, draftFromAgent, importedProblem, InvalidImport, manualDraft, parseImportFormat, parseImportSource, parseProblemDraft, record } from './import-draft.ts';
@@ -19,23 +19,6 @@ function badDraft(reply: FastifyReply, error: unknown) {
   return reply.code(400).send({ message: error.message });
 }
 
-function importModel(value: unknown) {
-  if (value === undefined || value === '') return undefined;
-  if (typeof value !== 'string' || !CODEX_MODEL_ID.test(value)) {
-    throw new InvalidImport('Enter a valid Codex model ID or leave the model blank to use the default.');
-  }
-  return value;
-}
-
-async function ask<T>(agent: ImportAgent, instructions: string, input: unknown, model: string | undefined, validate: (value: unknown) => T): Promise<T> {
-  try {
-    return validate(await agent.complete(instructions, input, model));
-  } catch (error) {
-    if (!(error instanceof InvalidImport)) throw error;
-    return validate(await agent.complete(instructions + '\n\nValidation feedback: ' + error.message + '\nReturn only valid JSON matching the requested shape.', input, model));
-  }
-}
-
 export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typeof openStore>, agent: ImportAgent | null) {
   app.get('/api/import/status', async () => {
     if (!agent) return { provider: null, models: [] };
@@ -43,50 +26,6 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
       return { provider: agent.provider, models: await agent.models?.() ?? [] };
     } catch {
       return { provider: null, models: [] };
-    }
-  });
-
-  app.post('/api/import/codebase/generate', async ({ body }, reply) => {
-    let description: string;
-    let includeTests: boolean;
-    let difficulty: ProblemDifficulty | undefined;
-    let aiAssisted: boolean | undefined;
-    let model: string | undefined;
-    try {
-      const input = record(body);
-      if (typeof input.description !== 'string' || !input.description.trim() || Buffer.byteLength(input.description) > 16000) {
-        throw new InvalidImport('Enter a codebase exercise description up to 16,000 bytes.');
-      }
-      if (typeof input.includeTests !== 'boolean') throw new InvalidImport('Choose whether to generate tests.');
-      if (input.difficulty !== undefined && input.difficulty !== '') {
-        difficulty = problemDifficulties.find((level) => level === input.difficulty);
-        if (!difficulty) throw new InvalidImport('Choose a valid difficulty.');
-      }
-      if (input.aiAssisted !== undefined) {
-        if (typeof input.aiAssisted !== 'boolean') throw new InvalidImport('Choose whether to design for an AI-assisted interview.');
-        aiAssisted = input.aiAssisted;
-      }
-      description = input.description.trim();
-      includeTests = input.includeTests;
-      model = importModel(input.model);
-    } catch (error) {
-      return badDraft(reply, error);
-    }
-    if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled to generate a codebase.' });
-
-    try {
-      const promptInput = {
-        description, includeTests,
-        ...(difficulty && { difficulty }),
-        ...(aiAssisted !== undefined && { aiAssisted }),
-      };
-      return await ask(agent, agentPrompts.codebaseDraft, promptInput, model,
-        (response) => codebaseBundleFromAgent(response, includeTests, aiAssisted));
-    } catch (error) {
-      return reply.code(502).send({
-        message: error instanceof ImportAgentError ? error.message
-          : error instanceof InvalidImport ? error.message : 'Codex could not generate this codebase. Try again.',
-      });
     }
   });
 
