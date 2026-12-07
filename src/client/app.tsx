@@ -323,7 +323,13 @@ function Library({ open, startImport }: { open: (id: string) => void; startImpor
                           event.currentTarget.querySelector('summary')?.focus();
                         }
                       }}>
-                        <summary aria-label={'Actions for ' + problem.title} title={'Actions for ' + problem.title}><span aria-hidden="true" /></summary>
+                        <summary aria-label={'Actions for ' + problem.title} title={'Actions for ' + problem.title}>
+                          <svg width="15" height="15" viewBox="0 0 16 16" fill="currentColor" aria-hidden="true">
+                            <circle cx="3" cy="8" r="1.4" />
+                            <circle cx="8" cy="8" r="1.4" />
+                            <circle cx="13" cy="8" r="1.4" />
+                          </svg>
+                        </summary>
                         <div className="record-menu-items">
                           <button className="plain" onClick={(event) => editCompanies(problem, event.currentTarget)}>{problem.companies.length ? 'Edit companies' : 'Add companies'}</button>
                           <button className="plain delete-link" onClick={(event) => confirmDelete(problem, event.currentTarget)}>Delete problem</button>

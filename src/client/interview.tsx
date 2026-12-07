@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
+import type { FormEvent, KeyboardEvent } from 'react';
 import { CODEX_MODEL_ID } from '../import-domain.ts';
 import { MAX_INTERVIEW_MESSAGE_BYTES } from '../interview-domain.ts';
 import type { HelperContextPreview, HelperMode, Interview, InterviewWorkspace } from '../interview-domain.ts';
@@ -131,10 +131,26 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
 
   function send(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (workspace?.available && message.trim() && (active || validModel)) void changeInterview('send');
+    if (workspace?.available && message.trim() && (active || validModel) && !contextBlocked) void changeInterview('send');
+  }
+
+  function handleComposerKeyDown(event: KeyboardEvent<HTMLTextAreaElement>) {
+    if ((event.metaKey || event.ctrlKey) && event.key === 'Enter') {
+      event.preventDefault();
+      if (workspace?.available && !pending && message.trim() && (active || validModel) && !contextBlocked) {
+        void changeInterview('send');
+      }
+    }
   }
 
   const contextBlocked = Boolean(project && shareContext && (project.saving || !preview?.info));
+  const composerPlaceholder = isHelper
+    ? helperMode === 'hints'
+      ? 'Ask for a hint or debugging check… (⌘↵ to send)'
+      : 'Ask about this codebase, diff, or tests… (⌘↵ to send)'
+    : isCodebaseInterviewer
+      ? 'Explain your plan or answer the interviewer… (⌘↵ to send)'
+      : 'Explain your approach… (⌘↵ to send)';
   const emptyPrompt = isHelper
     ? helperMode === 'hints'
       ? 'Ask for a diagnostic check, hint, or edge-case review without code spoilers.'
@@ -155,65 +171,77 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
       )}
       {workspace && <>
         <div className="interview-settings">
-          {isHelper && <div className="segmented" role="group" aria-label="AI Helper mode">
-            <button type="button" aria-pressed={helperMode === 'assistant'} disabled={Boolean(pending)}
-              title="Realistic interview AI assistant that explains code, reviews diffs, and drafts targeted snippets when directed"
-              onClick={() => setHelperMode('assistant')}>Assistant</button>
-            <button type="button" aria-pressed={helperMode === 'hints'} disabled={Boolean(pending)}
-              title="Diagnostic hints only without code snippets, pseudocode, or patches"
-              onClick={() => setHelperMode('hints')}>Hints only</button>
-          </div>}
-          {fixedModel ? <p className="quiet">{fixedModel.name}</p> : <label>{active ? 'Model for a new ' + conversation : role + ' model'}
-            <select value={modelChoice} disabled={Boolean(pending)} onChange={(event) => setModelChoice(event.target.value)}>
-              <option value="">Codex default</option>
-              {workspace.models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-              <option value=":custom">Enter a model ID</option>
-            </select>
-          </label>}
-          {!fixedModel && modelChoice === ':custom' && <label>Model ID
-            <input value={customModel} disabled={Boolean(pending)} maxLength={100} onChange={(event) => setCustomModel(event.target.value)} />
-          </label>}
-          {isCodebaseInterviewer && active && active.messages.length > 0 && workspace.available && (
-            <button type="button" disabled={Boolean(pending) || contextBlocked}
-              onClick={() => void changeInterview('send', DEBRIEF_PROMPT)}>Request debrief</button>
-          )}
-          {active && <button type="button" disabled={Boolean(pending) || !validModel}
-            onClick={() => void changeInterview('new')}>New {conversation}</button>}
+          <div className="interview-settings-primary">
+            {isHelper && <div className="segmented" role="group" aria-label="AI Helper mode">
+              <button type="button" aria-pressed={helperMode === 'assistant'} disabled={Boolean(pending)}
+                title="Realistic interview AI assistant that explains code, reviews diffs, and drafts targeted snippets when directed"
+                onClick={() => setHelperMode('assistant')}>Assistant</button>
+              <button type="button" aria-pressed={helperMode === 'hints'} disabled={Boolean(pending)}
+                title="Diagnostic hints only without code snippets, pseudocode, or patches"
+                onClick={() => setHelperMode('hints')}>Hints only</button>
+            </div>}
+            {fixedModel ? <span className="tag interview-model-tag">{fixedModel.name}</span> : <label>{active ? 'Model for a new ' + conversation : role + ' model'}
+              <select value={modelChoice} disabled={Boolean(pending)} onChange={(event) => setModelChoice(event.target.value)}>
+                <option value="">Codex default</option>
+                {workspace.models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                <option value=":custom">Enter a model ID</option>
+              </select>
+            </label>}
+            {!fixedModel && modelChoice === ':custom' && <label>Model ID
+              <input value={customModel} disabled={Boolean(pending)} maxLength={100} onChange={(event) => setCustomModel(event.target.value)} />
+            </label>}
+          </div>
+          <div className="interview-settings-actions">
+            {isCodebaseInterviewer && active && active.messages.length > 0 && workspace.available && (
+              <button type="button" disabled={Boolean(pending) || contextBlocked}
+                onClick={() => void changeInterview('send', DEBRIEF_PROMPT)}>Request debrief</button>
+            )}
+            {active && <button type="button" disabled={Boolean(pending) || !validModel}
+              onClick={() => void changeInterview('new')}>New {conversation}</button>}
+          </div>
         </div>
         {active?.messages.length ? (
           <ol className="interview-log" aria-label={isHelper ? 'Helper transcript' : 'Interview transcript'} role="log" ref={log}>
             {active.messages.map((item) => (
-              <li key={item.id} className="interview-message">
-                <strong>{item.role === 'candidate' ? 'You' : role}</strong>
-                {item.sharedCode && <span className="quiet"> · {isCodebase ? 'Project context shared' : 'Code shared'}</span>}
+              <li key={item.id} className="interview-message" data-role={item.role}>
+                <div className="interview-message-header">
+                  <strong>{item.role === 'candidate' ? 'You' : role}</strong>
+                  {item.sharedCode && <span className="quiet interview-shared-meta">{isCodebase ? 'Context shared' : 'Code shared'}</span>}
+                </div>
                 {item.role === 'interviewer'
                   ? <ChatMessageText text={item.text} projectFiles={project?.files} onOpenFile={project?.onOpenFile} />
                   : <p>{item.text}</p>}
               </li>
             ))}
           </ol>
-        ) : <p className="quiet">{emptyPrompt}</p>}
+        ) : <p className="quiet interview-empty">{emptyPrompt}</p>}
         <form className="interview-form" onSubmit={send}>
           <label>Message
-            <textarea rows={3} value={message} disabled={!workspace.available || Boolean(pending)} maxLength={MAX_INTERVIEW_MESSAGE_BYTES}
+            <textarea rows={3} value={message} placeholder={composerPlaceholder}
+              disabled={!workspace.available || Boolean(pending)} maxLength={MAX_INTERVIEW_MESSAGE_BYTES}
+              onKeyDown={handleComposerKeyDown}
               onChange={(event) => setMessage(event.target.value)} />
           </label>
           {project && shareContext && workspace.available && <div className="interview-context quiet" aria-live="polite">
             {preview?.info && !project.saving ? <>
-              <p>Focused file {preview.info.activeFile ? <code>{preview.info.activeFile}</code>
-                : activeFile ? 'excluded from the snapshot' : 'not selected'}</p>
-              <p>{preview.info.fileCount} saved {preview.info.fileCount === 1 ? 'file' : 'files'} included
-                {preview.info.omittedFiles > 0 && ` · ${preview.info.omittedFiles} omitted`}</p>
+              <p className="interview-context-summary">
+                {preview.info.activeFile ? <code>{preview.info.activeFile}</code>
+                  : activeFile ? <span>Focused file omitted</span> : <span>No file focused</span>}
+                <span aria-hidden="true">·</span>
+                <span>{preview.info.fileCount} {preview.info.fileCount === 1 ? 'file' : 'files'}{preview.info.omittedFiles > 0 ? ` (${preview.info.omittedFiles} omitted)` : ''}</span>
+                <span aria-hidden="true">·</span>
+                <span>{project.testOutput
+                  ? project.testOutputStale ? 'Previous test output' : 'Latest tests'
+                  : 'No test output'}</span>
+                {preview.info.helperTurns !== undefined && preview.info.helperTurns > 0 && <>
+                  <span aria-hidden="true">·</span>
+                  <span>Helper ({preview.info.helperTurns} {preview.info.helperTurns === 1 ? 'turn' : 'turns'})</span>
+                </>}
+              </p>
               {preview.info.changedFiles.length > 0 && <details>
                 <summary>{preview.info.changedFiles.length} changed {preview.info.changedFiles.length === 1 ? 'file' : 'files'} included</summary>
                 <ul>{preview.info.changedFiles.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
               </details>}
-              {preview.info.helperTurns !== undefined && preview.info.helperTurns > 0 && (
-                <p>AI Helper chat included ({preview.info.helperTurns} {preview.info.helperTurns === 1 ? 'turn' : 'turns'})</p>
-              )}
-              <p>{project.testOutput
-                ? project.testOutputStale ? 'Previous test output included (before latest edits)' : 'Latest test output included'
-                : 'No test output attached'}</p>
             </> : preview?.error && !project.saving ? <>
               <p>{preview.error}</p>
               <button type="button" disabled={Boolean(pending)} onClick={() => setContextRefresh((count) => count + 1)}>
@@ -221,7 +249,7 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
               </button>
             </> : <p>Checking saved project files…</p>}
             {project.unsavedChanges && <p className="interview-unsaved">
-              <span>Save your edits to include them.</span>
+              <span>Unsaved edits won’t be included until saved.</span>
               {project.onSaveFiles && <button type="button" disabled={project.saving || Boolean(pending)}
                 onClick={project.onSaveFiles}>Save files</button>}
             </p>}
