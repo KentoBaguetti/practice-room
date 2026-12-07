@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { CodebaseAttempt, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
+import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
 import { api, errorText } from './api.ts';
 import { CodebaseReview } from './codebase-review.tsx';
 import { InterviewPanel } from './interview.tsx';
@@ -30,8 +30,8 @@ const caseLabels: Record<ProjectTestCaseResult['status'], string> = {
   passed: 'Passed', failed: 'Failed', error: 'Error', skipped: 'Skipped',
 };
 
-function FileTree({ files, path = '', selected, dirtyPaths, open }: {
-  files: string[]; path?: string; selected: string | null; dirtyPaths: Set<string>; open: (file: string) => void;
+function FileTree({ files, path = '', selected, dirtyPaths, changedPaths, open }: {
+  files: string[]; path?: string; selected: string | null; dirtyPaths: Set<string>; changedPaths: Set<string>; open: (file: string) => void;
 }) {
   const folders = new Map<string, string[]>();
   const leafFiles: string[] = [];
@@ -57,7 +57,7 @@ function FileTree({ files, path = '', selected, dirtyPaths, open }: {
             <span className="project-tree-folder" aria-hidden="true" />
             <span className="project-tree-label">{folder}</span>
           </summary>
-          <FileTree files={children} path={path + folder + '/'} selected={selected} dirtyPaths={dirtyPaths} open={open} />
+          <FileTree files={children} path={path + folder + '/'} selected={selected} dirtyPaths={dirtyPaths} changedPaths={changedPaths} open={open} />
         </details>
       </li>
     ))}
@@ -67,7 +67,10 @@ function FileTree({ files, path = '', selected, dirtyPaths, open }: {
           onClick={() => open(file)}>
           <span className="project-tree-file" aria-hidden="true" />
           <span className="project-tree-label">{file.slice(path.length)}</span>
-          {dirtyPaths.has(file) && <span className="dirty-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
+          {(changedPaths.has(file) || dirtyPaths.has(file)) && <span className="project-tree-indicators">
+            {changedPaths.has(file) && <span className="project-change" aria-label="Changed from starter" title="Changed from starter">M</span>}
+            {dirtyPaths.has(file) && <span className="dirty-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
+          </span>}
         </button>
       </li>
     ))}
@@ -102,7 +105,10 @@ export function CodebaseScreen({ data, header }: {
   const [testResult, setTestResult] = useState<RunResult | null>(null);
   const [testResultStale, setTestResultStale] = useState(false);
   const [showTests, setShowTests] = useState(false);
-  const [testView, setTestView] = useState<'suite' | 'output'>('suite');
+  const [testCases, setTestCases] = useState<ProjectTestCaseResult[]>([]);
+  const [changedPaths, setChangedPaths] = useState(new Set<string>());
+  const attemptMenu = useRef<HTMLDetailsElement>(null);
+  const autoStarted = useRef(false);
   const [showSidePane, setShowSidePane] = useState(false);
   const [sideTab, setSideTab] = useState<'helper' | 'interviewer'>(() => (problem.aiAssisted ? 'helper' : 'interviewer'));
   const [revealLine, setRevealLine] = useState<{ path: string; line: number; token: number } | null>(null);
@@ -114,15 +120,14 @@ export function CodebaseScreen({ data, header }: {
   const [testsHeight, setTestsHeight] = useState<number>();
   const problemToggle = useRef<HTMLButtonElement>(null);
   const helperToggle = useRef<HTMLButtonElement>(null);
-  const interviewerToggle = useRef<HTMLButtonElement>(null);
   const [issue, setIssue] = useState('');
   const dirtyPaths = new Set([...docs.entries()].filter(([, { source, saved }]) => source !== saved).map(([path]) => path));
   const dirty = dirtyPaths.size > 0;
   const openPaths = [...docs.keys()];
   const active = selected ? docs.get(selected) : undefined;
   const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
-  const passedTests = testResult?.tests?.filter((item) => item.status === 'passed').length ?? 0;
-  const totalTests = testResult?.tests?.length ?? 0;
+  const passedTests = testCases.filter((item) => item.status === 'passed').length;
+  const totalTests = testCases.length;
   const activeSideTab: 'helper' | 'interviewer' = problem.aiAssisted ? sideTab : 'interviewer';
   const sidePaneOpen = showSidePane;
   const sidePaneOnRight = sideBySide;
@@ -146,6 +151,35 @@ export function CodebaseScreen({ data, header }: {
   const fileQuery = (path: string) => '/file?path=' + encodeURIComponent(path);
 
   useEffect(() => {
+    function dismissAttemptMenu(event: PointerEvent) {
+      const menu = attemptMenu.current;
+      if (menu?.open && event.target instanceof Node && !menu.contains(event.target)) menu.open = false;
+    }
+    document.addEventListener('pointerdown', dismissAttemptMenu);
+    return () => document.removeEventListener('pointerdown', dismissAttemptMenu);
+  }, []);
+
+  useEffect(() => {
+    if (attempts.length || autoStarted.current) return;
+    autoStarted.current = true;
+    void newAttempt();
+  }, [attempts.length]);
+
+  useEffect(() => {
+    setChangedPaths(new Set());
+  }, [attemptUrl]);
+
+  useEffect(() => {
+    let current = true;
+    if (attemptUrl) {
+      api<{ changes: CodebaseChange[] }>(attemptUrl + '/changes').then(({ changes }) => {
+        if (current) setChangedPaths(new Set(changes.map(({ path }) => path)));
+      }, () => { /* The diff view reports unavailable starter revisions when opened. */ });
+    }
+    return () => { current = false; };
+  }, [attemptUrl, savedRevision]);
+
+  useEffect(() => {
     const viewport = window.matchMedia(wideHelper);
     const update = () => setSideBySide(viewport.matches);
     viewport.addEventListener('change', update);
@@ -162,6 +196,7 @@ export function CodebaseScreen({ data, header }: {
     setDocs(new Map());
     setClosedFiles([]);
     setTestResult(null);
+    setTestCases([]);
     setTestResultStale(false);
     setRevealLine(null);
     setSelected(null);
@@ -228,7 +263,7 @@ export function CodebaseScreen({ data, header }: {
     setIssue('');
     try {
       const created = await api<CodebaseAttempt>(endpoint, { method: 'POST' });
-      setAttempts([created, ...attempts]);
+      setAttempts((current) => [created, ...current]);
       setAttempt(created);
     } catch (error) {
       setIssue(errorText(error));
@@ -279,8 +314,8 @@ export function CodebaseScreen({ data, header }: {
     setIssue('');
     if (next === 'run') {
       setShowTests(true);
-      setTestView('output');
       setTestResult(null);
+      if (!testId || dirty || testResultStale) setTestCases([]);
       setTestResultStale(false);
     }
     try {
@@ -293,9 +328,16 @@ export function CodebaseScreen({ data, header }: {
         });
       }
       if (next === 'run') {
-        setTestResult(await api<RunResult>(attemptUrl + '/run-tests', {
+        const result = await api<RunResult>(attemptUrl + '/run-tests', {
           method: 'POST', ...(testId && { body: JSON.stringify({ testId }) }),
-        }));
+        });
+        setTestResult(result);
+        if (!testId) setTestCases(result.tests ?? []);
+        else {
+          const rerun = result.tests ?? [];
+          if (rerun.length) setTestCases((current) =>
+            [...new Map([...current, ...rerun].map((item) => [item.id, item])).values()]);
+        }
       }
       if (next === 'review') setShowReview(true);
     } catch (error) {
@@ -312,15 +354,6 @@ export function CodebaseScreen({ data, header }: {
       const document = current.get(path);
       return document ? new Map(current).set(path, { ...document, source }) : current;
     });
-  }
-
-  function toggleSideTab(tab: 'helper' | 'interviewer') {
-    if (sidePaneOpen && activeSideTab === tab) {
-      setShowSidePane(false);
-    } else {
-      setSideTab(tab);
-      setShowSidePane(true);
-    }
   }
 
   return <>
@@ -340,29 +373,45 @@ export function CodebaseScreen({ data, header }: {
           {attempt && <div className="segmented codebase-pane-toggles" role="group" aria-label="Workspace panes">
             <button ref={problemToggle} type="button" className="codebase-pane-toggle" aria-expanded={showProblem}
               aria-pressed={showProblem} aria-controls="codebase-problem"
-              onClick={() => setShowProblem(!showProblem)}>Problem &amp; files</button>
-            {problem.aiAssisted && <button ref={helperToggle} type="button" className="codebase-pane-toggle"
-              aria-expanded={sidePaneOpen && activeSideTab === 'helper'} aria-pressed={sidePaneOpen && activeSideTab === 'helper'}
-              aria-controls="codebase-helper" onClick={() => toggleSideTab('helper')}>AI Helper</button>}
-            <button ref={interviewerToggle} type="button" className="codebase-pane-toggle"
-              aria-expanded={sidePaneOpen && activeSideTab === 'interviewer'} aria-pressed={sidePaneOpen && activeSideTab === 'interviewer'}
-              aria-controls="codebase-helper" onClick={() => toggleSideTab('interviewer')}>Interviewer</button>
-          </div>}
-          <div className="codebase-attempt-controls">
-            {attempt && <label className="codebase-attempt-select"><span>Attempt</span> <select value={attempt.id} disabled={loading || action !== null} onChange={(event) => {
-              const next = attempts.find(({ id }) => id === event.target.value);
-              if (next && canLeave()) setAttempt(next);
-            }}>
-              {attempts.map(({ id, revision }, index) => <option value={id} key={id}>
-                {attempts.length - index} · {revision}
-              </option>)}
-            </select></label>}
-            <button className={attempt ? undefined : 'primary'} disabled={loading || action !== null} onClick={newAttempt}>
-              {attempt ? 'New attempt' : 'Start attempt'}
+              onClick={() => setShowProblem(!showProblem)}>Problem</button>
+            <button ref={helperToggle} type="button" className="codebase-pane-toggle"
+              aria-expanded={sidePaneOpen} aria-pressed={sidePaneOpen}
+              aria-controls="codebase-helper" onClick={() => setShowSidePane((open) => !open)}>
+              {problem.aiAssisted ? 'Assist / Interview' : 'Interviewer'}
             </button>
-            <button className="plain codebase-export-btn" disabled={exporting} title="Export exercise bundle"
-              onClick={() => void exportExercise()}>{exporting ? 'Exporting…' : 'Export'}</button>
-          </div>
+          </div>}
+          {attempt ? <details className="codebase-attempt-menu" ref={attemptMenu}
+            onBlur={(event) => {
+              // Pointer clicks may blur the summary without focusing the clicked item.
+              if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;
+            }}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || !event.currentTarget.open) return;
+              event.currentTarget.open = false;
+              event.currentTarget.querySelector('summary')?.focus();
+            }}>
+            <summary>Attempt {attempts.length - attempts.findIndex(({ id }) => id === attempt.id)}</summary>
+            <div className="codebase-attempt-options">
+              {attempts.map((item, index) => <button key={item.id} type="button" className="plain"
+                aria-current={item.id === attempt.id || undefined} disabled={loading || action !== null || item.id === attempt.id}
+                onClick={() => {
+                  if (canLeave()) {
+                    setAttempt(item);
+                    if (attemptMenu.current) attemptMenu.current.open = false;
+                  }
+                }}>Attempt {attempts.length - index} <span className="quiet">· {item.revision}</span></button>)}
+              <button type="button" className="plain" disabled={loading || action !== null} onClick={() => {
+                void newAttempt();
+                if (attemptMenu.current) attemptMenu.current.open = false;
+              }}>New attempt</button>
+              <button type="button" className="plain" disabled={exporting} onClick={() => {
+                if (attemptMenu.current) attemptMenu.current.open = false;
+                void exportExercise();
+              }}>{exporting ? 'Exporting…' : 'Export exercise'}</button>
+            </div>
+          </details> : loading || !issue
+            ? <span className="quiet" role="status">Opening workspace…</span>
+            : <button type="button" onClick={() => void newAttempt()}>Retry opening workspace</button>}
         </div>
       </div>
       {issue && <p className="notice" role="alert">{issue}</p>}
@@ -390,10 +439,10 @@ export function CodebaseScreen({ data, header }: {
               <h3 id="project-files-heading">Project files</h3>
               <span className="quiet project-file-count">{files.length}</span>
             </div>
-            <FileTree files={files} selected={selected} dirtyPaths={dirtyPaths} open={(path) => void openFile(path)} />
+            <FileTree files={files} selected={selected} dirtyPaths={dirtyPaths} changedPaths={changedPaths} open={(path) => void openFile(path)} />
           </nav>}
         </aside>
-        {attempt && <PaneDivider orientation="vertical" label="problem and files pane" controls="codebase-problem"
+        {attempt && showProblem && <PaneDivider orientation="vertical" label="problem and files pane" controls="codebase-problem"
           minimum={problemMinimum} otherMinimum={workbenchMinimum} onResize={setProblemSize} collapsed={!showProblem}
           onToggle={() => setShowProblem((open) => !open)} />}
         {attempt && <div className="codebase-workbench" data-helper-open={sidePaneOpen} data-helper-side={sidePaneOnRight}>
@@ -402,8 +451,8 @@ export function CodebaseScreen({ data, header }: {
               <div className="editor-bar">
                 <nav className="codebase-tabs" aria-label="Open files">
                   {[...docs.entries()].map(([path, { source, saved }]) => (
-                    <div className="codebase-tab" key={path} data-active={selected === path && !showReview}>
-                      <button aria-current={selected === path && !showReview ? 'page' : undefined} title={path} onClick={() => void openFile(path)}>
+                    <div className="codebase-tab" key={path} data-active={selected === path}>
+                      <button aria-current={selected === path ? 'page' : undefined} title={path} onClick={() => void openFile(path)}>
                         <span>{tabLabel(path, openPaths)}</span>
                         {source !== saved && <span className="dirty-dot" aria-label="Unsaved changes" />}
                       </button>
@@ -419,16 +468,17 @@ export function CodebaseScreen({ data, header }: {
                   {closedFiles.length > 0 && <button disabled={loading || action !== null} title={'Reopen ' + closedFiles.at(-1)}
                     onClick={() => openFile(closedFiles[closedFiles.length - 1])}>Reopen file</button>}
                   <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>
-                  <button disabled={loading || action !== null} onClick={() => {
+                  <button disabled={!selected || loading || action !== null} aria-pressed={showReview} onClick={() => {
                     if (showReview) setShowReview(false);
                     else if (dirty) void saveOrRun('review');
                     else setShowReview(true);
-                  }}>{showReview ? 'Back to editor' : dirty ? 'Save & review changes' : 'Review changes'}</button>
+                  }}>{showReview ? 'Code' : dirty ? 'Save & diff' : 'Diff'}</button>
                   {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
                     onClick={() => saveOrRun('run')}>Run tests</button>}
                 </div>
               </div>
-              {showReview && attemptUrl ? <CodebaseReview key={attempt.id} attemptUrl={attemptUrl} revision={attempt.revision} />
+              {showReview && attemptUrl && selected ? <CodebaseReview key={JSON.stringify([attemptUrl, selected, savedRevision])}
+                path={selected} attemptUrl={attemptUrl} revision={attempt.revision} />
                 : active && selected && <Suspense fallback={<div className="editor-loading">Loading editor…</div>}>
                 <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run' || action === 'review'}
                   language={selected.endsWith('.py') ? 'python' : 'plaintext'}
@@ -438,18 +488,13 @@ export function CodebaseScreen({ data, header }: {
               </Suspense>}
               {!showReview && !loading && !selected && files.length > 0 && <p className="editor-loading">Open a file from the project tree.</p>}
             </div>
-            {problem.canRunTests && <PaneDivider orientation="horizontal" label="project tests pane" controls="codebase-tests" paneSide="after"
+            {problem.canRunTests && showTests && <PaneDivider orientation="horizontal" label="project tests pane" controls="codebase-tests" paneSide="after"
               minimum={120} otherMinimum={180} onResize={setTestsHeight} collapsed={!showTests}
               onToggle={() => setShowTests((open) => !open)} />}
             {problem.canRunTests && <section id="codebase-tests" className="results codebase-test-result" aria-label="Project tests">
               <div className="codebase-test-toolbar">
                 <div className="codebase-test-toolbar-left">
-                  <div className="segmented" role="group" aria-label="Test views">
-                    <button aria-pressed={showTests && testView === 'suite'} aria-controls="codebase-test-content"
-                      onClick={() => { setTestView('suite'); setShowTests(true); }}>Suite</button>
-                    <button aria-pressed={showTests && testView === 'output'} aria-controls="codebase-test-content"
-                      onClick={() => { setTestView('output'); setShowTests(true); }}>Results</button>
-                  </div>
+                  <strong>Tests</strong>
                   {testResult && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
                     {totalTests > 0 ? `${passedTests}/${totalTests} passed` : testLabels[testResult.status]}
                     {testResultStale && <span className="quiet"> · edited</span>}
@@ -459,23 +504,21 @@ export function CodebaseScreen({ data, header }: {
                   onClick={() => setShowTests(!showTests)}>{showTests ? 'Collapse tests' : 'Expand tests'}</button>
               </div>
               <div id="codebase-test-content" className="codebase-test-content" hidden={!showTests}>
-                {testView === 'suite' ? <>
-                  <p className="quiet">Run tests checks the project’s Python test suite.</p>
-                  {testFiles.length > 0 && <ul className="codebase-test-files" aria-label="Test files">
-                    {testFiles.map((path) => <li key={path}>
-                      <button className="plain" disabled={loading || action !== null} onClick={() => openFile(path)}>{path}</button>
-                    </li>)}
-                  </ul>}
-                </> : testResult ? <>
+                {testFiles.length > 0 && <ul className="codebase-test-files" aria-label="Test files">
+                  {testFiles.map((path) => <li key={path}>
+                    <button className="plain" disabled={loading || action !== null} onClick={() => openFile(path)}>{path}</button>
+                  </li>)}
+                </ul>}
+                {testResult ? <>
                   <div className="result-bar">
                     <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
                     <span className="quiet">{testResult.durationMs} ms{testResultStale ? ' · Edited since run' : ''}</span>
                   </div>
                   {testResult.message && <p>{testResult.message}</p>}
-                  {testResult.tests && testResult.tests.length > 0 && <ul className="codebase-case-results">
-                    {testResult.tests.map((item) => <li key={item.id}>
+                  {testCases.length > 0 && <ul className="codebase-case-results">
+                    {testCases.map((item) => <li key={item.id}>
                       <div className="codebase-case-heading">
-                        <span className={item.status === 'passed' ? 'good' : item.status === 'skipped' ? 'quiet' : 'bad'}>{caseLabels[item.status]}</span>
+                        <span className={item.status === 'passed' ? 'good' : item.status === 'skipped' ? 'quiet' : 'bad'}><i className="test-status-dot" aria-hidden="true" />{caseLabels[item.status]}</span>
                         <code>{item.id}</code>
                         {item.rerunnable !== false && <button className="plain" disabled={loading || action !== null}
                           aria-label={'Rerun ' + item.id} onClick={() => void saveOrRun('run', item.id)}>Rerun</button>}
@@ -491,11 +534,11 @@ export function CodebaseScreen({ data, header }: {
               </div>
             </section>}
           </div>
-          <PaneDivider orientation={sidePaneOnRight ? 'vertical' : 'horizontal'}
+          {sidePaneOpen && <PaneDivider orientation={sidePaneOnRight ? 'vertical' : 'horizontal'}
             label={problem.aiAssisted ? 'AI Helper and Interviewer pane' : 'Interviewer pane'} controls="codebase-helper" paneSide="after"
             minimum={sidePaneOnRight ? helperMinimum : 260} otherMinimum={sidePaneOnRight ? editorMinimum : editorGroupHeight}
             onResize={sidePaneOnRight ? setHelperWidth : setHelperHeight} collapsed={!sidePaneOpen}
-            onToggle={() => setShowSidePane((open) => !open)} />
+            onToggle={() => setShowSidePane((open) => !open)} />}
           {attemptUrl && <aside id="codebase-helper" className="results codebase-helper"
             hidden={!sidePaneOpen} aria-labelledby="codebase-helper-heading">
             <div className="codebase-pane-heading codebase-helper-header">
@@ -505,7 +548,7 @@ export function CodebaseScreen({ data, header }: {
               </div> : <h2 id="codebase-helper-heading">Interviewer</h2>}
               <button className="plain" aria-label="Close side pane" title="Close side pane" onClick={() => {
                 setShowSidePane(false);
-                (activeSideTab === 'helper' ? helperToggle.current : interviewerToggle.current)?.focus();
+                helperToggle.current?.focus();
               }}>×</button>
             </div>
             {problem.aiAssisted && <InterviewPanel key={attempt.id + '/helper'} endpoint={attemptUrl + '/helper'}

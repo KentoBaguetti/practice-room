@@ -144,6 +144,8 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
   }
 
   const contextBlocked = Boolean(project && shareContext && (project.saving || !preview?.info));
+  const contextError = shareContext && !project?.saving ? preview?.error : undefined;
+  const contextUnsaved = Boolean(shareContext && project?.unsavedChanges);
   const composerPlaceholder = isHelper
     ? helperMode === 'hints'
       ? 'Ask for a hint or debugging check… (⌘↵ to send)'
@@ -216,50 +218,53 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
           </ol>
         ) : <p className="quiet interview-empty">{emptyPrompt}</p>}
         <form className="interview-form" onSubmit={send}>
-          <label>Message
-            <textarea rows={3} value={message} placeholder={composerPlaceholder}
-              disabled={!workspace.available || Boolean(pending)} maxLength={MAX_INTERVIEW_MESSAGE_BYTES}
-              onKeyDown={handleComposerKeyDown}
-              onChange={(event) => setMessage(event.target.value)} />
-          </label>
-          {project && shareContext && workspace.available && <div className="interview-context quiet" aria-live="polite">
-            {preview?.info && !project.saving ? <>
-              <p className="interview-context-summary">
-                {preview.info.activeFile ? <code>{preview.info.activeFile}</code>
-                  : activeFile ? <span>Focused file omitted</span> : <span>No file focused</span>}
-                <span aria-hidden="true">·</span>
-                <span>{preview.info.fileCount} {preview.info.fileCount === 1 ? 'file' : 'files'}{preview.info.omittedFiles > 0 ? ` (${preview.info.omittedFiles} omitted)` : ''}</span>
-                <span aria-hidden="true">·</span>
-                <span>{project.testOutput
-                  ? project.testOutputStale ? 'Previous test output' : 'Latest tests'
-                  : 'No test output'}</span>
-                {preview.info.helperTurns !== undefined && preview.info.helperTurns > 0 && <>
-                  <span aria-hidden="true">·</span>
-                  <span>Helper ({preview.info.helperTurns} {preview.info.helperTurns === 1 ? 'turn' : 'turns'})</span>
+          {project && workspace.available && <div className="interview-context-row">
+            <details className="interview-context-control">
+              <summary title={preview?.info?.activeFile ?? undefined}>
+                <span>Context</span>
+                <span className={'interview-context-meta' + (contextError ? ' bad' : '')} aria-live="polite">
+                  {!shareContext ? 'Off' : project.saving ? 'Saving…' : contextError
+                    ? (contextUnsaved ? 'Unavailable · Unsaved edits' : 'Unavailable')
+                    : contextUnsaved ? 'Unsaved edits' : preview?.info
+                    ? [preview.info.activeFile, `${preview.info.fileCount} ${preview.info.fileCount === 1 ? 'file' : 'files'}`,
+                      project.testOutput ? project.testOutputStale ? 'Previous tests' : 'Tests' : undefined].filter(Boolean).join(' · ')
+                    : 'Checking…'}
+                </span>
+              </summary>
+              <div className="interview-context quiet" aria-live="polite">
+                <label className="interview-share">
+                  <input type="checkbox" checked={shareContext} disabled={Boolean(pending)}
+                    onChange={(event) => setShareContext(event.target.checked)} />
+                  Share saved project context
+                </label>
+                {shareContext && <>
+                  {preview?.info && !project.saving ? <>
+                    {preview.info.omittedFiles > 0 && <p>{preview.info.omittedFiles} files omitted</p>}
+                    {preview.info.helperTurns !== undefined && preview.info.helperTurns > 0 &&
+                      <p>Includes {preview.info.helperTurns} AI Helper {preview.info.helperTurns === 1 ? 'turn' : 'turns'}</p>}
+                    {preview.info.changedFiles.length > 0 && <details>
+                      <summary>{preview.info.changedFiles.length} changed {preview.info.changedFiles.length === 1 ? 'file' : 'files'} included</summary>
+                      <ul>{preview.info.changedFiles.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
+                    </details>}
+                  </> : contextError ? <p>{contextError}</p> : <p>Checking saved project files…</p>}
+                  {contextUnsaved && <p>Unsaved edits won’t be included until saved.</p>}
                 </>}
-              </p>
-              {preview.info.changedFiles.length > 0 && <details>
-                <summary>{preview.info.changedFiles.length} changed {preview.info.changedFiles.length === 1 ? 'file' : 'files'} included</summary>
-                <ul>{preview.info.changedFiles.map((path) => <li key={path}><code>{path}</code></li>)}</ul>
-              </details>}
-            </> : preview?.error && !project.saving ? <>
-              <p>{preview.error}</p>
-              <button type="button" disabled={Boolean(pending)} onClick={() => setContextRefresh((count) => count + 1)}>
-                Refresh context
-              </button>
-            </> : <p>Checking saved project files…</p>}
-            {project.unsavedChanges && <p className="interview-unsaved">
-              <span>Unsaved edits won’t be included until saved.</span>
-              {project.onSaveFiles && <button type="button" disabled={project.saving || Boolean(pending)}
-                onClick={project.onSaveFiles}>Save files</button>}
-            </p>}
+              </div>
+            </details>
+            {contextUnsaved && project.onSaveFiles && <button type="button" disabled={project.saving || Boolean(pending)}
+              onClick={project.onSaveFiles}>Save files</button>}
+            {contextError && <button type="button" disabled={Boolean(pending)}
+              onClick={() => setContextRefresh((count) => count + 1)}>Refresh context</button>}
           </div>}
+          <textarea aria-label="Message" rows={1} value={message} placeholder={composerPlaceholder}
+            disabled={!workspace.available || Boolean(pending)} maxLength={MAX_INTERVIEW_MESSAGE_BYTES}
+            onKeyDown={handleComposerKeyDown} onChange={(event) => setMessage(event.target.value)} />
           <div className="actions">
-            <label className="interview-share">
+            {!isCodebase && <label className="interview-share">
               <input type="checkbox" checked={shareContext} disabled={!workspace.available || Boolean(pending)}
                 onChange={(event) => setShareContext(event.target.checked)} />
-              {isCodebase ? 'Share project context' : 'Include current code'}
-            </label>
+              Include current code
+            </label>}
             <button type="submit" className="primary" disabled={!workspace.available || Boolean(pending) || !message.trim()
               || (!active && !validModel) || contextBlocked}>Send</button>
             {pending === 'send' && <span className="quiet" role="status">{role} is replying…</span>}
