@@ -1,21 +1,21 @@
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import type { FastifyInstance } from 'fastify';
 import { isProjectTestFile, isStarterRevision, MAX_CODEBASE_FILE_BYTES } from '../codebase-domain.ts';
 import { normalizeTopics } from '../problem-topics.ts';
 import { problemDifficulties } from '../domain.ts';
-import { InvalidImport, parseCompanies, record } from './import-draft.ts';
+import { parseCompanies } from './import-draft.ts';
+import { InvalidImport, readList, readText, record } from './validation.ts';
 import type { SeedProblem, StarterProject } from './problems.ts';
+import { ConflictError, NotFoundError, RouteError } from './errors.ts';
 import { questionDirectory } from './question-bank.ts';
 import {
   isPortableStarterPath, isStarterText, MANAGED_BUNDLE_PREFIX, MAX_STARTER_FILES,
-  readStarterFiles, starterFitsProjectLimit, starterPaths, starterRoot,
+  readStarterFiles, starterFitsProjectLimit, starterRoot,
 } from './starter-projects.ts';
 import type { openStore } from './store.ts';
 
 const format = 'practice-room-codebase';
-const maxBundleBytes = 2 * 1024 * 1024;
 
 type BundleFile = { path: string; source: string };
 type BundleQuestion = Pick<SeedProblem, 'id' | 'title' | 'statement' | 'difficulty' | 'topics' |
@@ -29,15 +29,11 @@ export interface CodebaseBundle {
 }
 
 function textField(value: unknown, label: string, limit: number, required = false) {
-  if (typeof value !== 'string' || Buffer.byteLength(value) > limit || (required && !value.trim())) {
-    throw new InvalidImport('Enter ' + label + ' as text up to ' + limit + ' bytes.');
-  }
-  return value;
+  return readText(value, limit, 'Enter ' + label + ' as text up to ' + limit + ' bytes.', required);
 }
 
 function textList(value: unknown, label: string, count: number, limit: number) {
-  if (!Array.isArray(value) || value.length > count) throw new InvalidImport('Enter up to ' + count + ' ' + label + '.');
-  return value.map((item) => textField(item, label, limit, true));
+  return readList(value, count, 'Enter up to ' + count + ' ' + label + '.', (item) => textField(item, label, limit, true));
 }
 
 function parseQuestion(value: unknown): BundleQuestion {
@@ -149,51 +145,42 @@ export function codebaseBundleFromAgent(value: unknown, includeTests: boolean, a
   return { format, version: 1, question, files };
 }
 
-export function registerCodebaseBundleRoutes(
-  app: FastifyInstance,
+export function createCodebaseBundles(
   store: ReturnType<typeof openStore>,
   findProblem: (id: string) => SeedProblem | undefined,
   databasePath: string,
+  directories: string[],
 ) {
-  const directories = starterPaths(databasePath);
-  app.get<{ Params: { id: string } }>('/api/problems/:id/codebase/bundle', async ({ params: { id } }, reply) => {
+  function exportBundle(id: string): CodebaseBundle {
     const problem = findProblem(id);
-    if (!problem?.starterProject) return reply.code(404).send({ message: 'Codebase problem not found.' });
+    if (!problem?.starterProject) throw new NotFoundError('Codebase problem not found.');
     let root: string;
     try {
       root = starterRoot(directories, problem.starterProject);
     } catch {
-      return reply.code(409).send({ message: 'This starter project revision is unavailable.' });
+      throw new ConflictError('This starter project revision is unavailable.');
     }
     try {
       const question = parseQuestion({ ...problem, companies: store.companies(id) });
       const files = parseFiles(readStarterFiles(root), question.starterProject);
-      return reply.header('Content-Disposition', 'attachment; filename="' + question.id + '.codebase.json"')
-        .send({ format, version: 1, question, files });
+      return { format, version: 1, question, files };
     } catch (error) {
-      if (error instanceof InvalidImport) return reply.code(422).send({ message: error.message });
+      if (error instanceof InvalidImport) throw new RouteError(422, error.message);
       throw error;
     }
-  });
+  }
 
-  app.post('/api/codebase/bundles', { bodyLimit: maxBundleBytes }, async ({ body }, reply) => {
+  function importBundle(body: unknown) {
     if (!databasePath || databasePath === ':memory:') {
-      return reply.code(409).send({ message: 'Bundle imports require a persistent data directory.' });
+      throw new ConflictError('Bundle imports require a persistent data directory.');
     }
 
-    let question: BundleQuestion;
-    let files: BundleFile[];
-    try {
-      const bundle = record(body);
-      if (bundle.format !== format || bundle.version !== 1) {
-        throw new InvalidImport('Choose a Practice Room codebase bundle with version 1.');
-      }
-      question = parseQuestion(bundle.question);
-      files = parseFiles(bundle.files, question.starterProject);
-    } catch (error) {
-      if (error instanceof InvalidImport) return reply.code(400).send({ message: error.message });
-      throw error;
+    const bundle = record(body);
+    if (bundle.format !== format || bundle.version !== 1) {
+      throw new InvalidImport('Choose a Practice Room codebase bundle with version 1.');
     }
+    const question = parseQuestion(bundle.question);
+    const files = parseFiles(bundle.files, question.starterProject);
 
     const id = store.getProblem(question.id) || store.codebaseAttempts(question.id).length
       ? 'imported-' + randomUUID()
@@ -202,7 +189,7 @@ export function registerCodebaseBundleRoutes(
     const starters = join(bank, 'starter-projects');
     mkdirSync(starters, { recursive: true });
     if (realpathSync(starters) !== starters) {
-      return reply.code(409).send({ message: 'Keep the starter projects directory inside the local question bank.' });
+      throw new ConflictError('Keep the starter projects directory inside the local question bank.');
     }
     const starterDirectory = mkdtempSync(join(starters, MANAGED_BUNDLE_PREFIX));
     try {
@@ -220,10 +207,12 @@ export function registerCodebaseBundleRoutes(
     } catch (error) {
       rmSync(starterDirectory, { recursive: true, force: true });
       if ((error as NodeJS.ErrnoException).code === 'EEXIST') {
-        return reply.code(409).send({ message: 'An exercise or starter file already exists. Try importing the bundle again.' });
+        throw new ConflictError('An exercise or starter file already exists. Try importing the bundle again.');
       }
       throw error;
     }
-    return reply.code(201).send({ id });
-  });
+    return { id };
+  }
+
+  return { exportBundle, importBundle };
 }

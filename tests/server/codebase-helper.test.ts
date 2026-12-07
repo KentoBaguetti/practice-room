@@ -25,7 +25,7 @@ test('limits helper access to enabled attempts and resumes each attempt with its
   const secondSession = '02c58d20-6559-451f-b296-faf8f6bbd0de';
   const turns: InterviewTurn[] = [];
   const app = createApp({
-    databasePath, importAgent: null,
+    databasePath, importAgent: null, helperModel: '',
     interviewAgent: {
       models: async () => [{ id: 'fixture-model', name: 'Fixture model' }],
       async turn(input) {
@@ -198,7 +198,7 @@ test('supports a separate codebase interviewer on all attempts with isolated sta
   ];
   let nextSession = 0;
   const app = createApp({
-    databasePath, importAgent: null,
+    databasePath, importAgent: null, helperModel: '',
     interviewAgent: {
       models: async () => [{ id: 'fixture-model', name: 'Fixture model' }],
       async turn(input) {
@@ -302,7 +302,7 @@ test('re-sends a reverted file on follow-up turns and matches helperTurns to the
   let replyText = 'Short reply.';
   let failNextTurn = false;
   const app = createApp({
-    databasePath, importAgent: null,
+    databasePath, importAgent: null, helperModel: '',
     interviewAgent: {
       models: async () => [{ id: 'fixture-model', name: 'Fixture model' }],
       async turn(input) {

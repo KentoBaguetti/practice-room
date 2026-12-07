@@ -29,6 +29,7 @@ export interface Interview {
 export interface InterviewWorkspace {
   interview: Interview | null;
   available: boolean;
+  unavailableReason?: string;
   models: ImportModel[];
   fixedModel?: ImportModel;
 }

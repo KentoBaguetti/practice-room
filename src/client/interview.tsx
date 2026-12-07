@@ -165,7 +165,7 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
       {!workspace && !issue && <p role="status">Loading {conversation}…</p>}
       {(!workspace || !workspace.available) && (workspace || issue) && (
         <div className="actions">
-          {workspace && <p className="quiet">Start Practice Room with Codex enabled to send messages.</p>}
+          {workspace && <p className="quiet">{workspace.unavailableReason ?? 'Start Practice Room with Codex enabled to send messages.'}</p>}
           <button type="button" disabled={Boolean(pending)} onClick={() => void checkConnection()}>Check connection</button>
         </div>
       )}
