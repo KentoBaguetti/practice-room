@@ -95,6 +95,7 @@ test('blocks concurrent execution and recovers when the running job completes', 
     await ready;
     const second = await app.inject(request);
     assert.equal(second.statusCode, 409);
+    assert.deepEqual(second.json(), { message: 'A code job is already running.' });
   } finally {
     release();
   }

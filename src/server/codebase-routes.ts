@@ -1,4 +1,4 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
+import type { FastifyInstance } from 'fastify';
 import type { createCodebaseService } from './codebase-service.ts';
 
 type AttemptRoute = {
@@ -10,15 +10,15 @@ type AttemptRoute = {
 export function registerCodebaseRoutes(
   app: FastifyInstance,
   codebase: ReturnType<typeof createCodebaseService>,
-  withRunner: <T>(reply: FastifyReply, task: () => Promise<T>) => Promise<T | FastifyReply>,
+  withRunner: <T>(task: () => Promise<T>) => Promise<T>,
 ) {
   const endpoint = '/api/problems/:id/codebase/attempts';
   app.post<{ Params: { id: string } }>(endpoint, async ({ params: { id } }, reply) =>
     reply.code(201).send(codebase.startAttempt(id)));
   app.get<AttemptRoute>(endpoint + '/:attempt', async ({ params: { id, attempt } }) => codebase.listFiles(id, attempt));
   app.post<{ Params: AttemptRoute['Params']; Body: { testId?: unknown } }>(
-    endpoint + '/:attempt/run-tests', async ({ params: { id, attempt }, body }, reply) =>
-      withRunner(reply, codebase.prepareTestRun(id, attempt, body?.testId)),
+    endpoint + '/:attempt/run-tests', async ({ params: { id, attempt }, body }) =>
+      withRunner(codebase.prepareTestRun(id, attempt, body?.testId)),
   );
   app.get<AttemptRoute>(endpoint + '/:attempt/changes', async ({ params: { id, attempt } }) =>
     codebase.changes(id, attempt));

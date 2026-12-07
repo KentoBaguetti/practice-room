@@ -12,8 +12,6 @@ import { pythonClassStarter, solutionStarters } from './solution-starters.ts';
 
 import { InvalidImport, readList, readText, record } from './validation.ts';
 
-export { InvalidImport, record } from './validation.ts';
-
 function stringField(value: unknown, name: string, limit: number, required = false): string {
   return readText(value, limit, name + ' must be ' + (required ? 'nonempty text' : 'text') + ', up to ' + limit + ' bytes.', required);
 }

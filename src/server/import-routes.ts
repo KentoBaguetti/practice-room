@@ -1,23 +1,20 @@
-import type { FastifyInstance, FastifyReply } from 'fastify';
-import { agentPrompts } from './agent-prompts/index.ts';
+import { ConflictError, NotFoundError, ProviderError, RouteError, ValidationError } from './errors.ts';
 import { ask, importModel } from './import-provider.ts';
+import type { FastifyInstance } from 'fastify';
+import { agentPrompts } from './agent-prompts/index.ts';
 import { MAX_PROBLEM_CASES } from '../domain.ts';
 import type { Example, ProblemCaseState } from '../domain.ts';
 import { MAX_IMPORT_CASES } from '../import-domain.ts';
 import { ImportAgentError } from './import-agent.ts';
 import type { ImportAgent } from './import-agent.ts';
-import { casesFromAgent, draftFromAgent, importedProblem, InvalidImport, manualDraft, parseImportFormat, parseImportSource, parseProblemDraft, record } from './import-draft.ts';
+import { casesFromAgent, draftFromAgent, importedProblem, manualDraft, parseImportFormat, parseImportSource, parseProblemDraft } from './import-draft.ts';
+import { InvalidImport, record } from './validation.ts';
 import type { openStore } from './store.ts';
 import type { SeedProblem } from './problems.ts';
 import { judgingCases, problemCaseCount } from './problem-cases.ts';
 
 // Import requests can contain a 128 KiB statement plus up to twelve cases, escaped as JSON.
 const largeBody = { bodyLimit: 3 * 1024 * 1024 };
-
-function badDraft(reply: FastifyReply, error: unknown) {
-  if (!(error instanceof InvalidImport)) throw error;
-  return reply.code(400).send({ message: error.message });
-}
 
 export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typeof openStore>, agent: ImportAgent | null) {
   app.get('/api/import/status', async () => {
@@ -29,23 +26,15 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
     }
   });
 
-  app.post('/api/import/preview', largeBody, async (request, reply) => {
-    let source;
-    let format;
-    let manual;
-    let model;
-    try {
-      const body = record(request.body);
-      source = parseImportSource(body.source);
-      format = parseImportFormat(body.format);
-      manual = body.manual === true;
-      if (!manual) model = importModel(body.model);
-    } catch (error) {
-      return badDraft(reply, error);
-    }
+  app.post('/api/import/preview', largeBody, async (request) => {
+    const body = record(request.body);
+    const source = parseImportSource(body.source);
+    const format = parseImportFormat(body.format);
+    const manual = body.manual === true;
+    const model = manual ? undefined : importModel(body.model);
 
     if (manual) return manualDraft(source, format);
-    if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled or use a manual draft.' });
+    if (!agent) throw new RouteError(503, 'Start Practice Room with Codex enabled or use a manual draft.');
     try {
       const formatInstructions = {
         auto: '',
@@ -55,47 +44,33 @@ export function registerImportRoutes(app: FastifyInstance, store: ReturnType<typ
       const instructions = agentPrompts.problemDraft + formatInstructions[format];
       return await ask(agent, instructions, source, model, (response) => draftFromAgent(response, source, format));
     } catch (error) {
-      return reply.code(502).send({
-        message: error instanceof ImportAgentError
-          ? error.message : 'Codex could not prepare this draft. Try again or start a manual draft.',
-      });
+      if (error instanceof ImportAgentError) throw new ProviderError(error.message);
+      throw new ProviderError('Codex could not prepare this draft. Try again or start a manual draft.');
     }
   });
 
-  app.post('/api/import/tests', largeBody, async (request, reply) => {
-    let draft;
-    let model;
-    try {
-      const body = record(request.body);
-      draft = parseProblemDraft(body);
-      model = importModel(body.model);
-      if (draft.cases.length >= MAX_IMPORT_CASES) throw new InvalidImport('Remove a case before generating more.');
-    } catch (error) {
-      return badDraft(reply, error);
-    }
+  app.post('/api/import/tests', largeBody, async (request) => {
+    const body = record(request.body);
+    const draft = parseProblemDraft(body);
+    const model = importModel(body.model);
+    if (draft.cases.length >= MAX_IMPORT_CASES) throw new InvalidImport('Remove a case before generating more.');
 
-    if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled or add cases manually.' });
+    if (!agent) throw new RouteError(503, 'Start Practice Room with Codex enabled or add cases manually.');
     try {
       const limit = Math.min(5, MAX_IMPORT_CASES - draft.cases.length);
       const cases = await ask(agent, agentPrompts.testCases, { draft, limit }, model, (response) => casesFromAgent(response, draft, limit));
       return { cases };
     } catch (error) {
-      return reply.code(502).send({
-        message: error instanceof ImportAgentError
-          ? error.message : 'Codex could not prepare test cases. You can retry or keep editing the draft.',
-      });
+      if (error instanceof ImportAgentError) throw new ProviderError(error.message);
+      throw new ProviderError('Codex could not prepare test cases. You can retry or keep editing the draft.');
     }
   });
 
   app.post('/api/import/problems', largeBody, async (request, reply) => {
-    try {
-      const draft = parseProblemDraft(request.body);
-      const problem = importedProblem(draft);
-      store.addProblem(problem, draft.companies);
-      return reply.code(201).send({ id: problem.id });
-    } catch (error) {
-      return badDraft(reply, error);
-    }
+    const draft = parseProblemDraft(request.body);
+    const problem = importedProblem(draft);
+    store.addProblem(problem, draft.companies);
+    return reply.code(201).send({ id: problem.id });
   });
 }
 
@@ -107,20 +82,20 @@ export function registerEditorTestGeneration(
   caseState: (problem: SeedProblem) => ProblemCaseState,
 ) {
   const pending = new Set<string>();
-  app.post<{ Params: { id: string }; Body: { count?: unknown } }>('/api/problems/:id/generate-tests', async (request, reply) => {
+  app.post<{ Params: { id: string }; Body: { count?: unknown } }>('/api/problems/:id/generate-tests', async (request) => {
     const { id } = request.params;
     const problem = findProblem(id);
-    if (!problem) return reply.code(404).send({ message: 'Problem not found.' });
-    if (problem.starterProject) return reply.code(422).send({ message: 'This exercise runs a project test suite.' });
-    if (pending.has(id)) return reply.code(409).send({ message: 'Test generation is already running for this problem.' });
+    if (!problem) throw new NotFoundError('Problem not found.');
+    if (problem.starterProject) throw new RouteError(422, 'This exercise runs a project test suite.');
+    if (pending.has(id)) throw new ConflictError('Test generation is already running for this problem.');
 
     const count = request.body?.count;
     const remaining = MAX_PROBLEM_CASES - problemCaseCount(problem);
-    if (remaining <= 0) return reply.code(409).send({ message: 'This problem has reached the 100-case limit.' });
+    if (remaining <= 0) throw new ConflictError('This problem has reached the 100-case limit.');
     if (typeof count !== 'number' || !Number.isInteger(count) || count < 1 || count > remaining) {
-      return reply.code(400).send({ message: 'Enter a whole number from 1 to ' + remaining + '.' });
+      throw new ValidationError('Enter a whole number from 1 to ' + remaining + '.');
     }
-    if (!agent) return reply.code(503).send({ message: 'Start Practice Room with Codex enabled to generate cases.' });
+    if (!agent) throw new RouteError(503, 'Start Practice Room with Codex enabled to generate cases.');
 
     const { title, statement, inputFormat, outputFormat, constraints, classSignature } = problem;
     const signature = problem.signature && {
@@ -150,17 +125,16 @@ export function registerEditorTestGeneration(
         added.push(...batch);
       }
     } catch (error) {
-      return reply.code(502).send({
-        message: error instanceof ImportAgentError ? error.message : 'Codex could not generate distinct, valid cases. Try a smaller batch.',
-      });
+      if (error instanceof ImportAgentError) throw new ProviderError(error.message);
+      throw new ProviderError('Codex could not generate distinct, valid cases. Try a smaller batch.');
     } finally {
       pending.delete(id);
     }
 
     const current = findProblem(id);
-    if (!current) return reply.code(404).send({ message: 'Problem not found.' });
+    if (!current) throw new NotFoundError('Problem not found.');
     if (!store.addGeneratedExamples(id, added)) {
-      return reply.code(409).send({ message: 'The test cases changed during generation. Refresh the exercise and try again.' });
+      throw new ConflictError('The test cases changed during generation. Refresh the exercise and try again.');
     }
     return { ...caseState(findProblem(id) ?? current), added: added.length };
   });

@@ -1,6 +1,6 @@
 import { CodexBridgeError, connectCodex } from './codex-connection.ts';
 import type { ImportModel } from '../import-domain.ts';
-import { InvalidImport } from './import-draft.ts';
+import { InvalidImport } from './validation.ts';
 
 export interface ImportAgent {
   provider: string;
