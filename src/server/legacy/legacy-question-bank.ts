@@ -2,8 +2,8 @@ import { existsSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { isDeepStrictEqual } from 'node:util';
-import type { QuestionFile } from './question-bank.ts';
-import type { SeedProblem } from './problems.ts';
+import type { QuestionFile } from '../question-bank.ts';
+import type { SeedProblem } from '../problems.ts';
 
 export function legacyQuestions(databasePath: string, embedded?: DatabaseSync): QuestionFile[] {
   const records = new Map<string, QuestionFile>();

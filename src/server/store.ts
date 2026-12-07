@@ -3,7 +3,7 @@ import type { Example } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
 import { openQuestionBank, questionDirectory } from './question-bank.ts';
-import { convertLegacySeedCase } from './legacy-seed-cases.ts';
+import { convertLegacySeedCase } from './legacy/legacy-seed-cases.ts';
 import { migrate } from './migrations.ts';
 import { prepareCodebaseStore } from './codebase-store.ts';
 import { findProblem, problems } from './problems.ts';

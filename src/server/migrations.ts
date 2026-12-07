@@ -1,7 +1,7 @@
 import type { DatabaseSync } from 'node:sqlite';
 import { relocateLegacyQuestionFiles } from './question-bank.ts';
 import type { openQuestionBank } from './question-bank.ts';
-import { legacyQuestions } from './legacy-question-bank.ts';
+import { legacyQuestions } from './legacy/legacy-question-bank.ts';
 
 type Migration = (db: DatabaseSync, path: string, bank: ReturnType<typeof openQuestionBank>, originalVersion: number) => void;
 
