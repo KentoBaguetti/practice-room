@@ -103,3 +103,20 @@ test('the codebase route validates and passes through an individual test ID', as
   assert.deepEqual(selected.json().tests, []);
   assert.deepEqual(passedIds, [undefined, testId]);
 });
+
+test('Python discovery accepts a configured relative directory and rejects paths outside the project', { skip: missingPython }, () => {
+  function run(directory: string) {
+    return spawnSync('python3', ['-I', '-B', '-u', bootstrap], {
+      input: JSON.stringify({ ...project, discovery: { directory, pattern: 'test_*.py' } }) + '\n',
+      encoding: 'utf8', timeout: 5000,
+    });
+  }
+
+  const valid = run('tests');
+  assert.ok(JSON.parse(valid.stdout).tests.length > 0);
+  for (const directory of ['/tmp', '../tests', 'tests/../tests', '', 'tests\\other']) {
+    const rejected = run(directory);
+    assert.notEqual(rejected.status, 0);
+    assert.match(rejected.stderr, /Expected a project-relative test directory/);
+  }
+});

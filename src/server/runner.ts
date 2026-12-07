@@ -1,4 +1,7 @@
 import { runJob } from './docker-runner.ts';
+import { PYTHON_UNITTEST } from '../codebase-domain.ts';
+import { projectJob } from './project-runners.ts';
+import type { ProjectTestFramework } from './project-runners.ts';
 import type { ClassSignature, FunctionSignature, Language, RunResult, RunStatus } from '../domain.ts';
 import type { ProjectTestFile, RunnerJob, RunnerResult } from './docker-runner.ts';
 
@@ -22,8 +25,8 @@ async function runSandbox(job: RunnerJob): Promise<RunnerResult> {
   }
 }
 
-export function runPythonProject(files: ProjectTestFile[], testId?: string): Promise<RunResult> {
-  return runSandbox({ phase: 'project', language: 'python', files, testId });
+export function runProject(files: ProjectTestFile[], testId?: string, framework: ProjectTestFramework = PYTHON_UNITTEST): Promise<RunResult> {
+  return runSandbox(projectJob(framework, files, testId));
 }
 
 export async function compileCpp(source: string, signature?: FunctionSignature, classSignature?: ClassSignature): Promise<Compilation> {

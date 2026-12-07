@@ -52,7 +52,7 @@ services:
 
   python-image:
     <<: *runner-image
-    image: practice-room-python:0.8
+    image: practice-room-python:0.9
     build:
       context: .
       dockerfile: docker/python.Dockerfile

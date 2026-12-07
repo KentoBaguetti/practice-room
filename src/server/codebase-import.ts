@@ -1,5 +1,6 @@
+import { projectRunnerRegistry } from './project-runners.ts';
 import { randomUUID } from 'node:crypto';
-import { isProjectTestFile } from '../codebase-domain.ts';
+import { PYTHON_UNITTEST } from '../codebase-domain.ts';
 import type { ProblemDifficulty } from '../domain.ts';
 import { problemDifficulties } from '../domain.ts';
 import { parseCompanies } from './import-draft.ts';
@@ -50,7 +51,7 @@ export function createCodebaseAuthoring(store: ReturnType<typeof openStore>, dir
     if (typeof body.aiAssisted !== 'boolean' || typeof body.runTests !== 'boolean') {
       throw new InvalidImport('Choose whether to enable the AI Helper and Python tests.');
     }
-    if (body.runTests && !files.some(isProjectTestFile)) {
+    if (body.runTests && !files.some(projectRunnerRegistry[PYTHON_UNITTEST].isTestFile)) {
       throw new InvalidImport('Add a Python unittest file named test_*.py under tests/ to enable the suite.');
     }
     const topics = normalizeTopics(field(body.topics, 'topics', 500, true).split(',').map((topic) => topic.trim()).filter(Boolean));
@@ -65,7 +66,7 @@ export function createCodebaseAuthoring(store: ReturnType<typeof openStore>, dir
       starterProject: {
         directory, revision, aiAssisted: body.aiAssisted,
         ...(entryFile && { entryFile }),
-        ...(body.runTests && { testFramework: 'python-unittest' }),
+        ...(body.runTests && { testFramework: PYTHON_UNITTEST }),
       },
     }, companies);
     return { id };

@@ -1,7 +1,9 @@
+import { projectJob } from './project-runners.ts';
+import type { ProjectTestFramework } from './project-runners.ts';
 import { existsSync, lstatSync, readdirSync, readFileSync, realpathSync } from 'node:fs';
 import { dirname, join, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { isStarterRevision, MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES } from '../codebase-domain.ts';
+import { PYTHON_UNITTEST, isStarterRevision, MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES } from '../codebase-domain.ts';
 import type { StarterProject } from './problems.ts';
 import { InvalidImport } from './validation.ts';
 import { isRelativeProjectPath, questionDirectory, validateStarterProject } from './question-bank.ts';
@@ -63,8 +65,8 @@ export function starterRoot(starterDirectories: string[], project: StarterProjec
 
 export const MAX_STARTER_FILES = 1000;
 
-export function starterFitsProjectLimit(files: { path: string; source: string }[]) {
-  const snapshot = { phase: 'project', language: 'python', files };
+export function starterFitsProjectLimit(files: { path: string; source: string }[], framework: ProjectTestFramework = PYTHON_UNITTEST) {
+  const snapshot = projectJob(framework, files);
   return Buffer.byteLength(JSON.stringify(snapshot)) <= MAX_CODEBASE_PROJECT_BYTES;
 }
 

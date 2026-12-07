@@ -1,3 +1,4 @@
+import { isProjectTestFramework } from './project-runners.ts';
 import type { FastifyInstance } from 'fastify';
 import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { FunctionSignature, Language, Problem, RunBatchResult } from '../domain.ts';
@@ -66,7 +67,7 @@ export function registerProblemRoutes(
           ...(problem.inputFormat && { inputFormat: problem.inputFormat }),
           ...(problem.outputFormat && { outputFormat: problem.outputFormat }),
           ...(problem.constraints.length > 0 && { constraints: problem.constraints }),
-          canRunTests: problem.starterProject.testFramework === 'python-unittest',
+          canRunTests: isProjectTestFramework(problem.starterProject.testFramework),
         },
         attempts: store.codebaseAttempts(problem.id),
       };

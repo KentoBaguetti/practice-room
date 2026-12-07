@@ -3,7 +3,7 @@ import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Language, RunnerAvailability } from '../domain.ts';
-import { compileCpp, runPythonProject, runnerAvailability, runSolution } from './runner.ts';
+import { compileCpp, runProject, runnerAvailability, runSolution } from './runner.ts';
 import { openStore } from './store.ts';
 import { createCodexProvider } from './codex-connection.ts';
 import type { AiProvider } from './codex-connection.ts';
@@ -30,7 +30,7 @@ interface Options {
   interviewAgent?: InterviewAgent | null;
   helperModel?: string;
   run?: typeof runSolution;
-  runProject?: typeof runPythonProject;
+  runProject?: typeof runProject;
   compile?: typeof compileCpp;
   availability?: (language: Language) => Promise<RunnerAvailability>;
 }
@@ -84,7 +84,7 @@ export function createApp(options: Options) {
   registerImportRoutes(app, store, importAgent);
   const testGenerationPending = registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
   const codebaseContext = createCodebaseService(
-    store, findProblem, options.databasePath, options.runProject ?? runPythonProject, importAgent,
+    store, findProblem, options.databasePath, options.runProject ?? runProject, importAgent,
   );
   registerCodebaseRoutes(app, codebaseContext, withRunner);
   const interviewAgent = options.interviewAgent === undefined ? provider : options.interviewAgent;

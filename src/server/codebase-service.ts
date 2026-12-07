@@ -1,16 +1,17 @@
+import { isProjectTestFramework, projectJob } from './project-runners.ts';
 import { fitsText } from './validation.ts';
-import { writeTextAtomically } from './fs-utils.ts';
+import { recoverDeletion, writeTextAtomically } from './fs-utils.ts';
 import { randomUUID } from 'node:crypto';
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync,
+  copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES } from '../codebase-domain.ts';
+import { MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES, PYTHON_UNITTEST } from '../codebase-domain.ts';
 import type { CodebaseAttempt, CodebaseChange } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
-import type { runPythonProject } from './runner.ts';
+import type { runProject as executeProject } from './runner.ts';
 import { isRelativeProjectPath } from './question-bank.ts';
-import { codebaseAttemptsDirectory, projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
+import { codebaseAttemptsDirectory, isPortableStarterPath, isStarterText, MAX_STARTER_FILES, projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
 import type { openStore } from './store.ts';
 import { ConflictError, NotFoundError, RouteError, ValidationError } from './errors.ts';
 import { createCodebaseAuthoring } from './codebase-import.ts';
@@ -73,7 +74,7 @@ export function createCodebaseService(
   store: ReturnType<typeof openStore>,
   findProblem: (id: string) => SeedProblem | undefined,
   databasePath: string,
-  runProject: typeof runPythonProject,
+  runProject: typeof executeProject,
   agent: ImportAgent | null,
 ) {
   const attemptsRoot = codebaseAttemptsDirectory(databasePath);
@@ -141,16 +142,17 @@ export function createCodebaseService(
 
   function prepareTestRun(id: string, attemptId: string, testId: unknown) {
     const { root, project } = requireAttempt(id, attemptId);
-    if (project.testFramework !== 'python-unittest') {
+    const { testFramework } = project;
+    if (!isProjectTestFramework(testFramework)) {
       throw new RouteError(422, 'This project has no configured test suite.');
     }
     if (testId !== undefined && (typeof testId !== 'string' || !testId.trim() ||
       testId.length > 1024 || /[\x00-\x1f\x7f]/.test(testId))) {
       throw new ValidationError('Choose a valid test from the last run.');
     }
-    return () => {
+    return async () => {
       const files: Parameters<typeof runProject>[0] = [];
-      let bytes = Buffer.byteLength(JSON.stringify({ phase: 'project', language: 'python', files: [], testId }));
+      let bytes = Buffer.byteLength(JSON.stringify(projectJob(testFramework, [], testId)));
       for (const path of projectFiles(root).sort()) {
         const file = visibleFile(root, path);
         if (!file) throw new ConflictError('A project file changed. Try running tests again.');
@@ -163,7 +165,8 @@ export function createCodebaseService(
         if (bytes > MAX_CODEBASE_PROJECT_BYTES) throw new RouteError(413, 'The project test snapshot exceeds 1 MiB.');
         files.push(entry);
       }
-      return runProject(files, testId);
+      const result = await runProject(files, testId, testFramework);
+      return result;
     };
   }
 

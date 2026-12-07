@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import type { FormEvent, ReactNode } from 'react';
-import { isProjectTestFile } from '../codebase-domain.ts';
+import { isProjectTestFile, PYTHON_UNITTEST } from '../codebase-domain.ts';
 import { problemDifficulties } from '../domain.ts';
 import type { CodebaseBundle } from '../server/codebase-bundle.ts';
 import { api, errorText } from './api.ts';
@@ -128,7 +128,7 @@ export function CodebaseImport({ openProblem, formatControl }: {
               ...question, ...metadata, topics: topics.split(',').map((topic) => topic.trim()).filter(Boolean),
               starterProject: {
                 ...question.starterProject, entryFile: entryFile || undefined, aiAssisted,
-                testFramework: runTests ? 'python-unittest' : undefined,
+                testFramework: runTests ? PYTHON_UNITTEST : undefined,
               },
             },
           },
