@@ -3,8 +3,9 @@ import { mkdirSync, mkdtempSync, rmSync, symlinkSync, writeFileSync } from 'node
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { test } from 'node:test';
-import type { CodebaseAttempt, CodebaseWorkspace, ProblemSummary } from '../../src/domain.ts';
-import type { ProjectTestFile } from '../../src/server/runner-worker.ts';
+import { DatabaseSync } from 'node:sqlite';
+import type { CodebaseAttempt, CodebaseWorkspace, ProblemSummary, RunStatus } from '../../src/domain.ts';
+import type { ProjectTestFile } from '../../src/server/docker-runner.ts';
 import { createApp } from '../../src/server/app.ts';
 
 test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
@@ -106,5 +107,105 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     assert.equal(existingFile.json().source, '# edited');
   } finally {
     await reopened.close();
+  }
+});
+
+test('edits an attempt file tree and persists project test history across restarts', async () => {
+  const data = mkdtempSync(join(tmpdir(), 'practice-codebase-history-'));
+  let forcedStatus: RunStatus | undefined;
+  const options = {
+    databasePath: join(data, 'practice.sqlite'), importAgent: null, interviewAgent: null,
+    async runProject(files: ProjectTestFile[]) {
+      const passed = files.some(({ path }) => path === 'new/helpers.py');
+      return {
+        status: forcedStatus ?? (passed ? 'completed' : 'runtime_error'),
+        stdout: '', stderr: '', durationMs: 1,
+        tests: forcedStatus ? [] : [{ id: 'test_example', status: passed ? 'passed' as const : 'failed' as const }],
+      };
+    },
+  };
+  let app = createApp(options).app;
+  const headers = { host: '127.0.0.1:4174', origin: 'http://127.0.0.1:4174' };
+  const problem = '/api/problems/duplicate-notifications';
+  try {
+    const started = await app.inject({ method: 'POST', url: problem + '/codebase/attempts', headers });
+    assert.equal(started.statusCode, 201, started.body);
+    const id = started.json().id as string;
+    const url = problem + '/codebase/attempts/' + id;
+    const progress = async () => (await app.inject({ url: problem, headers })).json().problem.progress;
+    const file = (path: string) => url + '/file?path=' + encodeURIComponent(path);
+    const save = (path: string, source: string) => app.inject({ method: 'PUT', url: file(path), headers, payload: { source } });
+    const run = (testId?: string) => app.inject({
+      method: 'POST', url: url + '/run-tests', headers, payload: testId ? { testId } : {},
+    });
+    assert.equal(await progress(), 'In progress');
+    forcedStatus = 'runner_error';
+    assert.equal((await run()).json().status, 'runner_error');
+    assert.equal(await progress(), 'In progress');
+    forcedStatus = 'timeout';
+    assert.equal((await run()).json().status, 'timeout');
+    assert.equal(await progress(), 'Attempted');
+    forcedStatus = 'output_limit';
+    assert.equal((await run()).json().status, 'output_limit');
+    forcedStatus = undefined;
+    assert.equal((await run()).json().status, 'runtime_error');
+    assert.equal(await progress(), 'Attempted');
+    const outside = join(data, 'outside');
+    mkdirSync(outside);
+    symlinkSync(outside, join(data, 'codebase-attempts', id, 'linked'));
+    assert.equal((await save('linked/blocked.py', 'pass')).statusCode, 404);
+    assert.equal((await save('new/large.py', 'x'.repeat(65537))).statusCode, 400);
+    for (let i = 0; i < 15; i++) {
+      assert.equal((await save('bulk/' + i + '.txt', 'x'.repeat(65536))).statusCode, 200);
+    }
+    assert.equal((await save('bulk/overflow.txt', 'x'.repeat(65536))).statusCode, 413);
+    assert.equal((await app.inject({ url: file('bulk/overflow.txt'), headers })).statusCode, 404);
+    for (let i = 0; i < 15; i++) {
+      assert.equal((await app.inject({ method: 'DELETE', url: file('bulk/' + i + '.txt'), headers })).statusCode, 200);
+    }
+    assert.equal((await save('new/helpers.py', 'pass\n')).statusCode, 200);
+    assert.deepEqual((await app.inject({ url: url + '/changes', headers })).json().changes,
+      [{ path: 'new/helpers.py', status: 'added' }]);
+    assert.equal((await save('NEW/other.py', 'pass')).statusCode, 409);
+    assert.equal((await save('new/HELPERS.py', 'pass')).statusCode, 409);
+    assert.equal((await save('new/café.py', 'pass')).statusCode, 200);
+    assert.equal((await save('new/café.py', 'pass')).statusCode, 409);
+    assert.equal((await app.inject({ method: 'DELETE', url: file('new/café.py'), headers })).statusCode, 200);
+    const legacy = join(data, 'codebase-attempts', id, 'legacy.txt');
+    writeFileSync(legacy, Buffer.alloc(1024 * 1024 + 1));
+    assert.equal((await save('new/helpers.py', 'pass')).statusCode, 200);
+    assert.equal((await save('legacy.txt', 'fixed')).statusCode, 200);
+    assert.equal((await app.inject({ method: 'DELETE', url: file('legacy.txt'), headers })).statusCode, 200);
+    assert.equal((await run('test_example')).json().status, 'completed');
+    assert.equal(await progress(), 'Attempted');
+    assert.equal((await run()).json().status, 'completed');
+    assert.equal(await progress(), 'Solved');
+
+    assert.equal((await app.inject({ method: 'DELETE', url: file('new/helpers.py'), headers })).statusCode, 200);
+    assert.equal((await app.inject({ url: file('new/helpers.py'), headers })).statusCode, 404);
+    assert.equal((await save('NEW', 'replacement')).statusCode, 200);
+    assert.equal((await app.inject({ method: 'DELETE', url: file('NEW'), headers })).statusCode, 200);
+    assert.equal((await app.inject({ method: 'DELETE', url: file('notifications/worker.py'), headers })).statusCode, 200);
+    assert.deepEqual((await app.inject({ url: url + '/changes', headers })).json().changes,
+      [{ path: 'notifications/worker.py', status: 'deleted' }]);
+
+    await app.close();
+    app = createApp(options).app;
+    assert.equal(await progress(), 'Solved');
+    const history = (await app.inject({ url: url + '/test-runs', headers })).json().runs;
+    assert.deepEqual(history.map(({ testId, verdict }: { testId: string | null; verdict: string }) => [testId, verdict]),
+      [[null, 'passed'], ['test_example', 'passed'], [null, 'failed'], [null, 'failed'], [null, 'failed'], [null, 'incomplete']]);
+    assert.equal(history[0].result.tests[0].status, 'passed');
+    assert.equal((await app.inject({ method: 'DELETE', url: problem, headers })).statusCode, 200);
+    assert.equal((await app.inject({ url: url + '/test-runs', headers })).statusCode, 404);
+    const db = new DatabaseSync(options.databasePath);
+    try {
+      assert.equal(db.prepare('SELECT COUNT(*) AS count FROM codebase_test_runs').get()?.count, 0);
+    } finally {
+      db.close();
+    }
+  } finally {
+    await app.close();
+    rmSync(data, { recursive: true, force: true });
   }
 });

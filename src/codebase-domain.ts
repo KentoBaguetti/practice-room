@@ -1,3 +1,4 @@
+export const PYTHON_UNITTEST = 'python-unittest';
 export const MAX_CODEBASE_FILE_BYTES = 64 * 1024;
 export const MAX_CODEBASE_PROJECT_BYTES = 1024 * 1024;
 

@@ -217,7 +217,15 @@ def run_project(job, output):
 
         os.chdir(root)
         sys.path.insert(0, str(root))
-        suite = unittest.defaultTestLoader.discover("tests") if (root / "tests").is_dir() else unittest.TestSuite()
+        discovery = job.get("discovery", {})
+        start = discovery.get("directory", "tests")
+        pattern = discovery.get("pattern", "test_*.py")
+        if not isinstance(start, str) or not start or "\\" in start or "\x00" in start:
+            raise ValueError("Expected a project-relative test directory")
+        relative_start = PurePosixPath(start)
+        if relative_start.is_absolute() or ".." in relative_start.parts or not relative_start.parts:
+            raise ValueError("Expected a project-relative test directory")
+        suite = unittest.defaultTestLoader.discover(start, pattern=pattern) if (root / start).is_dir() else unittest.TestSuite()
         tests = list(discovered_tests(suite))
         if not tests:
             write_project_report(output, message="No tests were discovered.")

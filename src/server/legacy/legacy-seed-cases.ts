@@ -1,6 +1,6 @@
-import type { Example } from '../domain.ts';
-import { matchesType, validArguments } from './function-values.ts';
-import type { SeedProblem } from './problems.ts';
+import type { Example } from '../../domain.ts';
+import { matchesType, validArguments } from '../function-values.ts';
+import type { SeedProblem } from '../problems.ts';
 
 export function convertLegacySeedCase(problem: SeedProblem, example: Example): Example {
   const { signature } = problem;

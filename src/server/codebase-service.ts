@@ -1,16 +1,17 @@
+import { isProjectTestFramework, projectJob } from './project-runners.ts';
 import { fitsText } from './validation.ts';
-import { writeTextAtomically } from './fs-utils.ts';
+import { recoverDeletion, writeTextAtomically } from './fs-utils.ts';
 import { randomUUID } from 'node:crypto';
 import {
-  copyFileSync, existsSync, lstatSync, mkdirSync, readFileSync, realpathSync, rmSync,
+  copyFileSync, existsSync, lstatSync, mkdirSync, readdirSync, readFileSync, realpathSync, rmdirSync, rmSync, unlinkSync,
 } from 'node:fs';
 import { dirname, join } from 'node:path';
-import { MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES } from '../codebase-domain.ts';
+import { MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES, PYTHON_UNITTEST } from '../codebase-domain.ts';
 import type { CodebaseAttempt, CodebaseChange } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
-import type { runPythonProject } from './runner.ts';
+import type { runProject as executeProject } from './runner.ts';
 import { isRelativeProjectPath } from './question-bank.ts';
-import { codebaseAttemptsDirectory, projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
+import { codebaseAttemptsDirectory, isPortableStarterPath, isStarterText, MAX_STARTER_FILES, projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
 import type { openStore } from './store.ts';
 import { ConflictError, NotFoundError, RouteError, ValidationError } from './errors.ts';
 import { createCodebaseAuthoring } from './codebase-import.ts';
@@ -73,7 +74,7 @@ export function createCodebaseService(
   store: ReturnType<typeof openStore>,
   findProblem: (id: string) => SeedProblem | undefined,
   databasePath: string,
-  runProject: typeof runPythonProject,
+  runProject: typeof executeProject,
   agent: ImportAgent | null,
 ) {
   const attemptsRoot = codebaseAttemptsDirectory(databasePath);
@@ -141,16 +142,17 @@ export function createCodebaseService(
 
   function prepareTestRun(id: string, attemptId: string, testId: unknown) {
     const { root, project } = requireAttempt(id, attemptId);
-    if (project.testFramework !== 'python-unittest') {
+    const { testFramework } = project;
+    if (!isProjectTestFramework(testFramework)) {
       throw new RouteError(422, 'This project has no configured test suite.');
     }
     if (testId !== undefined && (typeof testId !== 'string' || !testId.trim() ||
       testId.length > 1024 || /[\x00-\x1f\x7f]/.test(testId))) {
       throw new ValidationError('Choose a valid test from the last run.');
     }
-    return () => {
+    return async () => {
       const files: Parameters<typeof runProject>[0] = [];
-      let bytes = Buffer.byteLength(JSON.stringify({ phase: 'project', language: 'python', files: [], testId }));
+      let bytes = Buffer.byteLength(JSON.stringify(projectJob(testFramework, [], testId)));
       for (const path of projectFiles(root).sort()) {
         const file = visibleFile(root, path);
         if (!file) throw new ConflictError('A project file changed. Try running tests again.');
@@ -163,7 +165,9 @@ export function createCodebaseService(
         if (bytes > MAX_CODEBASE_PROJECT_BYTES) throw new RouteError(413, 'The project test snapshot exceeds 1 MiB.');
         files.push(entry);
       }
-      return runProject(files, testId);
+      const result = await runProject(files, testId, testFramework);
+      store.recordCodebaseRun(attemptId, testId, result);
+      return result;
     };
   }
 
@@ -215,13 +219,85 @@ export function createCodebaseService(
     return { source: readFileSync(requireFile(id, attemptId, path), 'utf8') };
   }
 
-  function saveFile(id: string, attemptId: string, path: unknown, source: unknown) {
-    const file = requireFile(id, attemptId, path);
-    if (!fitsText(source, MAX_CODEBASE_FILE_BYTES)) {
-      throw new ValidationError('Save a text file up to 64 KiB.');
+  function writableFile(root: string, path: string) {
+    const segments = path.split('/');
+    const comparable = (name: string) => name.normalize('NFC').toLowerCase();
+    let parent = root;
+    for (const [index, segment] of segments.entries()) {
+      const entries = readdirSync(parent);
+      if (entries.some((name) => name !== segment && comparable(name) === comparable(segment))) {
+        throw new ConflictError('A project path differs only by case or Unicode normalization.');
+      }
+      if (!entries.includes(segment)) break;
+      const candidate = join(parent, segment);
+      const stat = lstatSync(candidate, { throwIfNoEntry: false });
+      if (!stat || (index === segments.length - 1 ? !stat.isFile() : !stat.isDirectory()) ||
+        realpathSync(candidate) !== candidate) {
+        throw new NotFoundError('Project file not found.');
+      }
+      parent = candidate;
     }
-    writeTextAtomically(file, source, true);
+    return join(root, path);
+  }
+
+  function saveFile(id: string, attemptId: string, path: unknown, source: unknown) {
+    const { root, project } = requireAttempt(id, attemptId);
+    if (typeof path !== 'string' || !isPortableStarterPath(path)) throw new NotFoundError('Project file not found.');
+    if (!fitsText(source, MAX_CODEBASE_FILE_BYTES) || !isStarterText(source)) {
+      throw new ValidationError('Save a UTF-8 text file up to 64 KiB without NUL bytes.');
+    }
+    const destination = writableFile(root, path);
+    const paths = projectFiles(root);
+    const existing = paths.includes(path);
+    const framework = project.testFramework ?? PYTHON_UNITTEST;
+    const overhead = Buffer.byteLength(JSON.stringify(projectJob(framework, [])));
+    const entryBytes = (path: string, source: string) => Buffer.byteLength(JSON.stringify({ path, source }));
+    const nextBytes = entryBytes(path, source);
+    let bytes = overhead + nextBytes + paths.length - Number(existing);
+    let previousBytes = 0;
+    for (const currentPath of paths) {
+      const file = join(root, currentPath);
+      const stat = lstatSync(file, { throwIfNoEntry: false });
+      if (!stat?.isFile() || realpathSync(file) !== file) throw new ConflictError('A project file changed. Try saving again.');
+      const size = stat.size;
+      // Large legacy files already exceed the budget. Avoid reading them just to estimate their contribution.
+      const currentBytes = size > MAX_CODEBASE_PROJECT_BYTES
+        ? size : entryBytes(currentPath, readFileSync(file, 'utf8'));
+      if (currentPath === path) previousBytes = currentBytes;
+      else bytes += currentBytes;
+    }
+    // Existing attempts over the current limits can still be edited without growing them.
+    if ((!existing && paths.length >= MAX_STARTER_FILES) ||
+      (bytes > MAX_CODEBASE_PROJECT_BYTES && (!existing || nextBytes > previousBytes))) {
+      throw new RouteError(413, 'Keep the project under 1 MiB and at most ' + MAX_STARTER_FILES + ' files.');
+    }
+    mkdirSync(dirname(destination), { recursive: true });
+    writeTextAtomically(destination, source, true);
     return { saved: true };
+  }
+
+  function deleteFile(id: string, attemptId: string, path: unknown) {
+    const { root } = requireAttempt(id, attemptId);
+    const file = visibleFile(root, path);
+    if (!file) throw new NotFoundError('Project file not found.');
+    unlinkSync(file);
+    recoverDeletion(() => {
+      for (let parent = dirname(file); parent !== root; parent = dirname(parent)) {
+        try {
+          rmdirSync(parent);
+        } catch (error) {
+          const code = (error as NodeJS.ErrnoException).code;
+          if (code === 'ENOTEMPTY' || code === 'EEXIST') break;
+          if (code !== 'ENOENT') throw error;
+        }
+      }
+    }, 'prune empty directories in attempt ' + attemptId);
+    return { deleted: true };
+  }
+
+  function testRuns(id: string, attemptId: string) {
+    requireAttempt(id, attemptId);
+    return { runs: store.codebaseRuns(attemptId) };
   }
 
   function attemptSnapshot(found: NonNullable<ReturnType<typeof findAttempt>>) {
@@ -237,7 +313,7 @@ export function createCodebaseService(
   }
 
   return {
-    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, changes, diff, readFile, saveFile,
+    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, changes, diff, readFile, saveFile, deleteFile, testRuns,
     helper({ id, attempt: attemptId }: { id: string; attempt?: string }) {
       const found = attemptId && findAttempt(id, attemptId);
       if (!found || found.project.aiAssisted !== true) return;

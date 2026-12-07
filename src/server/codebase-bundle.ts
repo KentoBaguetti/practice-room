@@ -1,7 +1,8 @@
+import { isProjectTestFramework, projectRunnerRegistry } from './project-runners.ts';
 import { randomUUID } from 'node:crypto';
 import { mkdirSync, mkdtempSync, realpathSync, rmSync, writeFileSync } from 'node:fs';
 import { basename, dirname, join } from 'node:path';
-import { isProjectTestFile, isStarterRevision, MAX_CODEBASE_FILE_BYTES } from '../codebase-domain.ts';
+import { PYTHON_UNITTEST, isStarterRevision, MAX_CODEBASE_FILE_BYTES } from '../codebase-domain.ts';
 import { normalizeTopics } from '../problem-topics.ts';
 import { problemDifficulties } from '../domain.ts';
 import { parseCompanies } from './import-draft.ts';
@@ -51,7 +52,7 @@ function parseQuestion(value: unknown): BundleQuestion {
     throw new InvalidImport('The bundle contains an invalid starter directory, revision, or opening file.');
   }
   if ((starter.aiAssisted !== undefined && typeof starter.aiAssisted !== 'boolean') ||
-    (starter.testFramework !== undefined && starter.testFramework !== 'python-unittest')) {
+    (starter.testFramework !== undefined && !isProjectTestFramework(starter.testFramework))) {
     throw new InvalidImport('The bundle contains invalid AI Helper or test settings.');
   }
   return {
@@ -107,10 +108,11 @@ function parseFiles(value: unknown, starter: StarterProject): BundleFile[] {
   if (starter.entryFile && !result.some(({ path }) => path === starter.entryFile)) {
     throw new InvalidImport('The bundle is missing its opening file.');
   }
-  if (starter.testFramework && !result.some(({ path }) => isProjectTestFile(path))) {
+  const runner = starter.testFramework && projectRunnerRegistry[starter.testFramework];
+  if (runner && !result.some(({ path }) => runner.isTestFile(path))) {
     throw new InvalidImport('The bundle is missing its Python unittest files.');
   }
-  if (!starterFitsProjectLimit(result)) {
+  if (!starterFitsProjectLimit(result, starter.testFramework)) {
     throw new InvalidImport('Keep the starter project under 1 MiB including file paths.');
   }
   return result;
@@ -126,7 +128,7 @@ export function codebaseBundleFromAgent(value: unknown, includeTests: boolean, a
       directory: id, revision: 'v1',
       entryFile: textField(draft.entryFile, 'an opening file', 512, true),
       ...(aiAssisted !== undefined && { aiAssisted }),
-      ...(includeTests && { testFramework: 'python-unittest' }),
+      ...(includeTests && { testFramework: PYTHON_UNITTEST }),
     },
   });
   if (!Array.isArray(output.files) || output.files.length > 16) {

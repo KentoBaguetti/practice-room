@@ -1,3 +1,5 @@
+import { PYTHON_UNITTEST } from '../codebase-domain.ts';
+import type { ProjectTestFramework } from './project-runners.ts';
 import { solutionStarters } from './solution-starters.ts';
 import type { ClassSequence, Example, FunctionSignature, Language, Problem } from '../domain.ts';
 
@@ -8,7 +10,7 @@ export interface StarterProject {
   /** Optional file to open, relative to the project directory. */
   entryFile?: string;
   aiAssisted?: boolean;
-  testFramework?: 'python-unittest';
+  testFramework?: ProjectTestFramework;
 }
 
 export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'caseCount' | 'unapprovedGeneratedCount' | 'supportedLanguages'> {
@@ -54,7 +56,7 @@ export const problems: SeedProblem[] = [
       revision: 'v1',
       entryFile: 'notifications/worker.py',
       aiAssisted: true,
-      testFramework: 'python-unittest',
+      testFramework: PYTHON_UNITTEST,
     },
   },
   {

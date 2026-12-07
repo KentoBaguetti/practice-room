@@ -1,3 +1,4 @@
+import { isProjectTestFramework } from './project-runners.ts';
 import { linkSync, lstatSync, mkdirSync, readdirSync, readFileSync, unlinkSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { isDeepStrictEqual } from 'node:util';
@@ -82,7 +83,7 @@ function validProblem(problem: unknown, id: string) {
     if (!isRecord(starterProject) || typeof starterProject.directory !== 'string' || typeof starterProject.revision !== 'string' ||
       (starterProject.entryFile !== undefined && typeof starterProject.entryFile !== 'string') ||
       (starterProject.aiAssisted !== undefined && typeof starterProject.aiAssisted !== 'boolean') ||
-      (starterProject.testFramework !== undefined && starterProject.testFramework !== 'python-unittest')) return false;
+      (starterProject.testFramework !== undefined && !isProjectTestFramework(starterProject.testFramework))) return false;
     validateStarterProject(starterProject as unknown as StarterProject);
   }
   return true;

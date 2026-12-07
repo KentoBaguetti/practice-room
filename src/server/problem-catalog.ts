@@ -40,6 +40,11 @@ export function createProblemCatalog(store: ReturnType<typeof openStore>) {
     };
   }
 
+  function progressFor(id: string, codebase: boolean): ProblemSummary['progress'] {
+    const progress = store.progress(id);
+    return progress === 'Unattempted' && codebase && store.codebaseAttempts(id).length ? 'In progress' : progress;
+  }
+
   function summary(problem: SeedProblem): ProblemSummary {
     const { id, title, difficulty, topics } = problem;
     const supported = availableLanguages(problem);
@@ -47,7 +52,7 @@ export function createProblemCatalog(store: ReturnType<typeof openStore>) {
       : problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
     return {
       id, title, difficulty, topics: normalizeTopics(topics), companies: store.companies(id), format,
-      progress: problem.starterProject && store.codebaseAttempts(id).length ? 'In progress' : store.progress(id),
+      progress: progressFor(id, Boolean(problem.starterProject)),
       ...(problem.starterProject?.aiAssisted === true && { aiAssisted: true }),
       ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),
     };

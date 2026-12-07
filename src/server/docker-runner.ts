@@ -1,12 +1,14 @@
 import { spawn } from 'node:child_process';
 import { randomUUID } from 'node:crypto';
 import { performance } from 'node:perf_hooks';
-import { parentPort, workerData } from 'node:worker_threads';
+import { PYTHON_UNITTEST } from '../codebase-domain.ts';
+import { projectRunnerRegistry } from './project-runners.ts';
+import type { ProjectTestFramework } from './project-runners.ts';
 import { cppClassBinding, javascriptClassBinding, languages } from '../domain.ts';
 import type { ClassSignature, FunctionSignature, Language, ProjectTestCaseResult, RunResult, RunnerAvailability } from '../domain.ts';
 
 const images: Record<Language, string> = {
-  python: 'practice-room-python:0.8',
+  python: projectRunnerRegistry[PYTHON_UNITTEST].image,
   javascript: 'practice-room-javascript:0.6',
   cpp: 'practice-room-cpp:0.6',
 };
@@ -14,7 +16,6 @@ const OUTPUT_LIMIT = 64 * 1024;
 const ARTIFACT_LIMIT = 1024 * 1024;
 const COMPILE_TIMEOUT = 15_000;
 const RUN_TIMEOUT = 3000;
-const PROJECT_TIMEOUT = 8000;
 
 export interface ProjectTestFile {
   path: string;
@@ -78,13 +79,13 @@ export async function runnerAvailability(language: Language): Promise<RunnerAvai
 }
 
 export type RunnerJob = (
-  | { phase: 'project'; language: 'python'; files: ProjectTestFile[]; testId?: string }
+  | { phase: 'project'; language: Language; framework: ProjectTestFramework; discovery: { directory: string; pattern: string }; files: ProjectTestFile[]; testId?: string }
   | { phase: 'compile'; language: 'cpp'; source: string }
   | { phase: 'run'; language: 'cpp'; executable: string; input: string }
   | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
 ) & { signature?: FunctionSignature; classSignature?: ClassSignature };
 
-export interface WorkerResult extends RunResult {
+export interface RunnerResult extends RunResult {
   executable?: string;
 }
 
@@ -102,11 +103,12 @@ function projectReport(output: string): { tests: ProjectTestCaseResult[]; messag
   }
 }
 
-async function runJob(job: RunnerJob): Promise<WorkerResult> {
+export async function runJob(job: RunnerJob): Promise<RunnerResult> {
   const { language, signature, classSignature } = job;
   const compiling = job.phase === 'compile';
   const project = job.phase === 'project';
-  const memory = compiling ? '512m' : '256m';
+  const config = project ? projectRunnerRegistry[job.framework] : undefined;
+  const memory = config?.memory ?? (compiling ? '512m' : '256m');
   const scratch = language === 'cpp' ? 'exec,nosuid,nodev,size=16m' : 'noexec,nosuid,nodev,size=16m';
   const label = languages[language].label;
   const name = 'practice-room-' + randomUUID();
@@ -122,7 +124,7 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
       '--cap-drop', 'ALL', '--security-opt', 'no-new-privileges:true', '--pids-limit', '32',
       '--cpus', '1', '--memory', memory, '--memory-swap', memory, '--log-driver', 'none',
       '--tmpfs', '/tmp:rw,' + scratch + ',mode=1777',
-      images[language],
+      config?.image ?? images[language],
     ], 6000);
     if (created.code !== 0 || created.failure) {
       return result('runner_error', '', '', 'The Docker sandbox could not be created. Check that Docker and the ' + label + ' image are ready.');
@@ -132,7 +134,7 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
     const payload = compiling
       ? { ...job, artifactLimit: ARTIFACT_LIMIT, classBinding: classSignature && cppClassBinding(classSignature) }
       : { ...job, entrypoint: signature?.name, classBinding };
-    const timeout = compiling ? COMPILE_TIMEOUT : project ? PROJECT_TIMEOUT : RUN_TIMEOUT;
+    const timeout = compiling ? COMPILE_TIMEOUT : config?.timeoutMs ?? RUN_TIMEOUT;
     const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : project ? OUTPUT_LIMIT : undefined;
     const ran = await docker(['start', '--attach', '--interactive', name], timeout, JSON.stringify(payload) + '\n', stdoutLimit);
     const stdout = compiling || project ? '' : ran.stdout;
@@ -187,12 +189,4 @@ async function runJob(job: RunnerJob): Promise<WorkerResult> {
   } finally {
     await docker(['rm', '--force', name], 3000);
   }
-}
-
-if (parentPort) {
-  const port = parentPort;
-  runJob(workerData as RunnerJob).then(
-    (result) => port.postMessage(result),
-    () => port.postMessage({ status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message: 'The solution runner failed.' }),
-  );
 }

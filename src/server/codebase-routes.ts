@@ -29,6 +29,11 @@ export function registerCodebaseRoutes(
   app.put<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query, body }) =>
     codebase.saveFile(id, attempt, query.path, body?.source));
 
+  app.delete<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query }) =>
+    codebase.deleteFile(id, attempt, query.path));
+  app.get<AttemptRoute>(endpoint + '/:attempt/test-runs', async ({ params: { id, attempt } }) =>
+    codebase.testRuns(id, attempt));
+
   app.post('/api/import/codebase/preview', async ({ body }) => codebase.inspectStarter(body));
   app.post('/api/import/codebase', async ({ body }, reply) => reply.code(201).send(codebase.importStarter(body)));
   app.post('/api/import/codebase/generate', async ({ body }) => codebase.generateStarter(body));

@@ -3,7 +3,7 @@ import type { Example } from '../domain.ts';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
 import { openQuestionBank, questionDirectory } from './question-bank.ts';
-import { convertLegacySeedCase } from './legacy-seed-cases.ts';
+import { convertLegacySeedCase } from './legacy/legacy-seed-cases.ts';
 import { migrate } from './migrations.ts';
 import { prepareCodebaseStore } from './codebase-store.ts';
 import { findProblem, problems } from './problems.ts';
@@ -57,6 +57,8 @@ export function openStore(path: string) {
   return {
     interviews,
     codebaseAttempts: codebases.list,
+    codebaseRuns: codebases.runs,
+    recordCodebaseRun: codebases.recordRun,
     addCodebaseAttempt: codebases.add,
     addProblem(problem: SeedProblem, companies: string[] = []) {
       bank.write({ version: 1, id: problem.id, problem, companies, createdAt: now() });
@@ -149,6 +151,9 @@ export function openStore(path: string) {
       saveDraft.run(id, converted ? 'function:' + language : language, source, now());
     },
     progress(id: string): ProblemProgress {
+      const projectProgress = codebases.progress(id);
+      if (projectProgress === 2) return 'Solved';
+      if (projectProgress === 1) return 'Attempted';
       if (accepted.get(id)) return 'Solved';
       if (attempted.get(id)) return 'Attempted';
       if (hasDraft.get(id)) return 'In progress';
