@@ -1,8 +1,13 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { matchesLibraryFilters } from '../../src/client/library-filters.ts';
+import { emptyFilters, matchesLibraryFilters, mostRecentPractice, quickPractice } from '../../src/client/library-filters.ts';
 import { normalizeTopics, topicKey } from '../../src/problem-topics.ts';
 import type { ProblemSummary } from '../../src/domain.ts';
+
+const sample: ProblemSummary = {
+  id: 'two-sum', title: 'Two Sum', difficulty: 'Easy', companies: ['Amazon'],
+  topics: ['Arrays', 'Hash maps'], progress: 'Unattempted', format: 'function',
+};
 
 const examples = [
   { format: 'stdio' },
@@ -14,8 +19,7 @@ const examples = [
 ] satisfies Pick<ProblemSummary, 'format' | 'aiAssisted'>[];
 
 test('question families cover both algorithm formats and distinguish assisted codebase problems', () => {
-  const filters = { topic: '', progress: '' };
-  const problems = examples.map((example) => ({ ...example, topics: [], progress: 'Unattempted' as const }));
+  const problems = examples.map((example) => ({ ...sample, ...example }));
 
   for (const [family, expected] of [
     ['', [0, 1, 2, 3, 4, 5]],
@@ -24,15 +28,15 @@ test('question families cover both algorithm formats and distinguish assisted co
     ['codebase', [3, 4, 5]],
     ['ai-assisted', [5]],
   ] as const) {
-    assert.deepEqual(problems.filter((problem) => matchesLibraryFilters(problem, { ...filters, family })),
+    assert.deepEqual(problems.filter((problem) => matchesLibraryFilters(problem, { ...emptyFilters, family })),
       expected.map((index) => problems[index]), family);
   }
 });
 
 test('family, topic, and progress must all match when selected', () => {
   const problem = { format: 'class', topics: ['Stacks'], progress: 'Solved' } as const;
-  const summary = { ...problem, topics: [...problem.topics] };
-  const filters = { family: 'class', topic: 'Stacks', progress: 'Solved' } as const;
+  const summary = { ...sample, ...problem, topics: [...problem.topics] };
+  const filters = { ...emptyFilters, family: 'class', topic: 'Stacks', progress: 'Solved' } as const;
 
   assert.equal(matchesLibraryFilters(summary, filters), true);
   assert.equal(matchesLibraryFilters(summary, { ...filters, family: 'algorithms' }), false);
@@ -54,8 +58,44 @@ test('lists equivalent topics once and matches every alias with the same filter'
   ]);
 
   const problem = { format: 'function', topics: ['Array', 'two pointers'], progress: 'Solved' } as const;
-  const filters = { family: 'algorithms', progress: 'Solved' } as const;
+  const filters = { ...emptyFilters, family: 'algorithms', progress: 'Solved' } as const;
   for (const topic of ['Arrays', 'Two Pointers']) {
-    assert.equal(matchesLibraryFilters({ ...problem, topics: [...problem.topics] }, { ...filters, topic: topicKey(topic) }), true);
+    assert.equal(matchesLibraryFilters({ ...sample, ...problem, topics: [...problem.topics] }, { ...filters, topic: topicKey(topic) }), true);
   }
+});
+
+test('search combines title, topics, company, difficulty and the active filters', () => {
+  const filters = { ...emptyFilters, topic: 'arrays', difficulty: 'Easy', query: ' sum  HASH amaZon ' };
+  assert.equal(matchesLibraryFilters(sample, filters), true);
+  assert.equal(matchesLibraryFilters(sample, { ...filters, difficulty: 'Medium' }), false);
+  assert.equal(matchesLibraryFilters(sample, { ...filters, query: 'Two Microsoft' }), false);
+  assert.equal(matchesLibraryFilters(sample, { ...filters, query: 'hash table' }), true);
+  assert.equal(matchesLibraryFilters(sample, { ...filters, query: '   ' }), true);
+  assert.equal(matchesLibraryFilters(sample, { ...filters, progress: 'Solved' }), false);
+});
+
+test('Quick practice chooses a fresh easy match, respects ties and never selects a solved problem', () => {
+  const solved = { ...sample, progress: 'Solved' as const };
+  const draft = { ...sample, progress: 'In progress' as const };
+  const harder = { ...sample, difficulty: 'Hard' as const };
+  const other = { ...sample, id: 'other' };
+  const items = [solved, draft, harder, other, sample];
+  assert.equal(quickPractice(items), other);
+  assert.equal(quickPractice([draft, harder]), harder);
+  assert.equal(quickPractice([solved, draft]), draft);
+  assert.equal(quickPractice([solved]), undefined);
+  assert.equal(quickPractice([]), undefined);
+  assert.deepEqual(items, [solved, draft, harder, other, sample]);
+});
+
+test('Continue uses the latest unfinished activity with its exact draft or project attempt', () => {
+  const draft: ProblemSummary = { ...sample, progress: 'In progress',
+    resume: { language: 'javascript', updatedAt: '2026-12-01T02:00:00Z' } };
+  const attempt: ProblemSummary = { ...sample, id: 'project', format: 'codebase', progress: 'Attempted',
+    resume: { attemptId: 'older-attempt', attemptNumber: 1, updatedAt: '2026-12-01T03:00:00Z' } };
+  const solved: ProblemSummary = { ...sample, progress: 'Solved',
+    resume: { language: 'cpp', updatedAt: '2026-12-01T04:00:00Z' } };
+  assert.equal(mostRecentPractice([sample, solved]), undefined);
+  assert.equal(mostRecentPractice([draft, solved]), draft);
+  assert.equal(mostRecentPractice([attempt, draft, solved]), attempt);
 });

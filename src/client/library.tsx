@@ -1,27 +1,48 @@
-import { useEffect, useRef, useState } from 'react';
-import type { FormEvent } from 'react';
-import { problemDifficulties, problemProgressOptions } from '../domain.ts';
-import type { ProblemSummary } from '../domain.ts';
+import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import type { FormEvent, MouseEvent, RefObject } from 'react';
+import { languages, problemDifficulties, problemProgressOptions } from '../domain.ts';
+import type { Language, ProblemSummary } from '../domain.ts';
 import { api, errorText } from './api.ts';
-import { matchesLibraryFilters, questionFamilies } from './library-filters.ts';
-import type { QuestionFamily } from './library-filters.ts';
+import { emptyFilters, formatLabels, matchesLibraryFilters, mostRecentPractice, questionFamilies, quickPractice } from './library-filters.ts';
+import type { LibraryFilters, QuestionFamily } from './library-filters.ts';
 import { hasTopic, normalizeTopics, topicKey } from '../problem-topics.ts';
 
-const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design', codebase: 'Codebase' } as const;
+import './library.css';
+
 const sortOptions = {
-  default: 'Library order',
-  format: 'Problem format',
-  easier: 'Difficulty, easy first',
-  harder: 'Difficulty, hard first',
+  default: 'Sort',
+  format: 'Format',
+  easier: 'Easy first',
+  harder: 'Hard first',
 } as const;
 const progressTone = { Unattempted: 'idle', 'In progress': 'draft', Attempted: 'attempted', Solved: 'solved' } as const;
 
-export function Library({ open, startImport }: { open: (id: string) => void; startImport: () => void }) {
+export interface LibraryView {
+  filters: LibraryFilters;
+  sort: keyof typeof sortOptions;
+  expanded: boolean;
+  scrollY: number;
+  focusId: string;
+}
+
+function problemLink({ id, resume }: ProblemSummary) {
+  if (resume?.attemptId) return '#' + id + '/attempt/' + resume.attemptId;
+  return '#' + id + (resume?.language ? '/' + resume.language : '');
+}
+
+export function Library({ open, startImport, view }: {
+  open: (id: string, language?: Language, attemptId?: string) => void;
+  startImport: () => void;
+  view?: RefObject<LibraryView | null>;
+}) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
-  const [family, setFamily] = useState<QuestionFamily | ''>('');
-  const [topic, setTopic] = useState('');
-  const [progress, setProgress] = useState('');
-  const [sort, setSort] = useState<keyof typeof sortOptions>('default');
+  const [previous] = useState(() => view?.current);
+  const [filters, setFilters] = useState(previous?.filters ?? emptyFilters);
+  const [sort, setSort] = useState<LibraryView['sort']>(previous?.sort ?? 'default');
+  const [expanded, setExpanded] = useState(previous?.expanded ?? false);
+  const { query, family, topic, difficulty, progress } = filters;
+  const search = useRef<HTMLInputElement>(null);
+  const filterButton = useRef<HTMLButtonElement>(null);
   const [companyProblem, setCompanyProblem] = useState<ProblemSummary | null>(null);
   const [companyText, setCompanyText] = useState('');
   const [companyIssue, setCompanyIssue] = useState('');
@@ -39,7 +60,50 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
   const companyTrigger = useRef<HTMLElement | null>(null);
   const libraryTitle = useRef<HTMLHeadingElement>(null);
 
+  // Capture the list before React removes its rows. Restore only after the API
+  // has populated the new list, so the browser can reach the previous offset.
+  useLayoutEffect(() => () => {
+    if (!view) return;
+    const focusId = document.activeElement?.id ?? '';
+    view.current = { filters, sort, expanded, scrollY: window.scrollY, focusId };
+  }, [view, filters, sort, expanded]);
+
+  const loaded = problems !== null;
+  useLayoutEffect(() => {
+    if (!loaded || !previous) return;
+    window.scrollTo(0, previous.scrollY);
+    if (previous.focusId) {
+      const target = document.getElementById(previous.focusId) ?? search.current;
+      target?.focus({ preventScroll: true });
+    }
+  }, [loaded, previous]);
+
+  function practice(problem: ProblemSummary, trigger: HTMLElement) {
+    trigger.focus({ preventScroll: true });
+    open(problem.id, problem.resume?.language, problem.resume?.attemptId);
+  }
+
+  function follow(event: MouseEvent<HTMLAnchorElement>, problem: ProblemSummary) {
+    if (event.metaKey || event.ctrlKey || event.shiftKey || event.altKey || event.button !== 0) return;
+    event.preventDefault();
+    practice(problem, event.currentTarget);
+  }
+
+  function reset() {
+    setFilters(emptyFilters);
+    search.current?.focus();
+  }
+
   useEffect(() => {
+    function focusSearch(event: KeyboardEvent) {
+      if (event.key !== '/' || event.metaKey || event.altKey || event.ctrlKey || event.isComposing) return;
+      if (event.target instanceof HTMLElement && (event.target.isContentEditable ||
+        event.target.closest('input, select, textarea, dialog'))) return;
+      if (!search.current || library.current?.querySelector('dialog[open]')) return;
+      event.preventDefault();
+      search.current.focus();
+      search.current.select();
+    }
     function closeOutsideMenus(event: PointerEvent) {
       if (!(event.target instanceof Node)) return;
       for (const menu of library.current?.querySelectorAll<HTMLDetailsElement>('.record-menu[open]') ?? []) {
@@ -47,7 +111,11 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
       }
     }
     document.addEventListener('pointerdown', closeOutsideMenus);
-    return () => document.removeEventListener('pointerdown', closeOutsideMenus);
+    document.addEventListener('keydown', focusSearch);
+    return () => {
+      document.removeEventListener('pointerdown', closeOutsideMenus);
+      document.removeEventListener('keydown', focusSearch);
+    };
   }, []);
 
   function confirmDelete(problem: ProblemSummary, trigger: HTMLButtonElement) {
@@ -67,7 +135,7 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
       await api('/problems/' + encodeURIComponent(pendingDelete.id), { method: 'DELETE' });
       const remaining = problems?.filter(({ id }) => id !== pendingDelete.id) ?? [];
       setProblems(remaining);
-      if (topic && !remaining.some(({ topics }) => hasTopic(topics, topic))) setTopic('');
+      if (topic && !remaining.some(({ topics }) => hasTopic(topics, topic))) setFilters({ ...filters, topic: '' });
       deleteTrigger.current = null;
       deleteDialog.current?.close();
       libraryTitle.current?.focus();
@@ -119,11 +187,12 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
   const topics = normalizeTopics(problems?.flatMap((problem) => problem.topics) ?? [])
     .sort((a, b) => a.localeCompare(b));
   const selectedTopic = topics.find((name) => topicKey(name) === topic);
-  const filtered = problems?.filter((item) => matchesLibraryFilters(item, { family, topic, progress }));
+  const filtered = problems?.filter((item) => matchesLibraryFilters(item, filters));
   const activeFilters = [
-    { id: 'library-family', label: 'Question family', value: family ? questionFamilies[family] : '', clear: () => setFamily('') },
-    { id: 'library-topic', label: 'Topic', value: selectedTopic, clear: () => setTopic('') },
-    { id: 'library-progress', label: 'Progress', value: progress, clear: () => setProgress('') },
+    { key: 'family', label: 'Question family', value: family ? questionFamilies[family] : '' },
+    { key: 'topic', label: 'Topic', value: selectedTopic ?? topic },
+    { key: 'difficulty', label: 'Difficulty', value: difficulty },
+    { key: 'progress', label: 'Progress', value: progress },
   ].filter(({ value }) => value);
   if (sort !== 'default') {
     filtered?.sort((a, b) => {
@@ -136,12 +205,22 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
     });
   }
 
+  const quick = quickPractice(filtered ?? []);
+  const recent = mostRecentPractice(filtered ?? []);
+  const hasFilters = Boolean(query || activeFilters.length);
+
   return (
     <>
       <main className="library page-width" ref={library}>
         <div className="page-heading workspace-heading">
-          <h1 ref={libraryTitle} tabIndex={-1}>Problem library</h1>
-          <button className="primary" onClick={startImport}>Import problem</button>
+          <div className="library-title">
+            <h1 ref={libraryTitle} tabIndex={-1}>Problem library</h1>
+            {filtered && <span className="library-count" role="status">
+              {filtered.length === problems?.length ? filtered.length : filtered.length + ' of ' + problems?.length}
+              <span> {problems?.length === 1 ? 'problem' : 'problems'}</span>
+            </span>}
+          </div>
+          <button id="library-import" onClick={startImport}>Import problem</button>
         </div>
         {libraryStatus && <p className="library-status quiet" role="status">{libraryStatus}</p>}
         <dialog className="delete-dialog" ref={deleteDialog} aria-labelledby="delete-title" aria-describedby="delete-description"
@@ -183,12 +262,50 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
           <>
             <div className="library-index">
               <div className="library-toolbar">
-                <div className="library-controls" role="group" aria-label="Library filters and sorting">
-                  <div className="library-family">
-                    <label htmlFor="library-family">Question family</label>
+                <div className="library-tools" role="search" aria-label="Library">
+                  <div className="library-search">
+                    <svg width="18" height="18" viewBox="0 0 20 20" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                      <circle cx="8.5" cy="8.5" r="6" />
+                      <path d="M13 13l5 5" />
+                    </svg>
+                    <input id="library-search" ref={search} type="search" value={query}
+                      placeholder="Search problems, topics or companies" aria-label="Search problems, topics or companies"
+                      aria-keyshortcuts="/" onChange={(event) => setFilters({ ...filters, query: event.target.value })}
+                      onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.nativeEvent.isComposing && filtered.length) {
+                          practice(filtered[0], event.currentTarget);
+                        }
+                      }} />
+                    {!query && <kbd aria-hidden="true">/</kbd>}
+                  </div>
+                  <button id="library-filters" ref={filterButton} aria-expanded={expanded} aria-controls="library-filter-fields"
+                    onClick={() => setExpanded(!expanded)}>
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.5" aria-hidden="true">
+                      <path d="M1 4h3m4 0h7M1 12h7m4 0h3" /><circle cx="6" cy="4" r="2" /><circle cx="10" cy="12" r="2" />
+                    </svg>
+                    Filters
+                  </button>
+                  <select id="library-sort" aria-label="Sort by" value={sort} onChange={(event) => {
+                    const option = event.target.value;
+                    if (Object.hasOwn(sortOptions, option)) setSort(option as LibraryView['sort']);
+                  }}>
+                    {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                  </select>
+                  <button id="quick-practice" className="primary" disabled={!quick} onClick={(event) => {
+                    if (quick) practice(quick, event.currentTarget);
+                  }}>Quick practice</button>
+                </div>
+                <div id="library-filter-fields" role="group" aria-label="Library filters" hidden={!expanded}
+                  onKeyDown={(event) => {
+                    if (event.key === 'Escape') {
+                      setExpanded(false);
+                      filterButton.current?.focus();
+                    }
+                  }}>
+                  <label>Question family
                     <select id="library-family" value={family} onChange={(event) => {
                       const value = event.target.value;
-                      setFamily(Object.hasOwn(questionFamilies, value) ? value as QuestionFamily : '');
+                      setFilters({ ...filters, family: Object.hasOwn(questionFamilies, value) ? value as QuestionFamily : '' });
                     }}>
                       <option value="">All families</option>
                       <option value="algorithms">{questionFamilies.algorithms}</option>
@@ -198,65 +315,68 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
                         <option value="ai-assisted">{questionFamilies['ai-assisted']}</option>
                       </optgroup>
                     </select>
-                  </div>
-                  <div>
-                    <label htmlFor="library-topic">Topic</label>
-                    <select id="library-topic" value={topic} onChange={(event) => setTopic(event.target.value)}>
+                  </label>
+                  <label>Topic
+                    <select id="library-topic" value={topic} onChange={(event) => setFilters({ ...filters, topic: event.target.value })}>
                       <option value="">All topics</option>
                       {topics.map((name) => <option key={name} value={topicKey(name)}>{name}</option>)}
                     </select>
-                  </div>
-                  <div>
-                    <label htmlFor="library-progress">Progress</label>
-                    <select id="library-progress" value={progress} onChange={(event) => setProgress(event.target.value)}>
+                  </label>
+                  <label>Difficulty
+                    <select id="library-difficulty" value={difficulty} onChange={(event) => setFilters({ ...filters, difficulty: event.target.value })}>
+                      <option value="">Any difficulty</option>
+                      {problemDifficulties.map((level) => <option key={level}>{level}</option>)}
+                    </select>
+                  </label>
+                  <label>Progress
+                    <select id="library-progress" value={progress} onChange={(event) => setFilters({ ...filters, progress: event.target.value })}>
                       <option value="">Any progress</option>
                       {problemProgressOptions.map((state) => <option key={state}>{state}</option>)}
                     </select>
-                  </div>
-                  <div className="library-sort">
-                    <label htmlFor="library-sort">Sort by</label>
-                    <select id="library-sort" value={sort} onChange={(event) => {
-                      const option = event.target.value;
-                      if (Object.hasOwn(sortOptions, option)) setSort(option as keyof typeof sortOptions);
-                    }}>
-                      {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                    </select>
-                  </div>
+                  </label>
                 </div>
                 {activeFilters.length > 0 && (
                   <div className="library-active-filters" role="group" aria-label="Active filters">
-                    {activeFilters.map(({ id, label, value, clear }) => (
-                      <button className="filter-chip" key={id} aria-label={`Remove ${label.toLowerCase()} filter: ${value}`} onClick={() => {
-                        document.getElementById(id)?.focus();
-                        clear();
+                    {activeFilters.map(({ key, label, value }) => (
+                      <button className="filter-chip" key={key} aria-label={`Remove ${label.toLowerCase()} filter: ${value}`} onClick={() => {
+                        filterButton.current?.focus();
+                        setFilters({ ...filters, [key]: '' });
                       }}>
                         <span>{value}</span><span aria-hidden="true">×</span>
                       </button>
                     ))}
-                    <button className="plain" onClick={() => {
-                      document.getElementById(activeFilters[0].id)?.focus();
-                      activeFilters.forEach(({ clear }) => clear());
-                    }}>Clear filters</button>
+                    <button className="plain" onClick={reset}>Clear filters</button>
                   </div>
                 )}
               </div>
+              {recent?.resume && <a id="continue-practice" className="library-continue" href={problemLink(recent)}
+                onClick={(event) => follow(event, recent)}>
+                <span>Continue</span>
+                <strong>{recent.title}</strong>
+                <span className="quiet">{recent.resume.language ? languages[recent.resume.language].label : 'Attempt ' + recent.resume.attemptNumber}</span>
+                <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" aria-hidden="true">
+                  <path d="M2 8h12m-5-5 5 5-5 5" />
+                </svg>
+              </a>}
               <section className="records" aria-label="Problems">
-                <div className="index-heading">
-                  <p role="status">{filtered.length === problems?.length ? filtered.length : filtered.length + ' of ' + problems?.length} {problems?.length === 1 ? 'problem' : 'problems'}</p>
-                </div>
-                <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span><span>Companies</span><span>Progress</span></div>
+                {filtered.length > 0 && !quick && <div className="library-exhausted" role="status">
+                  <span>{hasFilters ? 'All matching problems are solved.' : 'All problems solved. Pick one to practice again.'}</span>
+                  {hasFilters && <button className="plain" onClick={reset}>Show all problems</button>}
+                </div>}
+                <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span><span>Progress</span></div>
                 {filtered.map((problem) => (
                   <div className="record" key={problem.id}>
                     <div className="record-name">
-                      <button className="problem-link" onClick={() => open(problem.id)}>{problem.title}</button>
+                      <a className="problem-link" id={'problem-' + problem.id} href={problemLink(problem)}
+                        onClick={(event) => follow(event, problem)}>{problem.title}</a>
                       <p className="record-meta">
                         <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
                         <span>{formatLabels[problem.format]}</span>
                         {problem.aiAssisted && <span className="tag">AI Assisted</span>}
+                        {problem.companies.length > 0 && <span className="company-names">{problem.companies.join(' · ')}</span>}
                       </p>
                     </div>
                     <p className="record-topics">{problem.topics.join(' · ') || '—'}</p>
-                    <p className="record-companies">{problem.companies.join(', ')}</p>
                     <div className="record-actions">
                       <span className="progress-badge" data-state={progressTone[problem.progress]}>{problem.progress}</span>
                       <details className="record-menu" onBlur={(event) => {
@@ -284,8 +404,8 @@ export function Library({ open, startImport }: { open: (id: string) => void; sta
                   </div>
                 ))}
                 {!filtered.length && <div className="empty">
-                  <p>{problems?.length ? 'No problems match these filters.' : 'Import a problem to get started.'}</p>
-                  {!problems?.length && <button onClick={startImport}>Import a problem</button>}
+                  <p>{problems?.length ? 'No matching problems. Try another search or adjust the filters.' : 'Import a problem to get started.'}</p>
+                  {problems?.length ? <button onClick={reset}>Show all problems</button> : <button onClick={startImport}>Import a problem</button>}
                 </div>}
               </section>
             </div>
