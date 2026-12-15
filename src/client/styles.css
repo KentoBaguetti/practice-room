@@ -818,3 +818,7 @@ input[type="checkbox"] { accent-color: var(--accent); }
   .celebration-card { animation-name: celebration-fade; }
 }
 @keyframes celebration-fade { 0%, 100% { opacity: 0; } 10%, 85% { opacity: 1; } }
+
+.import-details { border-block-start: 1px solid var(--line); padding-block-start: .7rem; }
+.import-details summary { color: var(--quiet); font-size: .87rem; font-weight: 600; cursor: pointer; }
+.import-details > div { display: grid; gap: .65rem; margin-top: .65rem; }
