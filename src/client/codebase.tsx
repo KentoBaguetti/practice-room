@@ -90,16 +90,16 @@ function tabLabel(path: string, openPaths: string[]): string {
   return parts.length >= 2 ? parts.slice(-2).join('/') : path;
 }
 
-export function CodebaseScreen({ data, header, initialAttemptId }: {
-  initialAttemptId?: string;
+export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
+  attemptId?: string;
+  selectAttempt: (id: string) => void;
   data: CodebaseWorkspace; header: (canLeave: () => boolean) => ReactNode;
 }) {
   const { problem } = data;
   const { runner, checking, checkRunner } = useRunner('python', problem.canRunTests);
   const endpoint = '/problems/' + encodeURIComponent(problem.id) + '/codebase/attempts';
   const [attempts, setAttempts] = useState(data.attempts);
-  const [attempt, setAttempt] = useState<CodebaseAttempt | null>(() =>
-    data.attempts.find(({ id }) => id === initialAttemptId) ?? data.attempts[0] ?? null);
+  const attempt = attempts.find(({ id }) => id === attemptId) ?? attempts[0];
   const [files, setFiles] = useState<string[]>([]);
   const [docs, setDocs] = useState<Map<string, Document>>(new Map());
   const [closedFiles, setClosedFiles] = useState<string[]>([]);
@@ -118,6 +118,7 @@ export function CodebaseScreen({ data, header, initialAttemptId }: {
   const [changedPaths, setChangedPaths] = useState(new Set<string>());
   const attemptMenu = useRef<HTMLDetailsElement>(null);
   const autoStarted = useRef(false);
+  const [createdId, setCreatedId] = useState<string>();
   const [showSidePane, setShowSidePane] = useState(false);
   const [sideTab, setSideTab] = useState<'helper' | 'interviewer'>(() => (problem.aiAssisted ? 'helper' : 'interviewer'));
   const [revealLine, setRevealLine] = useState<{ path: string; line: number; token: number } | null>(null);
@@ -173,6 +174,15 @@ export function CodebaseScreen({ data, header, initialAttemptId }: {
     autoStarted.current = true;
     void newAttempt();
   }, [attempts.length]);
+
+  // Keep links and reloads on the displayed attempt, including a newly
+  // created starter. A late creation response after leaving cannot redirect.
+  useEffect(() => {
+    if (createdId) {
+      setCreatedId(undefined);
+      selectAttempt(createdId);
+    } else if (attempt && attempt.id !== attemptId) selectAttempt(attempt.id);
+  }, [createdId, attempt, attemptId, selectAttempt]);
 
   useEffect(() => {
     setChangedPaths(new Set());
@@ -275,7 +285,7 @@ export function CodebaseScreen({ data, header, initialAttemptId }: {
     try {
       const created = await api<CodebaseAttempt>(endpoint, { method: 'POST' });
       setAttempts((current) => [created, ...current]);
-      setAttempt(created);
+      setCreatedId(created.id);
     } catch (error) {
       setIssue(errorText(error));
       setLoading(false);
@@ -415,7 +425,7 @@ export function CodebaseScreen({ data, header, initialAttemptId }: {
                 aria-current={item.id === attempt.id || undefined} disabled={loading || action !== null || item.id === attempt.id}
                 onClick={() => {
                   if (canLeave()) {
-                    setAttempt(item);
+                    selectAttempt(item.id);
                     if (attemptMenu.current) attemptMenu.current.open = false;
                   }
                 }}>Attempt {attempts.length - index} <span className="quiet">· {item.revision}</span></button>)}

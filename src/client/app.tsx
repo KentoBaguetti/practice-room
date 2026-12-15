@@ -34,7 +34,8 @@ function WorkspaceLoader({ id, language, attemptId, navigate }: {
 
   const leave = () => navigate(null);
   if (workspace && 'attempts' in workspace) {
-    return <CodebaseScreen data={workspace} initialAttemptId={attemptId}
+    return <CodebaseScreen data={workspace} attemptId={attemptId}
+      selectAttempt={(next) => navigate(id, language, next, true)}
       header={(canLeave) => <Header wide timerProblemId={id} onLibrary={() => {
         if (canLeave()) leave();
       }} />} />;
@@ -106,7 +107,7 @@ export function App() {
   if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} />
     <ImportScreen openProblem={(id) => navigate(id, undefined, undefined, true)} /></>;
   return <NavigationGuard.Provider value={guard}>
-    <WorkspaceLoader key={route.id + '/' + route.language + '/' + (route.attemptId ?? '')}
+    <WorkspaceLoader key={route.id + '/' + route.language}
       id={route.id} language={route.language} attemptId={route.attemptId} navigate={navigate} />
   </NavigationGuard.Provider>;
 }

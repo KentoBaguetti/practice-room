@@ -10,12 +10,12 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
 after(async () => { await browser?.close(); });
 
-async function setup(t, { phone = false, ready = true } = {}) {
+async function setup(t, { phone = false, ready = true, importAgent = null } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'practice-browser-'));
   const port = Number(process.env.PRACTICE_BROWSER_PORT ?? 4397);
   const fixture = { ready, correct: false, runs: 0 };
   const { app } = createApp({
-    databasePath: join(directory, 'practice.sqlite'), port, staticRoot: resolve('dist'), provider: null,
+    databasePath: join(directory, 'practice.sqlite'), port, staticRoot: resolve('dist'), provider: null, importAgent,
     availability: async () => ({ ready: fixture.ready, message: fixture.ready ? 'Ready' : 'Start Docker' }),
     run: async (_language, _source, input) => {
       fixture.runs++;
@@ -174,6 +174,18 @@ test('browsing a project does not count and a failed test resumes the worked att
   await page.click('#continue-practice');
   await page.locator('summary').filter({ hasText: 'Attempt 1' }).waitFor();
   assert.equal(fixture.runs, 1);
+  await page.locator('summary').filter({ hasText: 'Attempt 1' }).click();
+  await page.getByRole('button', { name: /^Attempt 2/ }).click();
+  await page.waitForSelector('.monaco-editor');
+  await page.reload();
+  await page.locator('summary').filter({ hasText: 'Attempt 2' }).waitFor();
+  await page.locator('.view-lines').first().click();
+  await page.keyboard.insertText('unsaved_marker');
+  await page.waitForSelector('.dirty-dot');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.goBack();
+  await page.waitForURL(/#duplicate-notifications\/attempt\//);
+  await page.locator('.view-lines').getByText(/unsaved_marker/).first().waitFor();
 });
 
 test('manual import retains pasted text across formats and opens with zero approved cases', async (t) => {
@@ -190,6 +202,14 @@ test('manual import retains pasted text across formats and opens with zero appro
   await capture('import-phone');
   await button('Start manual draft').click();
   await page.getByLabel('Title', { exact: true }).fill('Lucky seven');
+  const details = page.locator('.import-details');
+  await details.locator('summary').click();
+  const topics = details.getByLabel(/Topics/);
+  await topics.fill('x'.repeat(60));
+  await details.locator('summary').click();
+  await button('Save & practice').click();
+  await topics.waitFor();
+  await topics.fill('Numbers');
   await button('Save & practice').click();
   await page.waitForSelector('.monaco-editor');
   assert.equal(await page.locator('h1').innerText(), 'Lucky seven');
@@ -214,4 +234,49 @@ test('the page background is plain in both themes', async (t) => {
     colors.add(root.color);
   }
   assert.equal(colors.size, 2);
+});
+
+test('a file preview and generated cases require explicit approval before submitting', async (t) => {
+  const { page, url, button } = await setup(t, { importAgent: {
+    provider: 'Codex CLI',
+    async complete(instructions) {
+      if (instructions.startsWith('# Generate test cases')) return { cases: [{ input: '[4]', output: '8' }] };
+      return {
+        title: 'Double', statement: 'Double an integer.', inputFormat: 'One number.', outputFormat: 'Twice the number.',
+        difficulty: 'Easy', format: 'function', topics: [], constraints: [], examples: [{ input: '[2]', output: '4' }],
+        signature: { name: 'doubleIt', parameters: [{ name: 'x', type: 'int' }], returnType: 'int' },
+      };
+    },
+  } });
+  await page.goto(url + '/#import');
+  await button('Upload a file').click();
+  await page.getByLabel('Problem file').setInputFiles({
+    name: 'double.md', mimeType: 'text/markdown', buffer: Buffer.from('Double an integer.'),
+  });
+  await button('Preview draft').click();
+  await button('Save & practice').click();
+  await button('Add or manage tests').click();
+  await page.fill('#generate-count', '1');
+  await button('Generate test cases').click();
+  await page.getByRole('tab', { name: 'Case 2' }).waitFor();
+  assert.ok(await button('Submit').isDisabled());
+  await button('Add or manage tests').click();
+  await button('Use examples for Submit').click();
+  await page.waitForSelector('.action-submit:enabled');
+  assert.equal(await page.locator('#case-options').isVisible(), false);
+});
+
+test('importing a project bundle opens the new local copy', async (t) => {
+  const { page, url, button } = await setup(t);
+  const bundle = await page.request.get(url + '/api/problems/duplicate-notifications/codebase/bundle');
+  assert.ok(bundle.ok());
+  await page.goto(url + '/#import');
+  await page.selectOption('#import-problem-format', 'codebase');
+  await button('Import a bundle').click();
+  await page.locator('input[name=bundle]').setInputFiles({
+    name: 'starter.json', mimeType: 'application/json', buffer: await bundle.body(),
+  });
+  await button('Import & practice').click();
+  await page.waitForSelector('.monaco-editor');
+  assert.match(page.url(), /#imported-.*\/attempt\//);
 });
