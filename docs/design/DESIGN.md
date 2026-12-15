@@ -117,7 +117,11 @@ San Francisco through the platform stack carries headings, navigation, controls,
 
 ## Layout
 
-The library places filters and sorting above the index. Active filters appear as removable chips. The toolbar stacks on narrow screens. Topics read as plain text in each row. The row menu keeps company editing and deletion close to their problem. The single-file workspace pairs a brief with a taller editor and keeps the tests beneath it. Codebase practice can add the helper on the right from 960 px, with an adjustable split below that width. At 760 px and below, codebase attempts start with the problem pane collapsed so the editor is visible. The problem and file tree stack above the workbench when opened. Review changes uses the editor area for a read-only inline diff. Its file selector stays directly above the diff. Project test results keep reruns and failure details on the same row as their test. The helper shows the pending context beside the message composer. The import review uses two adjacent sections that stack on narrow screens. The primary action starts a manual draft when Codex is unavailable. Settings are grouped in a ruled document.
+The library keeps search, Filters, Sort and Quick practice together. Active filters appear as removable chips. One Continue row can sit above the results. Open a question from its row and keep company editing and deletion in the row menu.
+
+The workspace pairs the problem with the editor and keeps Tests beneath the code. Show the first example and expected value on opening. Keep additional inputs, generation and approval in + Add. The Interviewer or project helper can open beside the editor from 960 px and below it on narrower screens. At 760 px and below, start with the problem collapsed. Opening it stacks the brief and any project files above the workbench. Diff shows the active project file against its starter. Keep test reruns beside failure details.
+
+Import places format above source and defaults to pasted text. Keep the source and review side by side until they need to stack. Offer manual drafts when Codex is unavailable. Keep optional metadata collapsed until needed. Theme selection lives in Settings.
 
 The optional practice timer opens from an icon in the question header. Its popover groups the Stopwatch and Countdown controls. The header shows elapsed or remaining time after the timer starts.
 
@@ -135,7 +139,7 @@ Use the 5 px control radius for input and button corners. Use the 12 px surface 
 
 ### Buttons and fields
 
-Primary buttons use a light foreground on charcoal in light mode and a dark foreground on pale gray in dark mode. Quiet controls use the local surface and a visible border. The editor groups language and file information with save status and code actions, using teal for Run, violet for Run all, and a neutral primary treatment for Submit. Inputs share button corners and use a 2 px focus outline.
+Primary buttons use a light foreground on charcoal in light mode and a dark foreground on pale gray in dark mode. Quiet controls use the local surface and a visible border. The editor groups language and file information with save status and code actions, using a teal split button for Run and its Run all menu, and a separate neutral primary button for Submit. Inputs share button corners and use a 2 px focus outline.
 
 ### Navigation and tags
 
