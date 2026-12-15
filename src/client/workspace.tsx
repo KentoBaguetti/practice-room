@@ -5,6 +5,7 @@ import { CelebrationBurst } from './celebration-burst.tsx';
 import type { CelebrationCue } from './celebration-burst.tsx';
 import { submissionCleared } from './celebration.ts';
 import { caseFeedback, verdicts } from './test-output.ts';
+import { CaseValues } from './case-values.tsx';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { ProblemStatement } from './problem-statement.tsx';
@@ -291,7 +292,6 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const chosen = examples[example];
   const testTabs = [...examples.keys()];
   if (hasCustom) testTabs.push(-1);
-  const outputLabel = signature ? 'return value' : 'output';
 
   function moveBetweenCases(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -547,15 +547,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                       {classSignature && (chosen || result) && (
                         <ClassCase signature={classSignature} language={language} example={chosen} input={customInput} result={result} />
                       )}
-                      {!classSignature && (chosen || result?.status === 'completed') && <div className="io-grid">
-                        {chosen && <>
-                          <div><h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre></div>
-                          <div><h3>Expected {outputLabel}</h3><pre>{chosen.output}</pre></div>
-                        </>}
-                        {result?.status === 'completed' && (
-                          <div><h3>Your {outputLabel}</h3><pre>{signature ? JSON.stringify(result.returnValue) : result.stdout || 'No output'}</pre></div>
-                        )}
-                      </div>}
+                      {!classSignature && (chosen || result?.status === 'completed') &&
+                        <CaseValues example={chosen} result={result} structured={Boolean(signature)}
+                          passed={selectedResult?.passed ?? result?.passed} />}
                       {result?.stderr && <div className="case-value">
                         <h3>{result.status === 'compile_error' ? 'Compiler output' : 'Console output'}</h3><pre>{result.stderr}</pre>
                       </div>}

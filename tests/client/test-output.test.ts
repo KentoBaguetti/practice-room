@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { caseFeedback, formatProjectTestOutput } from '../../src/client/test-output.ts';
+import { caseFeedback, changedText, formatProjectTestOutput } from '../../src/client/test-output.ts';
 import { parseChatBlocks, parseFileReference } from '../../src/client/chat-format.ts';
 
 test('judged examples report the same verdict alone and in a batch, while custom runs stay neutral', () => {
@@ -80,4 +80,11 @@ test('parses markdown blocks without looping on Unicode line separators in list-
     { kind: 'code', code: 'x = 1' },
     { kind: 'paragraph', text: 'closing line' },
   ]);
+});
+
+test('output highlighting keeps common edges, insertions and complete Unicode characters', () => {
+  assert.deepEqual(changedText('[1,2,3]', '[1,4,3]'), { before: '[1,', changed: '2', after: ',3]' });
+  assert.deepEqual(changedText('[]', '[0,1]'), { before: '[', changed: '', after: ']' });
+  assert.deepEqual(changedText('[0,1]', '[]'), { before: '[', changed: '0,1', after: ']' });
+  assert.deepEqual(changedText('a🌑b', 'a🌒b'), { before: 'a', changed: '🌑', after: 'b' });
 });

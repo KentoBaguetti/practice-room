@@ -107,6 +107,9 @@ test('run, run all and custom input give distinct feedback without submitting', 
   assert.ok(await output.evaluate((el) => el.getBoundingClientRect().bottom <= el.closest('.results').getBoundingClientRect().bottom));
   await button('Run').click();
   await page.locator('.case-status strong').filter({ hasText: 'Wrong answer' }).waitFor();
+  assert.equal(await page.locator('.expected-value mark').innerText(), '0,1');
+  assert.equal(await page.locator('.actual-value mark').innerText(), '[]');
+  await capture('mismatch');
   await button('More run options').click();
   await button('Run all').click();
   await page.getByText('0/2 passed').waitFor();
@@ -117,12 +120,14 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await page.locator('.case-status strong').filter({ hasText: 'Passed' }).waitFor();
   await page.keyboard.press('ControlOrMeta+Shift+Enter');
   await page.getByText('2/2 passed').waitFor();
+  assert.equal(await page.locator('.io-grid mark').count(), 0);
   await button('Add or manage tests').click();
   await button('Custom input').click();
   await page.waitForSelector('#custom-input:focus');
   await page.fill('#custom-input', '[[2,7,11,15],9]');
   await button('Run').click();
   await page.locator('.case-status strong').filter({ hasText: 'Completed' }).waitFor();
+  assert.equal(await page.locator('.expected-value, .io-grid mark').count(), 0);
   await button('Interviewer').click();
   await page.waitForSelector('#interviewer-pane');
   await capture('interviewer');

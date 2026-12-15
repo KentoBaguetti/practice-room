@@ -113,3 +113,24 @@ export function formatProjectTestOutput(result: RunResult, stale = false): strin
   }
   return base;
 }
+
+// A single changed range keeps large outputs linear and avoids splitting
+// surrogate pairs in strings with non-BMP characters.
+export function changedText(value: string, other: string) {
+  const chars = Array.from(value);
+  const reference = Array.from(other);
+  const length = Math.min(chars.length, reference.length);
+  let start = 0;
+  while (start < length && chars[start] === reference[start]) start++;
+  let end = chars.length;
+  let right = reference.length;
+  while (end > start && right > start && chars[end - 1] === reference[right - 1]) {
+    end--;
+    right--;
+  }
+  return {
+    before: chars.slice(0, start).join(''),
+    changed: chars.slice(start, end).join(''),
+    after: chars.slice(end).join(''),
+  };
+}

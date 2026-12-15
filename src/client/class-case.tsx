@@ -40,7 +40,7 @@ export function ClassCase({ signature, language, example, input, result }: {
             </td>}
           </tr>
           {sequence.calls.map(({ method, args }, index) => (
-            <tr key={index}>
+            <tr key={index} data-failed={failedStep === index + 1}>
               <th scope="row"><code>{index + 1}. {invocation(method, args)}</code></th>
               {expected && <td><code>{formatResult(expected[index], language)}</code></td>}
               {showActual && <td className={failedStep === index + 1 ? 'bad' : undefined}>
