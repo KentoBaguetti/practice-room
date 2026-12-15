@@ -21,8 +21,8 @@ colors:
   editor: "light-dark(#fffffe, #1e1e1e)"
   success: "light-dark(#255d45, #9bd5af)"
   error: "light-dark(#9a2348, #ffadc3)"
-  run: "#304b44"
-  run-text: "#d5e8e1"
+  submit: "#304b44"
+  submit-text: "#d5e8e1"
   run-all: "#4b3e5c"
   run-all-text: "#f1e7fc"
 typography:
@@ -102,14 +102,14 @@ Theme-matched toolbars anchor the interface, with neutral gray surfaces for read
 
 - Dense, legible toolbars and an uncluttered editor.
 - A plain neutral background with solid reading surfaces in Light and Dark.
-- Cool blue wayfinding with teal and violet for distinct run actions.
+- Cool blue wayfinding with teal for Submit and violet for Run all.
 
 ## Colors
 
 - **Adaptive grayscale** gives primary actions contrast in each theme. **Cool blue** identifies the selected destination and keyboard focus.
 - **Theme-matched chrome** gives the header and editor toolbar an off-white surface in Light and a near-black surface in Dark. The editor follows the app’s resolved theme with Monaco’s Visual Studio Light and Dark themes.
 - **Canvas** sets a solid page color. **Surface and recessed** give reading areas and secondary controls solid backgrounds. The System, Light, and Dark choices apply to the surrounding interface.
-- **Success and error** communicate outcomes with readable text. Difficulty and progress also retain their text labels.
+- **Success and error** communicate outcomes with readable text. Difficulty pairs a colored dot with a text label. Progress badges appear once practice begins. Keep the unattempted state available to screen readers and filters.
 
 ## Typography
 
@@ -119,9 +119,11 @@ San Francisco through the platform stack carries headings, navigation, controls,
 
 The library keeps search, Filters, Sort and Quick practice together. Active filters appear as removable chips. One Continue row can sit above the results. Open a question from its row and keep company editing and deletion in the row menu.
 
-The workspace pairs the problem with the editor and keeps Tests beneath the code. Show the first example and expected value on opening. Keep additional inputs, generation and approval in + Add. The Interviewer or project helper can open beside the editor from 960 px and below it on narrower screens. At 760 px and below, start with the problem collapsed. Opening it stacks the brief and any project files above the workbench. Diff shows the active project file against its starter. Keep test reruns beside failure details.
+In a single-file workspace, Description and Submissions share the left pane. Keep Testcase and Test Result below the editor. Show the first example and expected value on opening. Run opens the verdict and runtime. Underline the changed range on a wrong answer and leave custom input ungraded. Submit opens the verdict and pass count beside the code, with diagnostics for a failed public example only. Keep additional inputs, generation and approval in + Add.
 
-Import places format above source and defaults to pasted text. Keep the source and review side by side until they need to stack. Offer manual drafts when Codex is unavailable. Keep optional metadata collapsed until needed. Theme selection lives in Settings.
+The Interviewer keeps model settings collapsed until requested. The Interviewer or project helper can open beside the editor from 960 px and below it on narrower screens. At 760 px and below, start with the problem collapsed. Opening it stacks the brief and any project files above the workbench. Diff shows the active project file against its starter. Keep test reruns beside failure details.
+
+Import starts with a single source form and defaults to pasted text. Place format above the source choices. Open the review alongside the source once a draft is ready and stack them on narrow displays. Offer manual drafts when Codex is unavailable. Keep optional metadata collapsed until needed. Theme selection lives in Settings.
 
 The optional practice timer opens from an icon in the question header. Its popover groups the Stopwatch and Countdown controls. The header shows elapsed or remaining time after the timer starts.
 
@@ -139,7 +141,7 @@ Use the 5 px control radius for input and button corners. Use the 12 px surface 
 
 ### Buttons and fields
 
-Primary buttons use a light foreground on charcoal in light mode and a dark foreground on pale gray in dark mode. Quiet controls use the local surface and a visible border. The editor groups language and file information with save status and code actions, using a teal split button for Run and its Run all menu, and a separate neutral primary button for Submit. Inputs share button corners and use a 2 px focus outline.
+Primary buttons use a light foreground on charcoal in light mode and a dark foreground on pale gray in dark mode. Quiet controls use the local surface and a visible border. The editor groups language and file information with save status and code actions, keeping the filename and save state together. Use a neutral split button for Run and its Run all menu, and a separate teal Submit button. Inputs share button corners and use a 2 px focus outline.
 
 ### Navigation and tags
 
