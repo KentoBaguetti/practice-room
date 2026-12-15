@@ -1,5 +1,5 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
-import type { CSSProperties, FormEvent, KeyboardEvent } from 'react';
+import type { CSSProperties, KeyboardEvent } from 'react';
 import { api, errorText } from './api.ts';
 import { CelebrationBurst } from './celebration-burst.tsx';
 import type { CelebrationCue } from './celebration-burst.tsx';
@@ -14,6 +14,8 @@ import { Header } from './header.tsx';
 import { MAX_PROBLEM_CASES, functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Language, ProblemCaseState, ProblemWorkspace, RunBatchResult, RunResult, Submission } from '../domain.ts';
 
+import './workspace.css';
+
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design', codebase: 'Codebase' } as const;
 
@@ -25,14 +27,57 @@ export interface WorkspaceNavigation {
   leave: () => void;
 }
 
+function CaseTools({ cases, disabled, onCustom, onGenerate, onApprove }: {
+  cases: ProblemCaseState;
+  disabled: boolean;
+  onCustom: () => void;
+  onGenerate: (count: number) => void;
+  onApprove: () => void;
+}) {
+  const available = useGenerationAvailable();
+  const remaining = MAX_PROBLEM_CASES - cases.caseCount;
+  const needsApproval = !cases.testCount || cases.unapprovedGeneratedCount > 0;
+  return (
+    <div className="case-tools">
+      <button popoverTarget="case-options" disabled={disabled} aria-label="Add or manage tests">+ Add</button>
+      <div id="case-options" popover="auto" className="workspace-menu" aria-label="Test options">
+        <button popoverTarget="case-options" popoverTargetAction="hide" disabled={disabled} onClick={onCustom}>
+          Custom input
+        </button>
+        {needsApproval && cases.examples.length > 0 &&
+          <button popoverTarget="case-options" popoverTargetAction="hide" disabled={disabled} onClick={onApprove}>
+            {cases.testCount ? 'Approve generated tests for Submit' : 'Use examples for Submit'}
+          </button>}
+        {remaining === 0 ? <p className="quiet">All {MAX_PROBLEM_CASES} cases in use.</p>
+          : available ? (
+            <form className="case-generation" onSubmit={(event) => {
+              event.preventDefault();
+              if (disabled) return;
+              event.currentTarget.parentElement?.hidePopover();
+              onGenerate(Number(new FormData(event.currentTarget).get('count')));
+            }}>
+              <label htmlFor="generate-count">Cases to generate</label>
+              <input id="generate-count" type="number" min={1} max={remaining} step={1} required
+                name="count" key={remaining} defaultValue={Math.min(5, remaining)} disabled={disabled} />
+              <button type="submit" disabled={disabled}>Generate test cases</button>
+              <span className="quiet">{cases.caseCount} / {MAX_PROBLEM_CASES} cases</span>
+            </form>
+          ) : <p className="quiet">{available === null ? 'Checking Codex…'
+            : 'Start Practice Room with Codex enabled to generate cases.'}</p>}
+      </div>
+    </div>
+  );
+}
+
 export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
   const { signature, classSignature } = problem;
   const [caseState, setCaseState] = useState<ProblemCaseState>(problem);
-  const { examples, testCount, caseCount, unapprovedGeneratedCount } = caseState;
+  const { examples, testCount, caseCount } = caseState;
   const remainingCases = Math.max(0, MAX_PROBLEM_CASES - caseCount);
-  const [generateCount, setGenerateCount] = useState(String(Math.min(5, remainingCases) || 1));
   const [generationStatus, setGenerationStatus] = useState('');
+  const [hasCustom, setHasCustom] = useState(!examples.length);
+  const customField = useRef<HTMLTextAreaElement>(null);
   const resultsPane = useRef<HTMLDivElement>(null);
   const testList = useRef<HTMLDivElement>(null);
   const classInputExample = classSignature ? examples[0]?.input ?? JSON.stringify({
@@ -76,7 +121,6 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
   const [issue, setIssue] = useState('');
   const { runner, checking, checkRunner } = useRunner(language);
-  const generationAvailable = useGenerationAvailable();
   const [navigating, setNavigating] = useState(false);
 
   function persist(snapshot: string) {
@@ -128,10 +172,8 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     setSaveStatus(value === saved.current ? 'Draft saved' : 'Unsaved changes');
   }
 
-  async function generateTests(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault();
-    const count = Number(generateCount);
-    if (job || !generationAvailable || !Number.isInteger(count) || count < 1 || count > remainingCases) return;
+  async function generateTests(count: number) {
+    if (job || navigating || !Number.isInteger(count) || count < 1 || count > remainingCases) return;
     setIssue('');
     setGenerationStatus('');
     setJob('generate-tests');
@@ -141,7 +183,6 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
       });
       setCaseState(result);
       setExample(result.examples.length - result.added);
-      setGenerateCount(String(Math.min(count, MAX_PROBLEM_CASES - result.caseCount) || 1));
       setBatch(null);
       setSingleRun(null);
       setGenerationStatus(result.added + ' of ' + count + ' requested cases added.');
@@ -160,7 +201,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     const bounds = list.getBoundingClientRect();
     if (left < bounds.left) list.scrollLeft += left - bounds.left - 3;
     else if (right > bounds.right) list.scrollLeft += right - bounds.right + 3;
-  }, [example, panel, showResults]);
+  }, [example, panel, showResults, batch, singleRun]);
 
   useEffect(() => {
     const pane = resultsPane.current;
@@ -172,6 +213,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   async function run(action: Exclude<NonNullable<typeof job>, 'generate-tests'>) {
     if (job || navigating || (action !== 'approve-examples' && !runner?.ready)) return;
     setJob(action);
+    setGenerationStatus('');
     setIssue('');
     setShowResults(true);
     try {
@@ -215,7 +257,8 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   }
 
   const chosen = examples[example];
-  const testTabs = [...examples.keys(), -1];
+  const testTabs = [...examples.keys()];
+  if (hasCustom) testTabs.push(-1);
   const outputLabel = signature ? 'return value' : 'output';
 
   function moveBetweenCases(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -256,7 +299,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     <>
       <Header wide timerProblemId={problem.id} onLibrary={() => void afterSave(leave)} />
       <CelebrationBurst cue={celebration} />
-      <main className="workspace-page">
+      <main className="workspace-page single-file">
         <div className="page-heading workspace-heading">
           <div><h1>{problem.title}</h1><p className="quiet">{problem.difficulty} · {formatLabels[problem.format]}</p></div>
           <div className="tags">{problem.topics.map((tag) => <span className="tag" key={tag}>{tag}</span>)}</div>
@@ -310,14 +353,31 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   <span className="save-state" role="status">{saveStatus}</span>
                   {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
                   <div className="actions" aria-label="Code actions">
-                    <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
-                      title="Run the selected case or custom input (⌘↵ / Ctrl+Enter)">{job === 'run' ? 'Running…' : 'Run'}</button>
-                    {examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
-                      disabled={cannotRun} title="Run every visible case (⌘⇧↵ / Ctrl+Shift+Enter)">
-                      {job === 'run-all' ? 'Running all…' : 'Run all'}
-                    </button>}
+                    <div className="split-run">
+                      <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
+                        title="Run the selected case or custom input (⌘↵ / Ctrl+Enter)">
+                        {job === 'run' ? 'Running…' : job === 'run-all' ? 'Running all…' : 'Run'}
+                      </button>
+                      {examples.length > 0 && <>
+                        <button className="code-action action-run" disabled={cannotRun} aria-label="More run options"
+                          popoverTarget="run-options" title="Run all (⌘⇧↵ / Ctrl+Shift+Enter)">
+                          <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
+                            <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" />
+                          </svg>
+                        </button>
+                        <div id="run-options" popover="auto" className="workspace-menu">
+                          <button className="code-action action-batch" disabled={cannotRun} popoverTarget="run-options"
+                            popoverTargetAction="hide" title="Run every visible case (⌘⇧↵ / Ctrl+Shift+Enter)"
+                            onClick={() => void run('run-all')}>Run all</button>
+                        </div>
+                      </>}
+                    </div>
                     <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
+                      aria-describedby={!testCount ? 'approval-hint' : undefined}
                       title="Judge your code using approved tests">{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                    {!testCount && <span className="quiet" id="approval-hint">
+                      {examples.length ? 'Approve tests in + Add to submit.' : 'Submit needs approved tests.'}
+                    </span>}
                   </div>
                 </div>
               </div>
@@ -337,32 +397,24 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
                   <button aria-pressed={panel === 'interview'} onClick={() => setPanel('interview')}>Interviewer</button>
                 </div>
-                {panel === 'tests' && feedback && <strong className={feedback.tone} role="status">{feedback.label}</strong>}
+                {panel === 'tests' && <div className="case-status" role="status">
+                  {job === 'generate-tests' ? 'Generating cases…' : job === 'approve-examples' ? 'Approving…'
+                    : generationStatus || (feedback && <strong className={feedback.tone}>{feedback.label}</strong>)}
+                  {batch && !batch.compileError && (
+                    <span className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'}>
+                      {passedCount}/{batch.cases.length} passed
+                    </span>
+                  )}
+                </div>}
               </div>
-              {issue && <p className="bad" role="alert">{issue}</p>}
-              {panel !== 'interview' && (!testCount || unapprovedGeneratedCount > 0) && <div className="actions test-approval">
-                {!testCount && <p className="quiet">Submit requires approved tests.</p>}
-                {examples.length > 0 && (
-                  <button disabled={Boolean(navigating || job)} onClick={() => void run('approve-examples')}>
-                    {job === 'approve-examples' ? 'Approving…' : testCount ? 'Approve generated tests for Submit' : 'Use examples for Submit'}
-                  </button>
-                )}
+              {issue && <div className="case-alert bad" role="alert">
+                <span>{issue}</span>
+                <button className="plain" aria-label="Dismiss error" onClick={() => setIssue('')}>×</button>
               </div>}
               {panel === 'tests' ? (
                 <div className="test-area">
-                  <form className="case-generation" onSubmit={(event) => void generateTests(event)}>
-                    <label htmlFor="generate-count">Cases to generate</label>
-                    <input id="generate-count" type="number" min={1} max={Math.max(1, remainingCases)} step={1} required
-                      value={generateCount} disabled={!generationAvailable || Boolean(job) || remainingCases === 0}
-                      onChange={(event) => setGenerateCount(event.target.value)} />
-                    <button type="submit" disabled={!generationAvailable || Boolean(job) || navigating || remainingCases === 0}>
-                      {job === 'generate-tests' ? 'Generating…' : 'Generate test cases'}
-                    </button>
-                    <span className="quiet">{caseCount} / {MAX_PROBLEM_CASES} cases</span>
-                  </form>
-                  {generationStatus && <p className="quiet case-generation-status" role="status">{generationStatus}</p>}
                   <div className="case-header">
-                    <div ref={testList} className="case-tabs" data-overflow={examples.length > 10} role="tablist" aria-label="Test cases">
+                    <div ref={testList} className="case-tabs" data-overflow="true" role="tablist" aria-label="Test cases">
                       {testTabs.map((value, index) => {
                         const item = batch?.cases[value];
                         const outcome = item ? caseFeedback(item.result, item.passed)
@@ -383,11 +435,11 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                         );
                       })}
                     </div>
-                    {batch && !batch.compileError && (
-                      <p className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'} role="status">
-                        {passedCount}/{batch.cases.length} passed
-                      </p>
-                    )}
+                    <CaseTools cases={caseState} disabled={Boolean(job) || navigating} onCustom={() => {
+                      setHasCustom(true);
+                      setExample(-1);
+                      requestAnimationFrame(() => customField.current?.focus());
+                    }} onGenerate={(count) => void generateTests(count)} onApprove={() => void run('approve-examples')} />
                   </div>
                   {batch?.compileError && <div className="case-diagnostics" role="status">
                     <h3 className="bad">{verdicts[batch.compileError.status]}</h3>
@@ -396,11 +448,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   </div>}
                   <section className="case-details" id="case-details" role="tabpanel"
                     aria-labelledby={'test-tab-' + testTabs.indexOf(example)}>
-                    {chosen ? (
-                      !classSignature && <div className="case-value">
-                        <h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre>
-                      </div>
-                    ) : (
+                    {!chosen && (
                       <div>
                         <label htmlFor="custom-input">{classSignature ? 'Call sequence (JSON)' : signature ? 'Arguments (JSON array)' : 'Input'}</label>
                         {classSignature && <p className="quiet" id="argument-hint">
@@ -412,7 +460,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                           Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
                           {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
                         </p>}
-                        <textarea id="custom-input" rows={3} aria-describedby={signature || classSignature ? 'argument-hint' : undefined}
+                        <textarea ref={customField} id="custom-input" rows={3} aria-describedby={signature || classSignature ? 'argument-hint' : undefined}
                           placeholder={classInputExample ?? argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
                             setCustomInput(event.target.value);
                             setSingleRun(null);
@@ -424,7 +472,10 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                       <ClassCase signature={classSignature} language={language} example={chosen} input={customInput} result={result} />
                     )}
                     {!classSignature && (chosen || result?.status === 'completed') && <div className="io-grid">
-                      {chosen && <div><h3>Expected {outputLabel}</h3><pre>{chosen.output}</pre></div>}
+                      {chosen && <>
+                        <div><h3>{signature ? 'Arguments' : 'Input'}</h3><pre>{chosen.input}</pre></div>
+                        <div><h3>Expected {outputLabel}</h3><pre>{chosen.output}</pre></div>
+                      </>}
                       {result?.status === 'completed' && (
                         <div><h3>Your {outputLabel}</h3><pre>{signature ? JSON.stringify(result.returnValue) : result.stdout || 'No output'}</pre></div>
                       )}
