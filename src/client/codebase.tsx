@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
+import { useBeforeNavigate } from './navigation.ts';
 import { useRunner } from './use-runner.ts';
 import { api, errorText } from './api.ts';
 import { CelebrationBurst } from './celebration-burst.tsx';
@@ -89,14 +90,16 @@ function tabLabel(path: string, openPaths: string[]): string {
   return parts.length >= 2 ? parts.slice(-2).join('/') : path;
 }
 
-export function CodebaseScreen({ data, header }: {
+export function CodebaseScreen({ data, header, initialAttemptId }: {
+  initialAttemptId?: string;
   data: CodebaseWorkspace; header: (canLeave: () => boolean) => ReactNode;
 }) {
   const { problem } = data;
   const { runner, checking, checkRunner } = useRunner('python', problem.canRunTests);
   const endpoint = '/problems/' + encodeURIComponent(problem.id) + '/codebase/attempts';
   const [attempts, setAttempts] = useState(data.attempts);
-  const [attempt, setAttempt] = useState<CodebaseAttempt | null>(data.attempts[0] ?? null);
+  const [attempt, setAttempt] = useState<CodebaseAttempt | null>(() =>
+    data.attempts.find(({ id }) => id === initialAttemptId) ?? data.attempts[0] ?? null);
   const [files, setFiles] = useState<string[]>([]);
   const [docs, setDocs] = useState<Map<string, Document>>(new Map());
   const [closedFiles, setClosedFiles] = useState<string[]>([]);
@@ -244,6 +247,8 @@ export function CodebaseScreen({ data, header }: {
     if (action) return false;
     return !dirty || window.confirm('Leave this attempt with unsaved changes?');
   }
+
+  useBeforeNavigate(canLeave);
 
   async function exportExercise() {
     setExporting(true);

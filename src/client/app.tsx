@@ -1,17 +1,20 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { CodebaseWorkspace, Language, ProblemWorkspace } from '../domain.ts';
-import { isLanguage } from '../domain.ts';
 import { Header } from './header.tsx';
 import { Library } from './library.tsx';
+import type { LibraryView } from './library.tsx';
 import { Workspace } from './workspace.tsx';
-import type { WorkspaceNavigation } from './workspace.tsx';
 import { api, errorText } from './api.ts';
 import { CodebaseScreen } from './codebase.tsx';
 import { ImportScreen } from './import.tsx';
 import { SettingsScreen } from './settings.tsx';
+import { NavigationGuard, parseRoute, preferredLanguage, rememberLanguage, routeHash } from './navigation.ts';
 
-function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: string }) {
-  const { language, selectLanguage, leave } = navigation;
+type Navigate = (id: string | null, language?: Language, attemptId?: string, replace?: boolean) => void;
+
+function WorkspaceLoader({ id, language, attemptId, navigate }: {
+  id: string; language: Language; attemptId?: string; navigate: Navigate;
+}) {
   const [workspace, setWorkspace] = useState<ProblemWorkspace | CodebaseWorkspace | null>(null);
   const [issue, setIssue] = useState('');
   useEffect(() => {
@@ -19,53 +22,90 @@ function WorkspaceLoader({ id, ...navigation }: WorkspaceNavigation & { id: stri
     api<ProblemWorkspace | CodebaseWorkspace>('/problems/' + encodeURIComponent(id) + '?language=' + language).then(
       (data) => {
         if (!active) return;
-        if ('language' in data && data.language && data.language !== language) selectLanguage(data.language);
-        else setWorkspace(data);
+        if ('language' in data && data.language && data.language !== language) {
+          // A question-specific fallback should never change the user's preference.
+          navigate(id, data.language, undefined, true);
+        } else setWorkspace(data);
       },
       (error) => { if (active) setIssue(errorText(error)); },
     );
     return () => { active = false; };
-  }, [id, language, selectLanguage]);
+  }, [id, language, navigate]);
 
+  const leave = () => navigate(null);
   if (workspace && 'attempts' in workspace) {
-    return <CodebaseScreen data={workspace} header={(canLeave) => <Header wide timerProblemId={id} onLibrary={() => {
-      if (canLeave()) leave();
-    }} />} />;
+    return <CodebaseScreen data={workspace} initialAttemptId={attemptId}
+      header={(canLeave) => <Header wide timerProblemId={id} onLibrary={() => {
+        if (canLeave()) leave();
+      }} />} />;
   }
-  return workspace ? <Workspace data={workspace} {...navigation} /> : (
+  return workspace ? <Workspace data={workspace} language={language} leave={leave} selectLanguage={(next) => {
+    rememberLanguage(next);
+    navigate(id, next, undefined, true);
+  }} /> : (
     <><Header wide onLibrary={leave} /><main className="workspace-page">
       {issue ? <p role="alert">{issue}</p> : <p role="status">Opening workspace…</p>}
     </main></>
   );
+}
 
+function currentRoute() {
+  return parseRoute(window.location.hash, preferredLanguage());
 }
 
 export function App() {
-  const [route, setRoute] = useState(() => {
-    const [id, language] = window.location.hash.slice(1).split('/');
-    return {
-      id: /^[a-z0-9-]+$/.test(id) ? id : null,
-      language: isLanguage(language) ? language : 'python' as const,
+  const [route, setRoute] = useState(currentRoute);
+  const libraryView = useRef<LibraryView | null>(null);
+  const guard = useRef<(() => boolean | Promise<boolean>) | null>(null);
+  const address = useRef(window.location.href);
+  const navigate = useCallback<Navigate>((id, language = preferredLanguage(), attemptId, replace = false) => {
+    const hash = routeHash(id, language, attemptId);
+    if (hash === window.location.hash) return;
+    const url = window.location.pathname + window.location.search + hash;
+    if (replace) window.history.replaceState(null, '', url);
+    else window.history.pushState(null, '', url);
+    address.current = window.location.href;
+    setRoute(currentRoute());
+  }, []);
+
+  // Let the library capture its scroll offset before resetting the next screen.
+  useLayoutEffect(() => {
+    if (route.id !== null) window.scrollTo(0, 0);
+  }, [route]);
+
+  useEffect(() => {
+    const history = window.history;
+    const restoration = history.scrollRestoration;
+    history.scrollRestoration = 'manual';
+    async function onPopState() {
+      const target = window.location.href;
+      const allowed = await guard.current?.();
+      if (window.location.href !== target) return;
+      if (allowed === false) {
+        history.pushState(null, '', address.current);
+        return;
+      }
+      address.current = target;
+      setRoute(currentRoute());
+    }
+    window.addEventListener('popstate', onPopState);
+    return () => {
+      window.removeEventListener('popstate', onPopState);
+      history.scrollRestoration = restoration;
     };
-  });
-  function navigate(id: string | null, language: Language = route.language) {
-    const hash = language === 'python' || id === 'import' || id === 'settings' ? id : id + '/' + language;
-    window.history.replaceState(null, '', id ? '#' + hash : window.location.pathname);
-    setRoute({ id, language });
-  }
+  }, []);
+
   if (route.id === null || route.id === 'settings') {
     const settings = route.id === 'settings';
     return <>
       <Header activePage={settings ? 'settings' : 'library'} onLibrary={() => navigate(null)} onSettings={() => navigate('settings')} />
-      {settings ? <SettingsScreen /> : <Library open={navigate} startImport={() => navigate('import')} />}
+      {settings ? <SettingsScreen /> : <Library view={libraryView} open={navigate} startImport={() => navigate('import')} />}
     </>;
   }
-  if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} /><ImportScreen openProblem={navigate} /></>;
-  return <WorkspaceLoader
-    key={route.id + '/' + route.language}
-    id={route.id}
-    language={route.language}
-    selectLanguage={(language) => navigate(route.id, language)}
-    leave={() => navigate(null)}
-  />;
+  if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} />
+    <ImportScreen openProblem={(id) => navigate(id, undefined, undefined, true)} /></>;
+  return <NavigationGuard.Provider value={guard}>
+    <WorkspaceLoader key={route.id + '/' + route.language + '/' + (route.attemptId ?? '')}
+      id={route.id} language={route.language} attemptId={route.attemptId} navigate={navigate} />
+  </NavigationGuard.Provider>;
 }
