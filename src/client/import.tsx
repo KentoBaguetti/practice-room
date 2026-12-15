@@ -8,10 +8,10 @@ import { api, errorText } from './api.ts';
 import { ImportDetails } from './import-details.tsx';
 import { CodebaseImport } from './codebase-import.tsx';
 
-const sources: Array<{ kind: ImportSource['kind']; label: string }> = [
-  { kind: 'statement', label: 'Paste a problem' },
-  { kind: 'file', label: 'Upload a file' },
-  { kind: 'prompt', label: 'Describe a problem' },
+const sources: Array<{ kind: ImportSource['kind']; label: string; short: string }> = [
+  { kind: 'statement', label: 'Paste a problem', short: 'Paste' },
+  { kind: 'file', label: 'Upload a file', short: 'Upload' },
+  { kind: 'prompt', label: 'Describe a problem', short: 'Describe' },
 ];
 const originLabels = { source: 'From source', generated: 'Generated', manual: 'Manual' } as const;
 
@@ -55,7 +55,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     return () => { active = false; };
   }, []);
 
-  const formatControl = <div>
+  const formatControl = <div className="import-format">
     <label htmlFor="import-problem-format">Problem format</label>
     <select id="import-problem-format" value={format} onChange={(event) => setFormat(event.target.value as typeof format)}>
       <option value="auto">Auto-detect</option>
@@ -65,7 +65,7 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     </select>
   </div>;
 
-  return <main className="page-width">
+  return <main className="page-width import-page">
     <div className="page-heading"><h1>Import a problem</h1></div>
     {/* Keep text, files and reviewed drafts intact across format switches. */}
     <div hidden={format === 'codebase'}>
@@ -193,8 +193,8 @@ function CodingImport({ openProblem, previewFormat, formatControl, availability 
           <fieldset className="import-controls" disabled={busy}>
             {formatControl}
             <div className="segmented" role="group" aria-label="Import source">
-              {sources.map((source) => <button key={source.kind} aria-pressed={kind === source.kind}
-                type="button" disabled={source.kind === 'prompt' && !provider} onClick={() => setKind(source.kind)}>{source.label}</button>)}
+              {sources.map((source) => <button key={source.kind} aria-label={source.label} aria-pressed={kind === source.kind}
+                type="button" disabled={source.kind === 'prompt' && !provider} onClick={() => setKind(source.kind)}>{source.short}</button>)}
             </div>
             {kind === 'file' ? (
               <>
@@ -208,7 +208,7 @@ function CodingImport({ openProblem, previewFormat, formatControl, availability 
             ) : (
               <label>{kind === 'prompt' ? 'Generation prompt' : 'Problem statement'}
                 <textarea rows={7} value={texts[kind]} onChange={(event) => setTexts({ ...texts, [kind]: event.target.value })}
-                  placeholder={kind === 'prompt' ? 'Give me an easy array problem that returns an integer.' : 'Paste the question, examples and constraints here.'} />
+                  placeholder={kind === 'prompt' ? 'Give me an easy array problem that returns an integer.' : 'Paste the question here, including any examples and constraints.'} />
               </label>
             )}
             {provider && <>
@@ -232,7 +232,7 @@ function CodingImport({ openProblem, previewFormat, formatControl, availability 
               : 'Start with npm run codex:compose to enable AI drafting.'}</p>}
           </fieldset>
         </section>
-        <section className="import-panel" aria-labelledby="draft-heading">
+        <section className="import-panel" aria-labelledby="draft-heading" hidden={!draft && !busy}>
           <h2 id="draft-heading">Review draft</h2>
           <p className="import-status quiet" role="status">
             {generating && <span className="import-spinner" aria-hidden="true" />}
@@ -294,10 +294,10 @@ function CodingImport({ openProblem, previewFormat, formatControl, availability 
                     edit={(next) => update({ cases: draft.cases.map((entry, i) => i === index ? next : entry) })}
                     remove={() => update({ cases: draft.cases.filter((_, i) => i !== index) })} />)}
                 </div>
-                <div><button type="submit" className="primary">Save &amp; practice</button></div>
+                <div className="import-actions"><button type="submit" className="primary">Save &amp; practice</button></div>
               </fieldset>
             </form>
-          ) : !busy && <p className="quiet import-empty">Preview a source or start a manual draft.</p>}
+          ) : null}
         </section>
       </div>
     </>

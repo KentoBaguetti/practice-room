@@ -211,6 +211,7 @@ test('manual import retains pasted text across formats and opens with zero appro
   const format = page.locator('#import-problem-format');
   assert.equal(await format.inputValue(), 'auto');
   assert.ok(await button('Describe a problem').isDisabled());
+  assert.equal(await page.locator('#draft-heading').isVisible(), false);
   const prompt = 'Return the number `seven`.\n\n```python\n  return 7\n```';
   await statement.fill(prompt);
   await format.selectOption('codebase');
@@ -219,6 +220,8 @@ test('manual import retains pasted text across formats and opens with zero appro
   await capture('import-phone');
   await button('Start manual draft').click();
   await page.getByLabel('Title', { exact: true }).fill('Lucky seven');
+  assert.ok(await page.locator('#draft-heading').isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
   const details = page.locator('.import-details');
   await details.locator('summary').click();
   const topics = details.getByLabel(/Topics/);
