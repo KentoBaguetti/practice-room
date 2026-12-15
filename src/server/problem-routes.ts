@@ -99,14 +99,18 @@ export function registerProblemRoutes(
     return { saved: true };
   });
 
-  app.post<ProblemRoute & { Body: { source?: unknown; input?: unknown } }>('/api/problems/:id/run', async (request) => {
+  app.post<ProblemRoute & { Body: { source?: unknown; input?: unknown; exampleIndex?: unknown } }>('/api/problems/:id/run', async (request) => {
     const problem = findProblem(request.params.id);
     if (!problem) throw new NotFoundError('Problem not found.');
     const language = request.query.language ?? 'python';
     const supported = availableLanguages(problem);
     if (!isLanguage(language) || !supported.includes(language)) unsupported(supported);
-    const { source, input } = request.body ?? {};
+    const { source, input, exampleIndex } = request.body ?? {};
     if (!fitsText(source, 16 * 1024) || !fitsText(input, 12 * 1024)) throw new ValidationError('Send up to 16 KiB of code and 12 KiB of input.');
+    const example = typeof exampleIndex === 'number' && Number.isInteger(exampleIndex) ? problem.examples[exampleIndex] : undefined;
+    if (exampleIndex !== undefined && example?.input !== input) {
+      throw new ValidationError('Select a visible example matching this input.');
+    }
     const signature = getSignature(problem, language);
     if (signature && !validArguments(input, signature, language)) {
       const parameters = signature.parameters.map(({ name, type }) => name + ': ' + type).join(', ');
@@ -120,7 +124,11 @@ export function registerProblemRoutes(
       throw new ValidationError('Enter a JSON object with constructorArgs and calls. Each call needs a declared method and its arguments in args.'
         + (language === 'cpp' ? ' C++ integers must fit in 32 bits.' : ''));
     }
-    return withRunner(() => judge.runCase(language, source, input, { signature, classSignature }));
+    return withRunner(async () => {
+      if (!example) return judge.runCase(language, source, input, { signature, classSignature });
+      const { result, verdict } = await judge.runExample(language, source, example, { signature, classSignature });
+      return { ...result, passed: verdict === 'accepted' };
+    });
   });
 
   app.post<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/run-all', async (request): Promise<RunBatchResult> => {

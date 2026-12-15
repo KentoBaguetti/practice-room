@@ -161,6 +161,8 @@ export interface CodebaseTestRun {
 }
 
 export interface RunResult {
+  /** Set for a selected visible example. Custom input has no expected value. */
+  passed?: boolean;
   tests?: ProjectTestCaseResult[];
   status: RunStatus;
   stdout: string;

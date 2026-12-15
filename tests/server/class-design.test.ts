@@ -62,8 +62,8 @@ test('runs visible call sequences and judges hidden cases in Python and JavaScri
   });
   t.after(() => app.close());
 
-  const post = (action: string, source: string, input?: string) => app.inject({
-    method: 'POST', url: url + '/' + action, headers, payload: { source, input },
+  const post = (action: string, source: string, input?: string, exampleIndex?: number) => app.inject({
+    method: 'POST', url: url + '/' + action, headers, payload: { source, input, exampleIndex },
   });
   const library = await app.inject({ url: '/api/problems', headers });
   assert.equal(library.json().find(({ id }: { id: string }) => id === 'min-stack').format, 'class');
@@ -83,9 +83,12 @@ test('runs visible call sequences and judges hidden cases in Python and JavaScri
   const custom = await post('run', 'solution', '{"constructorArgs":[],"calls":[{"method":"push","args":[-2]},{"method":"top","args":[]}]}');
   assert.equal(custom.statusCode, 200);
   assert.deepEqual(custom.json().returnValue, [null, -2]);
-  const result = await post('run', 'solution', example.input);
+  assert.equal(custom.json().passed, undefined);
+  const result = await post('run', 'solution', example.input, 0);
   assert.deepEqual(result.json().returnValue, JSON.parse(example.output));
-  const badReturn = (await post('run', 'invalid return', example.input)).json();
+  assert.equal(result.json().passed, true);
+  const badReturn = (await post('run', 'invalid return', example.input, 0)).json();
+  assert.equal(badReturn.passed, false);
   assert.equal(badReturn.status, 'runtime_error');
   assert.equal(badReturn.failedStep, 1);
   assert.match(badReturn.message, /push\(\) must return None/);
