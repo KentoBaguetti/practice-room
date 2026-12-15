@@ -8,9 +8,11 @@ import { caseFeedback, verdicts } from './test-output.ts';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
+import { useBeforeNavigate } from './navigation.ts';
+import { useGenerationAvailable, useRunner } from './use-runner.ts';
 import { Header } from './header.tsx';
 import { MAX_PROBLEM_CASES, functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { Language, ProblemCaseState, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
+import type { Language, ProblemCaseState, ProblemWorkspace, RunBatchResult, RunResult, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
 const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design', codebase: 'Codebase' } as const;
@@ -22,7 +24,6 @@ export interface WorkspaceNavigation {
   selectLanguage: (language: Language) => void;
   leave: () => void;
 }
-
 
 export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNavigation & { data: ProblemWorkspace }) {
   const { problem } = data;
@@ -74,8 +75,8 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const [panel, setPanel] = useState<'tests' | 'history' | 'interview'>('tests');
   const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
   const [issue, setIssue] = useState('');
-  const [runner, setRunner] = useState<RunnerAvailability | null>(null);
-  const [checking, setChecking] = useState(true);
+  const { runner, checking, checkRunner } = useRunner(language);
+  const generationAvailable = useGenerationAvailable();
   const [navigating, setNavigating] = useState(false);
 
   function persist(snapshot: string) {
@@ -120,18 +121,6 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     return () => window.removeEventListener('beforeunload', protect);
   }, []);
 
-  async function checkRunner() {
-    setChecking(true);
-    try {
-      setRunner(await api<RunnerAvailability>('/health' + languageQuery));
-    } catch (error) {
-      setRunner({ ready: false, message: errorText(error) });
-    } finally {
-      setChecking(false);
-    }
-  }
-  useEffect(() => { void checkRunner(); }, []);
-
   function changeDraft(value: string) {
     latest.current = value;
     setSource(value);
@@ -142,7 +131,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   async function generateTests(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const count = Number(generateCount);
-    if (job || !Number.isInteger(count) || count < 1 || count > remainingCases) return;
+    if (job || !generationAvailable || !Number.isInteger(count) || count < 1 || count > remainingCases) return;
     setIssue('');
     setGenerationStatus('');
     setJob('generate-tests');
@@ -181,7 +170,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   }, [issue, result, batch, newSubmission, panel, example]);
 
   async function run(action: Exclude<NonNullable<typeof job>, 'generate-tests'>) {
-    if (job) return;
+    if (job || navigating || (action !== 'approve-examples' && !runner?.ready)) return;
     setJob(action);
     setIssue('');
     setShowResults(true);
@@ -244,14 +233,23 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   }
 
   const cannotRun = Boolean(navigating || job || !runner?.ready);
-  async function afterSave(action: () => void) {
-    if (navigating) return;
+  async function saveBeforeLeaving() {
+    if (navigating) return false;
     setNavigating(true);
     try {
       await persist(latest.current);
-      if (latest.current === saved.current) action();
-    } catch { /* The save error stays visible beside the editor. */ }
-    finally { setNavigating(false); }
+      return latest.current === saved.current;
+    } catch {
+      // Keep the current editor with its retry action if the write failed.
+      return false;
+    } finally {
+      setNavigating(false);
+    }
+  }
+  useBeforeNavigate(saveBeforeLeaving);
+
+  async function afterSave(action: () => void) {
+    if (await saveBeforeLeaving()) action();
   }
 
   return (
@@ -266,7 +264,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
             onClick={() => setShowProblem((open) => !open)}>{showProblem ? 'Hide problem' : 'Show problem'}</button>
         </div>
         {runner && !runner.ready && (
-          <div className="notice"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>Check runner</button></div>
+          <div className="notice" role="status"><span>{runner.message}</span><button onClick={() => void checkRunner()} disabled={checking}>{checking ? 'Checking…' : 'Check runner'}</button></div>
         )}
         <div className="workspace" data-problem-open={showProblem} style={{ '--problem-width': problemWidth === undefined ? undefined : problemWidth + '%' } as CSSProperties}>
           <section className="prompt" id="problem-pane" aria-labelledby="statement" hidden={!showProblem}>
@@ -313,9 +311,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
                   <div className="actions" aria-label="Code actions">
                     <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
-                      title="Run the selected case or custom input">{job === 'run' ? 'Running…' : 'Run'}</button>
+                      title="Run the selected case or custom input (⌘↵ / Ctrl+Enter)">{job === 'run' ? 'Running…' : 'Run'}</button>
                     {examples.length > 0 && <button className="code-action action-batch" onClick={() => void run('run-all')}
-                      disabled={cannotRun} title="Run every visible case">
+                      disabled={cannotRun} title="Run every visible case (⌘⇧↵ / Ctrl+Shift+Enter)">
                       {job === 'run-all' ? 'Running all…' : 'Run all'}
                     </button>}
                     <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
@@ -324,7 +322,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                 </div>
               </div>
               <Suspense fallback={<div className="code-editor editor-loading">Loading editor…</div>}>
-                <Editor initialValue={initial} language={language} onChange={changeDraft} />
+                <Editor initialValue={initial} language={language} onChange={changeDraft}
+                  onSave={() => void persist(latest.current).catch(() => {})} onRun={() => void run('run')}
+                  onRunAll={() => { if (examples.length) void run('run-all'); }} />
               </Suspense>
             </div>
             <PaneDivider orientation="horizontal" label="results pane" controls="workspace-results" paneSide="after"
@@ -353,9 +353,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   <form className="case-generation" onSubmit={(event) => void generateTests(event)}>
                     <label htmlFor="generate-count">Cases to generate</label>
                     <input id="generate-count" type="number" min={1} max={Math.max(1, remainingCases)} step={1} required
-                      value={generateCount} disabled={Boolean(job) || remainingCases === 0}
+                      value={generateCount} disabled={!generationAvailable || Boolean(job) || remainingCases === 0}
                       onChange={(event) => setGenerateCount(event.target.value)} />
-                    <button type="submit" disabled={Boolean(job) || navigating || remainingCases === 0}>
+                    <button type="submit" disabled={!generationAvailable || Boolean(job) || navigating || remainingCases === 0}>
                       {job === 'generate-tests' ? 'Generating…' : 'Generate test cases'}
                     </button>
                     <span className="quiet">{caseCount} / {MAX_PROBLEM_CASES} cases</span>
