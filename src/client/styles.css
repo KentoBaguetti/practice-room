@@ -229,14 +229,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 }
 .workspace-page .workspace-heading { padding: .8rem 0 .7rem; }
 .workspace-page h1 { font-size: 1.55rem; }
-.workspace {
-  flex: 1; min-height: 0;
-  display: grid;
-  grid-template-columns: clamp(240px, var(--problem-width, min(26%, 32rem)), calc(100% - 330px)) 10px minmax(0, 1fr);
-  border: 1px solid var(--line); border-radius: var(--radius-surface); background: var(--line); overflow: hidden;
-}
-.workspace[data-problem-open="false"] { grid-template-columns: var(--collapsed-divider) minmax(0, 1fr); }
-.mobile-problem-toggle { display: none; }
 .prompt, .results { background: var(--surface); min-width: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .prompt { min-height: 0; padding: 1.1rem; overflow: auto; }
 .prompt h2 { margin-bottom: .42rem; }
@@ -300,11 +292,10 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 }
 .segmented button:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
 .segmented button[aria-pressed="true"] { color: var(--accent); background: var(--tint); border-color: transparent; }
-.test-area, .history, .test-approval { padding-top: .7rem; }
+.test-area, .history { padding-top: .7rem; }
 .case-generation { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .55rem; margin-bottom: .75rem; font-size: .85rem; }
 .case-generation label { font-weight: 650; }
 .case-generation input { width: 4.4rem; }
-.case-generation-status { margin-bottom: .65rem; font-size: .85rem; }
 .case-header, .case-tabs { display: flex; align-items: center; flex-wrap: wrap; gap: .4rem; }
 .case-header { justify-content: space-between; gap: .55rem 1rem; margin-bottom: .7rem; }
 .case-tabs[data-overflow="true"] { flex-wrap: nowrap; overflow-x: auto; max-width: 100%; padding: 3px; }
@@ -408,8 +399,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 
 @media (max-width: 760px) {
   .workspace-page { height: auto; min-height: 0; }
-  .workspace, .workspace[data-problem-open="false"] { grid-template-columns: minmax(0, 1fr); }
-  .mobile-problem-toggle { display: inline-block; }
   .pane-divider-vertical { display: none; }
   .workbench { height: max(34rem, 75svh); }
 }

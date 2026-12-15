@@ -95,13 +95,14 @@ export function App() {
     };
   }, []);
 
-  if (route.id === null || route.id === 'settings') {
-    const settings = route.id === 'settings';
-    return <>
-      <Header activePage={settings ? 'settings' : 'library'} onLibrary={() => navigate(null)} onSettings={() => navigate('settings')} />
-      {settings ? <SettingsScreen /> : <Library view={libraryView} open={navigate} startImport={() => navigate('import')} />}
-    </>;
+  const onSettings = () => navigate('settings');
+  if (route.id === null) {
+    return <Library view={libraryView} open={navigate} startImport={() => navigate('import')} onSettings={onSettings} />;
   }
+  if (route.id === 'settings') return <>
+    <Header activePage="settings" onLibrary={() => navigate(null)} onSettings={onSettings} />
+    <SettingsScreen />
+  </>;
   if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} />
     <ImportScreen openProblem={(id) => navigate(id, undefined, undefined, true)} /></>;
   return <NavigationGuard.Provider value={guard}>

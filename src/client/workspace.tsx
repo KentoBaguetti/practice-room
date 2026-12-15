@@ -10,6 +10,7 @@ import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { useBeforeNavigate } from './navigation.ts';
 import { useGenerationAvailable, useRunner } from './use-runner.ts';
+import { formatLabels } from './library-filters.ts';
 import { Header } from './header.tsx';
 import { MAX_PROBLEM_CASES, functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Language, ProblemCaseState, ProblemWorkspace, RunBatchResult, RunResult, Submission } from '../domain.ts';
@@ -17,7 +18,6 @@ import type { Language, ProblemCaseState, ProblemWorkspace, RunBatchResult, RunR
 import './workspace.css';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
-const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design', codebase: 'Codebase' } as const;
 
 const languageOptions = Object.keys(languages).filter(isLanguage);
 const wideInterview = '(min-width: 960px)';
@@ -50,7 +50,10 @@ function CaseTools({ cases, disabled, onCustom, onGenerate, onApprove }: {
           Custom input
         </button>
         {needsApproval && cases.examples.length > 0 &&
-          <button popoverTarget="case-options" popoverTargetAction="hide" disabled={disabled} onClick={onApprove}>
+          <button disabled={disabled} onClick={(event) => {
+            event.currentTarget.parentElement?.hidePopover();
+            onApprove();
+          }}>
             {cases.testCount ? 'Approve generated tests for Submit' : 'Use examples for Submit'}
           </button>}
         {remaining === 0 ? <p className="quiet">All {MAX_PROBLEM_CASES} cases in use.</p>
@@ -253,6 +256,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
           const results = await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
             method: 'POST', body: JSON.stringify({ source }),
           });
+          if (results.compileError?.status === 'runner_error' || results.cases.some(({ result }) => result.status === 'runner_error')) {
+            void checkRunner();
+          }
           setBatch(results);
           const firstFailure = results.cases.findIndex(({ passed }) => !passed);
           if (firstFailure >= 0) setExample(firstFailure);
@@ -261,12 +267,14 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
           const result = await api<RunResult>(endpoint + '/run' + languageQuery, {
             method: 'POST', body: JSON.stringify({ source, input, exampleIndex: example < 0 ? undefined : example }),
           });
+          if (result.status === 'runner_error') void checkRunner();
           setSingleRun({ example, result });
         }
       } else {
         const submission = await api<Submission>(endpoint + '/submit' + languageQuery, {
           method: 'POST', body: JSON.stringify({ source }),
         });
+        if (submission.status === 'runner_error') void checkRunner();
         setSubmissions((items) => [submission, ...items].slice(0, 25));
         setNewSubmission(submission);
         if (submissionCleared(submission)) setCelebration({ key: submission.id, passed: submission.passed, total: submission.total });
@@ -426,9 +434,12 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                             </svg>
                           </button>
                           <div id="run-options" popover="auto" className="workspace-menu">
-                            <button className="code-action action-batch" disabled={cannotRun} popoverTarget="run-options"
-                              popoverTargetAction="hide" title="Run every visible case (⌘⇧↵ / Ctrl+Shift+Enter)"
-                              onClick={() => void run('run-all')}>Run all</button>
+                            <button className="code-action action-batch" disabled={cannotRun}
+                              title="Run every visible case (⌘⇧↵ / Ctrl+Shift+Enter)"
+                              onClick={(event) => {
+                                event.currentTarget.parentElement?.hidePopover();
+                                void run('run-all');
+                              }}>Run all</button>
                           </div>
                         </>}
                       </div>

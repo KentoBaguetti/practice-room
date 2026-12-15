@@ -2,6 +2,7 @@ import { useEffect, useLayoutEffect, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, RefObject } from 'react';
 import { languages, problemDifficulties, problemProgressOptions } from '../domain.ts';
 import type { Language, ProblemSummary } from '../domain.ts';
+import { Header } from './header.tsx';
 import { api, errorText } from './api.ts';
 import { emptyFilters, formatLabels, matchesLibraryFilters, mostRecentPractice, questionFamilies, quickPractice } from './library-filters.ts';
 import type { LibraryFilters, QuestionFamily } from './library-filters.ts';
@@ -30,9 +31,10 @@ function problemLink({ id, resume }: ProblemSummary) {
   return '#' + id + (resume?.language ? '/' + resume.language : '');
 }
 
-export function Library({ open, startImport, view }: {
-  open: (id: string, language?: Language, attemptId?: string) => void;
+export function Library({ open, startImport, onSettings, view }: {
+  open: (id: string | null, language?: Language, attemptId?: string) => void;
   startImport: () => void;
+  onSettings: () => void;
   view?: RefObject<LibraryView | null>;
 }) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
@@ -211,6 +213,7 @@ export function Library({ open, startImport, view }: {
 
   return (
     <>
+      <Header activePage="library" onLibrary={() => open(null)} onSettings={onSettings} />
       <main className="library page-width" ref={library}>
         <div className="page-heading workspace-heading">
           <div className="library-title">
