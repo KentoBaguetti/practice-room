@@ -207,6 +207,7 @@ export function Library({ open, startImport, onSettings, view }: {
     });
   }
 
+  const showProgress = filtered?.some((item) => item.progress !== 'Unattempted');
   const quick = quickPractice(filtered ?? []);
   const recent = mostRecentPractice(filtered ?? []);
   const hasFilters = Boolean(query || activeFilters.length);
@@ -272,7 +273,7 @@ export function Library({ open, startImport, onSettings, view }: {
                       <path d="M13 13l5 5" />
                     </svg>
                     <input id="library-search" ref={search} type="search" value={query}
-                      placeholder="Search problems, topics or companies" aria-label="Search problems, topics or companies"
+                      placeholder="Find a problem, topic or company" aria-label="Search problems, topics or companies"
                       aria-keyshortcuts="/" onChange={(event) => setFilters({ ...filters, query: event.target.value })}
                       onKeyDown={(event) => {
                         if (event.key === 'Enter' && !event.nativeEvent.isComposing && filtered.length) {
@@ -287,13 +288,19 @@ export function Library({ open, startImport, onSettings, view }: {
                       <path d="M1 4h3m4 0h7M1 12h7m4 0h3" /><circle cx="6" cy="4" r="2" /><circle cx="10" cy="12" r="2" />
                     </svg>
                     Filters
+                    {activeFilters.length > 0 && <span className="filter-count">{activeFilters.length}</span>}
                   </button>
-                  <select id="library-sort" aria-label="Sort by" value={sort} onChange={(event) => {
-                    const option = event.target.value;
-                    if (Object.hasOwn(sortOptions, option)) setSort(option as LibraryView['sort']);
-                  }}>
-                    {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
-                  </select>
+                  <div className="library-sort">
+                    <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.4" strokeLinecap="round" strokeLinejoin="round" aria-hidden="true">
+                      <path d="M4.5 13V3m-3 3 3-3 3 3m4-3v10m-3-3 3 3 3-3" />
+                    </svg>
+                    <select id="library-sort" aria-label="Sort by" value={sort} onChange={(event) => {
+                      const option = event.target.value;
+                      if (Object.hasOwn(sortOptions, option)) setSort(option as LibraryView['sort']);
+                    }}>
+                      {Object.entries(sortOptions).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+                    </select>
+                  </div>
                   <button id="quick-practice" className="primary" disabled={!quick} onClick={(event) => {
                     if (quick) practice(quick, event.currentTarget);
                   }}>Quick practice</button>
@@ -366,22 +373,24 @@ export function Library({ open, startImport, onSettings, view }: {
                   <span>{hasFilters ? 'All matching problems are solved.' : 'All problems solved. Pick one to practice again.'}</span>
                   {hasFilters && <button className="plain" onClick={reset}>Show all problems</button>}
                 </div>}
-                <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span><span>Progress</span></div>
+                <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span>{showProgress && <span>Progress</span>}</div>
                 {filtered.map((problem) => (
                   <div className="record" key={problem.id}>
                     <div className="record-name">
-                      <a className="problem-link" id={'problem-' + problem.id} href={problemLink(problem)}
+                      <a className="problem-link" id={'problem-' + problem.id} aria-describedby={'progress-' + problem.id}
+                        href={problemLink(problem)}
                         onClick={(event) => follow(event, problem)}>{problem.title}</a>
                       <p className="record-meta">
                         <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
-                        <span>{formatLabels[problem.format]}</span>
+                        <span>{problem.format === 'function' ? 'Function' : formatLabels[problem.format]}</span>
                         {problem.aiAssisted && <span className="tag">AI Assisted</span>}
                         {problem.companies.length > 0 && <span className="company-names">{problem.companies.join(' · ')}</span>}
                       </p>
                     </div>
                     <p className="record-topics">{problem.topics.join(' · ') || '—'}</p>
                     <div className="record-actions">
-                      <span className="progress-badge" data-state={progressTone[problem.progress]}>{problem.progress}</span>
+                      <span id={'progress-' + problem.id} hidden={problem.progress === 'Unattempted'}
+                        className="progress-badge" data-state={progressTone[problem.progress]}>{problem.progress}</span>
                       <details className="record-menu" onBlur={(event) => {
                         // A pointer click can blur the summary without focusing the clicked menu item.
                         if (event.relatedTarget && !event.currentTarget.contains(event.relatedTarget)) event.currentTarget.open = false;

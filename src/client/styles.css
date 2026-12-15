@@ -164,19 +164,19 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .filter-chip span:first-child { overflow-wrap: anywhere; }
 .records { min-width: 0; }
 .record {
-  display: grid; grid-template-columns: minmax(0, 1.65fr) minmax(0, .8fr) minmax(0, .9fr) minmax(0, .85fr);
+  display: grid; position: relative; grid-template-columns: minmax(0, 1.25fr) minmax(0, 1fr) 9rem;
   gap: .45rem .85rem; align-items: center; padding: .8rem 1rem; background: var(--surface);
 }
-.record + .record { border-top: 1px solid var(--line); }
+.record + .record { border-top: 1px solid color-mix(in srgb, var(--line) 72%, transparent); }
 .record:focus-within:not(.record-heading), .record:hover:not(.record-heading) { background: var(--paper); }
 .record-heading { background: var(--paper); color: var(--quiet); font-size: .78rem; font-weight: 650; padding-block: .46rem; }
 .record-actions { display: flex; justify-content: space-between; align-items: center; gap: .3rem; min-width: 0; }
 .record-name p { font-size: .8rem; color: var(--quiet); }
-.record-meta { display: flex; flex-wrap: wrap; align-items: baseline; gap: .22rem .45rem; }
+.record-meta { display: flex; flex-wrap: wrap; align-items: baseline; margin-top: .14rem; gap: .18rem .65rem; }
 .record-meta .tag { padding: 0; color: var(--accent); background: transparent; font-size: .75rem; }
 .record-topics { color: var(--quiet); font-size: .83rem; overflow-wrap: anywhere; }
 .record:last-child { border-radius: 0 0 var(--radius-surface) var(--radius-surface); }
-.record-menu { position: relative; flex: none; }
+.record-menu { position: relative; flex: none; margin-inline-start: auto; }
 .record-menu summary {
   display: grid; place-items: center; cursor: pointer; list-style: none;
   width: 1.9rem; min-height: 1.9rem; border-radius: var(--radius-control); color: var(--quiet);
@@ -191,7 +191,9 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .record-menu-items button { text-align: start; white-space: nowrap; color: var(--ink); font-size: .82rem; }
 .record-menu-items .delete-link { color: var(--bad); }
 .difficulty-badge, .progress-badge { display: inline-block; font-weight: 650; font-size: .79rem; white-space: nowrap; }
-.difficulty-badge { padding: 0; border-radius: 0; }
+.difficulty-badge { display: inline-flex; align-items: center; gap: .35rem; font-weight: 570; }
+.difficulty-badge::before { content: ""; width: .4rem; height: .4rem; border-radius: 50%; background: currentColor; }
+.progress-badge[hidden] { display: none; }
 .difficulty-badge[data-level="easy"] { color: var(--good); }
 .difficulty-badge[data-level="medium"] { color: light-dark(#594181, #c9b8f2); }
 .difficulty-badge[data-level="hard"] { color: var(--bad); }
@@ -199,7 +201,7 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .progress-badge[data-state="draft"] { color: var(--accent); background: var(--tint); }
 .progress-badge[data-state="attempted"] { color: light-dark(#594181, #c9b8f2); background: light-dark(#eeebf6, #352d49); }
 .progress-badge[data-state="solved"] { color: var(--good); background: light-dark(#e7f5ee, #183a31); }
-.problem-link { border: 0; padding: 0; text-align: left; color: var(--ink); font-size: .98rem; font-weight: 720; overflow-wrap: anywhere; }
+.problem-link { border: 0; padding: 0; text-align: left; color: var(--ink); font-size: 1.04rem; letter-spacing: -.012em; line-height: 1.35; font-weight: 660; overflow-wrap: anywhere; }
 .problem-link:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 2px; }
 .empty { display: grid; justify-items: start; gap: .65rem; padding: 1.2rem 1rem; background: var(--surface); }
 .library-status { margin-bottom: .65rem; }
@@ -404,10 +406,11 @@ button.danger:hover:not(:disabled) { background: #81203e; }
   .page-heading { padding-top: 1.3rem; }
   .record { grid-template-columns: minmax(0, 1fr) auto; gap: .38rem; }
   .record-heading { display: none; }
-  .record-name { grid-column: 1 / -1; }
-  .record-topics { align-self: start; }
+  .record-name { grid-column: 1 / -1; padding-right: 2.2rem; }
+  .record-topics { align-self: center; font-size: .79rem; }
   .record-actions { grid-column: 2; }
-  .record-name p { margin-bottom: .1rem; }
+  .record-menu { position: absolute; inset: .55rem .55rem auto auto; }
+  .record-actions:has(.progress-badge[hidden]) { width: 0; }
 }
 @media (max-width: 390px) {
   .app-bar { gap: .35rem .65rem; }

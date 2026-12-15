@@ -54,6 +54,9 @@ test('quick practice, keyboard search and the row menu preserve the library on r
   await page.goto(url);
   await page.waitForSelector('#problem-two-sum');
   await capture('library-phone');
+  assert.equal(await page.locator('.progress-badge:visible').count(), 0);
+  assert.equal(await page.locator('#problem-two-sum').getAttribute('aria-describedby'), 'progress-two-sum');
+  assert.equal(await page.locator('#progress-two-sum').textContent(), 'Unattempted');
   assert.equal(await page.locator('#continue-practice').count(), 0);
   await button('Quick practice').click();
   await page.waitForSelector('.monaco-editor');
@@ -147,6 +150,7 @@ test('a phone can recover the runner and resume a saved JavaScript draft after B
   await page.locator('.monaco-editor .view-lines').first().click();
   await page.keyboard.insertText('resume_marker');
   await page.goBack();
+  await page.waitForSelector('#progress-two-sum:visible');
   await page.click('#continue-practice');
   await page.locator('.view-lines').getByText(/resume_marker/).first().waitFor();
   assert.equal(await page.getByLabel('Language', { exact: true }).inputValue(), 'javascript');
