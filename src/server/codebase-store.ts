@@ -38,6 +38,7 @@ export function prepareCodebaseStore(db: DatabaseSync) {
         else if (tests.some(({ status }) => status === 'passed')) verdict = 'passed';
       }
       insertRun.run(attemptId, testId ?? null, verdict, new Date().toISOString(), JSON.stringify(result));
+      return verdict;
     },
     runs(attemptId: string): CodebaseTestRun[] {
       const rows = listRuns.all(attemptId) as unknown as (Omit<CodebaseTestRun, 'result'> & { result: string })[];

@@ -125,9 +125,11 @@ export function registerProblemRoutes(
         + (language === 'cpp' ? ' C++ integers must fit in 32 bits.' : ''));
     }
     return withRunner(async () => {
-      if (!example) return judge.runCase(language, source, input, { signature, classSignature });
-      const { result, verdict } = await judge.runExample(language, source, example, { signature, classSignature });
-      return { ...result, passed: verdict === 'accepted' };
+      const options = { signature, classSignature };
+      const outcome = example ? await judge.runExample(language, source, example, options) : undefined;
+      const result = outcome?.result ?? await judge.runCase(language, source, input, options);
+      if (result.status !== 'runner_error') store.recordPracticeRun(problem.id, language);
+      return outcome ? { ...result, passed: outcome.verdict === 'accepted' } : result;
     });
   });
 
@@ -143,6 +145,9 @@ export function registerProblemRoutes(
     return withRunner(async () => {
       const signature = getSignature(problem, language);
       const batch = await judge.evaluateCases({ language, source, signature, classSignature: problem.classSignature, examples: problem.examples, stopOnFailure: false });
+      if (batch.compileError?.status !== 'runner_error' && batch.cases.every(({ verdict }) => verdict !== 'runner_error')) {
+        store.recordPracticeRun(problem.id, language);
+      }
       return {
         cases: batch.cases.map(({ result, verdict }) => ({ result, passed: verdict === 'accepted' })),
         ...(batch.compileError && { compileError: batch.compileError }),

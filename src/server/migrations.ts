@@ -148,6 +148,30 @@ function createCodebaseTestRuns(db: DatabaseSync) {
   `);
 }
 
+function trackPracticeActivity(db: DatabaseSync) {
+  // Keep just the most recent target per question. Creating an attempt does
+  // not prove the starter was edited, so only backfill timestamped activity.
+  db.exec(`
+    CREATE TABLE practice_activity (
+      problem_id TEXT PRIMARY KEY,
+      language TEXT,
+      attempt_id TEXT REFERENCES codebase_attempts(id) ON DELETE CASCADE,
+      updated_at TEXT NOT NULL,
+      CHECK ((language IS NULL) <> (attempt_id IS NULL))
+    );
+    INSERT OR IGNORE INTO practice_activity (problem_id, language, attempt_id, updated_at)
+      SELECT problem_id, replace(language, 'function:', ''), NULL, updated_at FROM drafts
+      UNION ALL
+      SELECT problem_id, language, NULL, created_at FROM submissions
+        WHERE status IN ('wrong_answer', 'compile_error', 'runtime_error', 'timeout', 'output_limit')
+      UNION ALL
+      SELECT attempts.problem_id, NULL, runs.attempt_id, runs.created_at
+        FROM codebase_test_runs runs JOIN codebase_attempts attempts ON attempts.id = runs.attempt_id
+        WHERE runs.verdict <> 'incomplete'
+      ORDER BY updated_at DESC;
+  `);
+}
+
 const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [1, createPracticeTables],
   [2, createImportedProblems],
@@ -160,6 +184,7 @@ const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [10, trackSharedFiles],
   [11, removeOrphanedMessages],
   [12, createCodebaseTestRuns],
+  [13, trackPracticeActivity],
 ];
 
 export function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQuestionBank>) {

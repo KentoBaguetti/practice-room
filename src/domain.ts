@@ -119,6 +119,7 @@ export interface ProblemSummary {
   companies: string[];
   topics: string[];
   progress: ProblemProgress;
+  resume?: { updatedAt: string; language?: Language; attemptId?: string; attemptNumber?: number };
   format: 'stdio' | 'function' | 'class' | 'codebase';
   aiAssisted?: boolean;
   supportedLanguages?: Language[];

@@ -48,8 +48,16 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
 
     const original = (await app.inject({ url: firstUrl + worker, headers })).json().source;
     assert.match(original, /delivery.send/);
+    const libraryProblem = async () => (await app.inject({ url: '/api/problems', headers })).json<ProblemSummary[]>()
+      .find(({ id }) => id === 'duplicate-notifications')!;
+    await app.inject({ method: 'PUT', url: firstUrl + worker, headers, payload: { source: original } });
+    assert.equal((await libraryProblem()).progress, 'Unattempted');
+    assert.equal((await libraryProblem()).resume, undefined);
     const saved = await app.inject({ method: 'PUT', url: firstUrl + worker, headers, payload: { source: '# edited' } });
     assert.equal(saved.statusCode, 200, saved.body);
+    const edited = await libraryProblem();
+    assert.equal(edited.progress, 'In progress');
+    assert.equal(edited.resume?.attemptId, first.id);
     assert.equal((await app.inject({ url: firstUrl + worker, headers })).json().source, '# edited');
     assert.deepEqual((await app.inject({ url: firstUrl + '/changes', headers })).json().changes,
       [{ path: 'notifications/worker.py', status: 'modified' }]);
@@ -67,6 +75,7 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     const secondUrl = attemptsUrl + '/' + second.id;
     assert.equal((await app.inject({ url: secondUrl + worker, headers })).json().source, original);
     assert.deepEqual((await app.inject({ url: secondUrl + '/changes', headers })).json().changes, []);
+    assert.deepEqual((await libraryProblem()).resume, edited.resume);
 
     symlinkSync(options.databasePath, join(data, 'codebase-attempts', first.id, 'linked.sqlite'));
     for (const path of ['../practice.sqlite', 'linked.sqlite']) {
@@ -80,6 +89,7 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     const result = await app.inject({ method: 'POST', url: firstUrl + '/run-tests', headers });
     assert.equal(result.statusCode, 200, result.body);
     assert.equal(result.json().status, 'completed');
+    assert.deepEqual((await libraryProblem()).resume, edited.resume);
     assert.equal(runs.length, 1);
     assert.deepEqual(runs[0].map(({ path }) => path), files);
     assert.equal(runs[0].find(({ path }) => path === 'notifications/worker.py')?.source, '# edited');
@@ -93,6 +103,8 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     const workspace = (await reopened.inject({ url: problemUrl, headers })).json<CodebaseWorkspace>();
     assert.deepEqual(workspace.attempts, [second, first]);
     assert.equal(workspace.problem.progress, 'In progress');
+    assert.equal(workspace.problem.resume?.attemptId, first.id);
+    assert.equal(workspace.problem.resume?.attemptNumber, 1);
     const file = await reopened.inject({ url: attemptsUrl + '/' + first.id + worker, headers });
     assert.equal(file.json().source, '# edited');
 
@@ -105,6 +117,12 @@ test('opens, saves, isolates, and resumes codebase attempts', async (t) => {
     assert.equal(localFile.json().source, '# from the configured question bank');
     const existingFile = await reopened.inject({ url: attemptsUrl + '/' + first.id + worker, headers });
     assert.equal(existingFile.json().source, '# edited');
+
+    // A missing directory cannot be resumed. Keep the remaining attempts intact.
+    rmSync(join(data, 'codebase-attempts', first.id), { recursive: true });
+    const missing = (await reopened.inject({ url: problemUrl, headers })).json<CodebaseWorkspace>();
+    assert.equal(missing.problem.resume, undefined);
+    assert.ok(missing.attempts.some(({ id }) => id === second.id));
   } finally {
     await reopened.close();
   }
@@ -138,13 +156,14 @@ test('edits an attempt file tree and persists project test history across restar
     const run = (testId?: string) => app.inject({
       method: 'POST', url: url + '/run-tests', headers, payload: testId ? { testId } : {},
     });
-    assert.equal(await progress(), 'In progress');
+    assert.equal(await progress(), 'Unattempted');
     forcedStatus = 'runner_error';
     assert.equal((await run()).json().status, 'runner_error');
-    assert.equal(await progress(), 'In progress');
+    assert.equal(await progress(), 'Unattempted');
     forcedStatus = 'timeout';
     assert.equal((await run()).json().status, 'timeout');
     assert.equal(await progress(), 'Attempted');
+    assert.equal((await app.inject({ url: problem, headers })).json().problem.resume.attemptId, id);
     forcedStatus = 'output_limit';
     assert.equal((await run()).json().status, 'output_limit');
     forcedStatus = undefined;
@@ -180,6 +199,7 @@ test('edits an attempt file tree and persists project test history across restar
     assert.equal(await progress(), 'Attempted');
     assert.equal((await run()).json().status, 'completed');
     assert.equal(await progress(), 'Solved');
+    assert.equal((await app.inject({ url: problem, headers })).json().problem.resume, undefined);
 
     assert.equal((await app.inject({ method: 'DELETE', url: file('new/helpers.py'), headers })).statusCode, 200);
     assert.equal((await app.inject({ url: file('new/helpers.py'), headers })).statusCode, 404);
@@ -201,6 +221,7 @@ test('edits an attempt file tree and persists project test history across restar
     const db = new DatabaseSync(options.databasePath);
     try {
       assert.equal(db.prepare('SELECT COUNT(*) AS count FROM codebase_test_runs').get()?.count, 0);
+      assert.equal(db.prepare('SELECT COUNT(*) AS count FROM practice_activity').get()?.count, 0);
     } finally {
       db.close();
     }
