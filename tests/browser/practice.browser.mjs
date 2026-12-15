@@ -196,3 +196,22 @@ test('manual import retains pasted text across formats and opens with zero appro
   assert.ok(await button('Submit').isDisabled());
   assert.ok(await page.locator('#custom-input').isVisible());
 });
+
+test('the page background is plain in both themes', async (t) => {
+  const { page, url } = await setup(t);
+  await page.goto(url);
+  await page.waitForSelector('#library-search');
+  const colors = new Set();
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    const [root, body] = await page.evaluate(() =>
+      [document.documentElement, document.body].map((element) => {
+        const style = getComputedStyle(element);
+        return { image: style.backgroundImage, color: style.backgroundColor };
+      }));
+    assert.equal(root.image, 'none');
+    assert.equal(body.image, 'none');
+    colors.add(root.color);
+  }
+  assert.equal(colors.size, 2);
+});

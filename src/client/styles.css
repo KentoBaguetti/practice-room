@@ -5,7 +5,6 @@
   background: var(--paper);
   font-synthesis: none;
   --paper: light-dark(#f1f2f3, #111113);
-  --paper-dot: light-dark(#c7cad0, #34343a);
   --surface: light-dark(#fcfcfd, #1b1b1e);
   --recessed: light-dark(#e9eaec, #151517);
   --line: light-dark(#d5d7db, #3b3b40);
@@ -47,8 +46,6 @@ body {
   min-height: 100svh;
   font-size: 14px;
   line-height: 1.55;
-  background-image: radial-gradient(circle, var(--paper-dot) .65px, transparent .85px);
-  background-size: 16px 16px;
 }
 button, select, textarea, input { font: inherit; }
 button, select, textarea, input:not([type="checkbox"]) {

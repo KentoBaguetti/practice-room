@@ -6,7 +6,6 @@ colors:
   primary-hover: "light-dark(#383a3e, #f8f9fa)"
   on-primary: "light-dark(#fbfbfc, #17171a)"
   canvas: "light-dark(#f1f2f3, #111113)"
-  paper-dot: "light-dark(#c7cad0, #34343a)"
   surface: "light-dark(#fcfcfd, #1b1b1e)"
   recessed: "light-dark(#e9eaec, #151517)"
   divider: "light-dark(#d5d7db, #3b3b40)"
@@ -102,14 +101,14 @@ Theme-matched toolbars anchor the interface, with neutral gray surfaces for read
 **Key Characteristics:**
 
 - Dense, legible toolbars and an uncluttered editor.
-- A faint 16 px dot grid on the page canvas, with solid reading surfaces in light and dark.
+- A plain neutral background with solid reading surfaces in Light and Dark.
 - Cool blue wayfinding with teal and violet for distinct run actions.
 
 ## Colors
 
 - **Adaptive grayscale** gives primary actions contrast in each theme. **Cool blue** identifies the selected destination and keyboard focus.
 - **Theme-matched chrome** gives the header and editor toolbar an off-white surface in Light and a near-black surface in Dark. The editor follows the app’s resolved theme with Monaco’s Visual Studio Light and Dark themes.
-- **Canvas and paper dots** create the 16 px notebook grid. **Surface and recessed** give reading areas and secondary controls solid backgrounds. The System, Light, and Dark choices apply to the surrounding interface.
+- **Canvas** sets a solid page color. **Surface and recessed** give reading areas and secondary controls solid backgrounds. The System, Light, and Dark choices apply to the surrounding interface.
 - **Success and error** communicate outcomes with readable text. Difficulty and progress also retain their text labels.
 
 ## Typography
@@ -150,7 +149,7 @@ Use paper-backed reading panes and an ink editor. Separate the project tree, edi
 
 - Do use cool blue for focus and selection and adaptive grayscale for primary actions.
 - Do keep editor commands close to the file and output close to the editor.
-- Do keep the dot grid on the page canvas and use solid surfaces for text, code, and results.
+- Do keep the page background plain so code, text and test results stand out.
 - Do preserve System, Light, and Dark and use readable labels for state.
 - Don't use extra cards or decorative labels to separate parts of one task.
 - Don't use monospace for ordinary navigation and body copy.
