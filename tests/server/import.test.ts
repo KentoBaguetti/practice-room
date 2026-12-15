@@ -169,6 +169,13 @@ test('supports manual import without a provider and validates files and return v
   const manual = await app.inject({ ...request, payload: { source, manual: true } });
   assert.equal(manual.statusCode, 200);
   assert.equal(manual.json().title, 'double');
+  const previewTitle = async (content: string) => (await app.inject({
+    ...request, payload: { source: { kind: 'statement', content }, manual: true },
+  })).json().title;
+  const sentence = 'Return the first even number in a list.';
+  assert.equal(await previewTitle(sentence), sentence);
+  assert.equal(await previewTitle('word '.repeat(23) + 'longword'), 'word '.repeat(23).trimEnd());
+  assert.equal(await previewTitle('🌍'.repeat(31)), '🌍'.repeat(30));
   assert.equal(manual.json().format, 'function');
   assert.equal(manual.json().signature.name, 'solve');
   assert.match(manual.json().statement, /When the input is 2, return 4/);
