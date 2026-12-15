@@ -78,9 +78,6 @@
 }
 
 .single-file .codebase-title-block { overflow-wrap: anywhere; }
-.single-file .codebase-helper .interview-panel { overflow: auto; }
-.single-file .codebase-helper .interview-settings-primary { min-width: 0; }
-.single-file .codebase-helper .interview-settings label { min-width: 0; }
 .single-file .prompt > .codebase-pane-heading { margin-bottom: .4rem; }
 @media (max-width: 959px) {
   .single-file .codebase-workbench[data-helper-open="true"] {

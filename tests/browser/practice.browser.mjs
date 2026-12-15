@@ -354,3 +354,30 @@ test('a Python-only question preserves a C++ preference and keeps long case list
   await page.click('#problem-pair-sum');
   assert.equal(await language.inputValue(), 'cpp');
 });
+
+test('interviewer settings stay compact and changing the model preserves the draft', async (t) => {
+  const { page, url, button, capture } = await setup(t);
+  await page.route('**/api/problems/two-sum/interview', (route) => route.fulfill({
+    json: { available: true, models: [{ id: 'sample', name: 'Sample' }], interview: null },
+  }));
+  await page.goto(url + '/#two-sum');
+  await button('Interviewer').click();
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.waitFor();
+  await capture('interviewer-ready');
+  await message.fill('Use a hash map');
+  const settings = page.getByText('Model settings', { exact: true });
+  const select = page.locator('.interview-model select');
+  assert.equal(await select.isVisible(), false);
+  await settings.click();
+  await select.selectOption(':custom');
+  assert.ok(await button('Send').isDisabled());
+  await page.getByLabel('Model ID', { exact: true }).fill('sample');
+  await settings.click();
+  await button('Close interviewer pane').click();
+  await button('Interviewer').click();
+  assert.equal(await message.inputValue(), 'Use a hash map');
+  assert.ok(await button('Send').isEnabled());
+  await settings.click();
+  assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'sample');
+});
