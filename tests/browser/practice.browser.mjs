@@ -305,3 +305,37 @@ test('a failed save keeps the editor open on Back until the draft can be retried
   await page.click('#continue-practice');
   await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
 });
+
+test('a Python-only question preserves a C++ preference and keeps long case lists navigable', async (t) => {
+  const { page, url, button } = await setup(t);
+  await page.goto(url);
+  const language = page.getByRole('combobox', { name: 'Language' });
+  await page.click('#problem-pair-sum');
+  await language.selectOption('cpp');
+  await page.waitForURL(/#pair-sum\/cpp$/);
+  await button('Library').click();
+  await page.reload();
+
+  // Simulate a legacy question whose workspace falls back to Python.
+  await page.route('**/api/problems/two-sum?*', async (route) => {
+    const response = await route.fetch({ url: url + '/api/problems/two-sum?language=python' });
+    const data = await response.json();
+    data.language = 'python';
+    data.problem.supportedLanguages = ['python'];
+    data.problem.examples = Array(100).fill(data.problem.examples[0]);
+    data.problem.caseCount = 100;
+    await route.fulfill({ json: data });
+  });
+  await page.click('#problem-two-sum');
+  await page.waitForURL(/#two-sum\/python$/);
+  assert.equal(await language.inputValue(), 'python');
+  await page.getByRole('tab', { name: 'Case 1', exact: true }).press('End');
+  await page.waitForSelector('#test-tab-99:focus');
+  await page.waitForFunction(() => {
+    const tab = document.querySelector('#test-tab-99');
+    return tab.getBoundingClientRect().right <= tab.parentElement.getBoundingClientRect().right + 1;
+  });
+  await button('Library').click();
+  await page.click('#problem-pair-sum');
+  assert.equal(await language.inputValue(), 'cpp');
+});
