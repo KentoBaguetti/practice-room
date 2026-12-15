@@ -193,6 +193,8 @@ export interface Submission {
   createdAt: string;
   durationMs: number | null;
   diagnostics?: string;
+  /** Only the immediate submit response can include a failed public example. */
+  failedExample?: { example: Example; result: RunResult };
 }
 
 export interface ProblemWorkspace {

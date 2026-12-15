@@ -191,7 +191,13 @@ export function registerProblemRoutes(
       }
       const failure = batch.cases.find((item) => item.verdict !== 'accepted');
       const passed = batch.cases.length - Number(Boolean(failure));
-      return store.finish(submission.id, failure?.verdict ?? 'accepted', passed, batch.durationMs);
+      const summary = store.finish(submission.id, failure?.verdict ?? 'accepted', passed, batch.durationMs);
+      if (!failure || failure.verdict === 'runner_error') return summary;
+      // The approved set can interleave visible and hidden tests. Only return
+      // diagnostics (including stdout) for a known visible input and answer.
+      const failed = cases[passed];
+      const example = problem.examples.find(({ input, output }) => input === failed.input && output === failed.output);
+      return example ? { ...summary, failedExample: { example, result: failure.result } } : summary;
     });
   });
 
