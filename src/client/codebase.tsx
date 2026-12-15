@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
 import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
+import { useRunner } from './use-runner.ts';
 import { api, errorText } from './api.ts';
 import { CelebrationBurst } from './celebration-burst.tsx';
 import type { CelebrationCue } from './celebration-burst.tsx';
@@ -92,6 +93,7 @@ export function CodebaseScreen({ data, header }: {
   data: CodebaseWorkspace; header: (canLeave: () => boolean) => ReactNode;
 }) {
   const { problem } = data;
+  const { runner, checking, checkRunner } = useRunner('python', problem.canRunTests);
   const endpoint = '/problems/' + encodeURIComponent(problem.id) + '/codebase/attempts';
   const [attempts, setAttempts] = useState(data.attempts);
   const [attempt, setAttempt] = useState<CodebaseAttempt | null>(data.attempts[0] ?? null);
@@ -313,7 +315,7 @@ export function CodebaseScreen({ data, header }: {
   }
 
   async function saveOrRun(next: 'save' | 'run' | 'review', testId?: string) {
-    if (!attemptUrl || loading || action) return;
+    if (!attemptUrl || loading || action || (next === 'run' && !runner?.ready)) return;
     setAction(next);
     setIssue('');
     if (next === 'run') {
@@ -335,6 +337,7 @@ export function CodebaseScreen({ data, header }: {
         const result = await api<RunResult>(attemptUrl + '/run-tests', {
           method: 'POST', ...(testId && { body: JSON.stringify({ testId }) }),
         });
+        if (result.status === 'runner_error') void checkRunner();
         setTestResult(result);
         if (!testId) {
           setTestCases(result.tests ?? []);
@@ -425,7 +428,13 @@ export function CodebaseScreen({ data, header }: {
             : <button type="button" onClick={() => void newAttempt()}>Retry opening workspace</button>}
         </div>
       </div>
-      {issue && <p className="notice" role="alert">{issue}</p>}
+      {issue && <p className="notice" role="alert">{issue}
+        <button type="button" className="plain" aria-label="Dismiss error" onClick={() => setIssue('')}>×</button>
+      </p>}
+      {runner && !runner.ready && <div className="notice" role="status">
+        <span>{runner.message}</span>
+        <button type="button" disabled={checking} onClick={() => void checkRunner()}>Check runner</button>
+      </div>}
       <div className="codebase-layout" style={layoutStyle} data-problem-open={Boolean(attempt && showProblem)}
         data-helper-side={sidePaneOpen && sidePaneOnRight}>
         <aside id="codebase-problem" className="prompt codebase-problem" aria-labelledby="codebase-problem-heading" hidden={Boolean(attempt && !showProblem)}>
@@ -484,7 +493,8 @@ export function CodebaseScreen({ data, header }: {
                     else if (dirty) void saveOrRun('review');
                     else setShowReview(true);
                   }}>{showReview ? 'Code' : dirty ? 'Save & diff' : 'Diff'}</button>
-                  {problem.canRunTests && <button className="primary" disabled={loading || action !== null || !files.length}
+                  {problem.canRunTests && <button className="primary" title="Run tests (⌘/Ctrl + Enter)"
+                    disabled={!runner?.ready || loading || action !== null || !files.length}
                     onClick={() => saveOrRun('run')}>Run tests</button>}
                 </div>
               </div>
@@ -494,6 +504,7 @@ export function CodebaseScreen({ data, header }: {
                 <Editor key={attempt.id + '/' + selected} label={selected} initialValue={active.source} readOnly={loading || action === 'run' || action === 'review'}
                   language={selected.endsWith('.py') ? 'python' : 'plaintext'}
                   revealLine={revealLine?.path === selected ? { line: revealLine.line, token: revealLine.token } : null}
+                  onRun={problem.canRunTests ? () => void saveOrRun('run') : undefined}
                   onSave={() => { if (dirty) void saveOrRun('save'); }}
                   onChange={(source) => editFile(selected, source)} />
               </Suspense>}
@@ -506,7 +517,7 @@ export function CodebaseScreen({ data, header }: {
               <div className="codebase-test-toolbar">
                 <div className="codebase-test-toolbar-left">
                   <strong>Tests</strong>
-                  {testResult && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
+                  {testResult && (testResult.status !== 'runner_error' || runner?.ready) && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
                     {totalTests > 0 ? `${passedTests}/${totalTests} passed` : testLabels[testResult.status]}
                     {testResultStale && <span className="quiet"> · edited</span>}
                   </span>}
@@ -521,17 +532,17 @@ export function CodebaseScreen({ data, header }: {
                   </li>)}
                 </ul>}
                 {testResult ? <>
-                  <div className="result-bar">
+                  {testResult.status !== 'runner_error' && <div className="result-bar">
                     <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
                     <span className="quiet">{testResult.durationMs} ms{testResultStale ? ' · Edited since run' : ''}</span>
-                  </div>
-                  {testResult.message && <p>{testResult.message}</p>}
+                  </div>}
+                  {testResult.message && (testResult.status !== 'runner_error' || runner?.ready) && <p>{testResult.message}</p>}
                   {testCases.length > 0 && <ul className="codebase-case-results">
                     {testCases.map((item) => <li key={item.id}>
                       <div className="codebase-case-heading">
                         <span className={item.status === 'passed' ? 'good' : item.status === 'skipped' ? 'quiet' : 'bad'}><i className="test-status-dot" aria-hidden="true" />{caseLabels[item.status]}</span>
                         <code>{item.id}</code>
-                        {item.rerunnable !== false && <button className="plain" disabled={loading || action !== null}
+                        {item.rerunnable !== false && <button className="plain" disabled={!runner?.ready || loading || action !== null}
                           aria-label={'Rerun ' + item.id} onClick={() => void saveOrRun('run', item.id)}>Rerun</button>}
                       </div>
                       {item.details && <details><summary>Details</summary><pre>{item.details}</pre></details>}
