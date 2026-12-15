@@ -1,5 +1,17 @@
 import type { ProjectTestCaseResult, RunResult } from '../domain.ts';
 
+export const verdicts = {
+  running: 'Running', accepted: 'Accepted', wrong_answer: 'Wrong answer',
+  compile_error: 'Compile error', runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
+  runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
+} as const;
+
+export function caseFeedback(result: Pick<RunResult, 'status' | 'passed'>, passed = result.passed) {
+  if (result.status !== 'completed') return { label: verdicts[result.status], tone: 'bad' };
+  if (passed === undefined) return { label: verdicts.completed, tone: 'quiet' };
+  return passed ? { label: 'Passed', tone: 'good' } : { label: verdicts.wrong_answer, tone: 'bad' };
+}
+
 const MAX_TEST_OUTPUT_BYTES = 16 * 1024;
 
 const statusLabels: Record<RunResult['status'], string> = {

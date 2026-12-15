@@ -4,6 +4,7 @@ import { api, errorText } from './api.ts';
 import { CelebrationBurst } from './celebration-burst.tsx';
 import type { CelebrationCue } from './celebration-burst.tsx';
 import { submissionCleared } from './celebration.ts';
+import { caseFeedback, verdicts } from './test-output.ts';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { PaneDivider } from './pane-divider.tsx';
@@ -12,17 +13,6 @@ import { MAX_PROBLEM_CASES, functionArgumentExample, isLanguage, languages, supp
 import type { Language, ProblemCaseState, ProblemWorkspace, RunBatchResult, RunResult, RunnerAvailability, Submission } from '../domain.ts';
 
 const Editor = lazy(() => import('./editor.tsx').then(({ Editor }) => ({ default: Editor })));
-const verdicts = {
-  running: 'Running', accepted: 'Accepted', wrong_answer: 'Wrong answer',
-  compile_error: 'Compile error', runtime_error: 'Runtime error', timeout: 'Time limit', output_limit: 'Output limit',
-  runner_error: 'Runner error', interrupted: 'Interrupted', completed: 'Completed',
-} as const;
-function caseLabel(testCase: RunBatchResult['cases'][number]) {
-  if (testCase.passed) return 'Passed';
-  const { status } = testCase.result;
-  return verdicts[status === 'completed' ? 'wrong_answer' : status];
-}
-
 const formatLabels = { stdio: 'Standard input and output', function: 'Function signature', class: 'Class design', codebase: 'Codebase' } as const;
 
 const languageOptions = Object.keys(languages).filter(isLanguage);
@@ -42,6 +32,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const remainingCases = Math.max(0, MAX_PROBLEM_CASES - caseCount);
   const [generateCount, setGenerateCount] = useState(String(Math.min(5, remainingCases) || 1));
   const [generationStatus, setGenerationStatus] = useState('');
+  const resultsPane = useRef<HTMLDivElement>(null);
   const testList = useRef<HTMLDivElement>(null);
   const classInputExample = classSignature ? examples[0]?.input ?? JSON.stringify({
     constructorArgs: classSignature.constructorParameters.map(({ type }) => functionArgumentExample(type)),
@@ -76,6 +67,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const [batch, setBatch] = useState<RunBatchResult | null>(null);
   const selectedResult = batch?.cases[example];
   const result = (singleRun?.example === example ? singleRun.result : undefined) ?? selectedResult?.result;
+  const feedback = result && caseFeedback(result, selectedResult?.passed);
   const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
   const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
@@ -181,6 +173,13 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     else if (right > bounds.right) list.scrollLeft += right - bounds.right + 3;
   }, [example, panel, showResults]);
 
+  useEffect(() => {
+    const pane = resultsPane.current;
+    if (!pane || pane.hidden) return;
+    pane.scrollTop = 0;
+    if (issue || result || batch?.compileError || newSubmission) pane.scrollIntoView({ block: 'nearest' });
+  }, [issue, result, batch, newSubmission, panel, example]);
+
   async function run(action: Exclude<NonNullable<typeof job>, 'generate-tests'>) {
     if (job) return;
     setJob(action);
@@ -206,7 +205,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
         } else {
           const input = example < 0 ? customInput : examples[example].input;
           const result = await api<RunResult>(endpoint + '/run' + languageQuery, {
-            method: 'POST', body: JSON.stringify({ source, input }),
+            method: 'POST', body: JSON.stringify({ source, input, exampleIndex: example < 0 ? undefined : example }),
           });
           setSingleRun({ example, result });
         }
@@ -228,8 +227,6 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
 
   const chosen = examples[example];
   const testTabs = [...examples.keys(), -1];
-  const classMismatch = Boolean(classSignature && chosen && result?.status === 'completed'
-    && JSON.stringify(result.returnValue) !== JSON.stringify(JSON.parse(chosen.output)));
   const outputLabel = signature ? 'return value' : 'output';
 
   function moveBetweenCases(event: KeyboardEvent<HTMLButtonElement>, index: number) {
@@ -333,13 +330,14 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
             <PaneDivider orientation="horizontal" label="results pane" controls="workspace-results" paneSide="after"
               minimum={180} otherMinimum={180} onResize={setResultsHeight} collapsed={!showResults}
               onToggle={() => setShowResults((open) => !open)} />
-            <div id="workspace-results" className="results" hidden={!showResults}>
+            <div ref={resultsPane} id="workspace-results" className="results" hidden={!showResults}>
               <div className="result-bar">
                 <div className="segmented" aria-label="Results view">
                   <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Test cases</button>
                   <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
                   <button aria-pressed={panel === 'interview'} onClick={() => setPanel('interview')}>Interviewer</button>
                 </div>
+                {panel === 'tests' && feedback && <strong className={feedback.tone} role="status">{feedback.label}</strong>}
               </div>
               {issue && <p className="bad" role="alert">{issue}</p>}
               {panel !== 'interview' && (!testCount || unapprovedGeneratedCount > 0) && <div className="actions test-approval">
@@ -366,16 +364,18 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   <div className="case-header">
                     <div ref={testList} className="case-tabs" data-overflow={examples.length > 10} role="tablist" aria-label="Test cases">
                       {testTabs.map((value, index) => {
-                        const outcome = batch?.cases[value];
+                        const item = batch?.cases[value];
+                        const outcome = item ? caseFeedback(item.result, item.passed)
+                          : singleRun?.example === value ? caseFeedback(singleRun.result) : undefined;
                         const label = value < 0 ? 'Custom input' : 'Case ' + (value + 1);
                         return (
                           <button key={value} id={'test-tab-' + index} role="tab" aria-controls="case-details"
                             aria-selected={example === value} tabIndex={example === value ? 0 : -1} disabled={Boolean(job)}
-                            aria-label={outcome ? label + ', ' + caseLabel(outcome) : undefined}
+                            aria-label={outcome ? label + ', ' + outcome.label : undefined}
                             onClick={() => setExample(value)} onKeyDown={(event) => moveBetweenCases(event, index)}>
-                            {outcome && (
-                              <span className={outcome.passed ? 'case-outcome good' : 'case-outcome bad'} aria-hidden="true">
-                                {outcome.passed ? '✓' : '×'}
+                            {outcome && outcome.tone !== 'quiet' && (
+                              <span className={'case-outcome ' + outcome.tone} aria-hidden="true">
+                                {outcome.tone === 'good' ? '✓' : '×'}
                               </span>
                             )}
                             {label}
@@ -419,14 +419,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                           }} />
                       </div>
                     )}
-                    {result && (
-                      <div className="case-verdict" role="status">
-                        <h3 className={(selectedResult?.passed ?? (result.status === 'completed' && !classMismatch)) ? 'good' : 'bad'}>
-                          {selectedResult ? caseLabel(selectedResult) : classMismatch ? verdicts.wrong_answer : verdicts[result.status]}
-                        </h3>
-                        {result.message && <p>{result.message}</p>}
-                      </div>
-                    )}
+                    {result?.message && <p className="case-verdict bad">{result.message}</p>}
                     {classSignature && (chosen || result) && (
                       <ClassCase signature={classSignature} language={language} example={chosen} input={customInput} result={result} />
                     )}
