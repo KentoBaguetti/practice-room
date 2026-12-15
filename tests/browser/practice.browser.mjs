@@ -100,6 +100,8 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await page.goto(url + '/#two-sum/python');
   await page.waitForSelector('.monaco-editor');
   await capture('workspace');
+  assert.match(await page.locator('.editor-language').innerText(), /solution.py/);
+  assert.ok(await page.locator('.editor-language .save-state').isVisible());
   const output = page.locator('.io-grid pre').nth(1);
   assert.equal(await output.innerText(), '[0, 1]');
   assert.ok(await output.evaluate((el) => el.getBoundingClientRect().bottom <= el.closest('.results').getBoundingClientRect().bottom));
@@ -204,10 +206,11 @@ test('manual import retains pasted text across formats and opens with zero appro
   const format = page.locator('#import-problem-format');
   assert.equal(await format.inputValue(), 'auto');
   assert.ok(await button('Describe a problem').isDisabled());
-  await statement.fill('Return the number seven.');
+  const prompt = 'Return the number `seven`.\n\n```python\n  return 7\n```';
+  await statement.fill(prompt);
   await format.selectOption('codebase');
   await format.selectOption('function');
-  assert.equal(await statement.inputValue(), 'Return the number seven.');
+  assert.equal(await statement.inputValue(), prompt);
   await capture('import-phone');
   await button('Start manual draft').click();
   await page.getByLabel('Title', { exact: true }).fill('Lucky seven');
@@ -224,6 +227,9 @@ test('manual import retains pasted text across formats and opens with zero appro
   assert.equal(await page.locator('h1').innerText(), 'Lucky seven');
   assert.ok(await button('Submit').isDisabled());
   assert.ok(await page.locator('#custom-input').isVisible());
+  await button('Problem').click();
+  assert.equal(await page.locator('.problem-statement p code').innerText(), 'seven');
+  assert.equal(await page.locator('.problem-statement pre code').textContent(), '  return 7');
 });
 
 test('the page background is plain in both themes', async (t) => {

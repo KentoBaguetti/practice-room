@@ -7,6 +7,7 @@ import { submissionCleared } from './celebration.ts';
 import { caseFeedback, verdicts } from './test-output.ts';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
+import { ProblemStatement } from './problem-statement.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { useBeforeNavigate } from './navigation.ts';
 import { useGenerationAvailable, useRunner } from './use-runner.ts';
@@ -379,7 +380,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                 problemToggle.current?.focus();
               }}>×</button>
             </div>
-            <p className="problem-statement">{problem.statement}</p>
+            <ProblemStatement text={problem.statement} />
             <h3>{classSignature ? 'Class API' : signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
             {classSignature && <>
               <code className="signature">{classSignature.name}({classSignature.constructorParameters.map(({ name, type }) => name + ': ' + type).join(', ')})</code>
@@ -395,7 +396,10 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
               Practice Room provides <code>{type}</code> with <code>{suppliedParameterGuide[type].fields}</code>.
             </p>)}
             <h3>{signature || classSignature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
-            <h3>Constraints</h3><ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
+            {problem.constraints.length > 0 && <>
+              <h3>Constraints</h3>
+              <ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
+            </>}
             {data.legacyDraft !== undefined && <details className="legacy-draft">
               <summary>Previous standard-input draft</summary>
               <pre>{data.legacyDraft}</pre>
@@ -416,10 +420,10 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                       {(problem.supportedLanguages ?? languageOptions).map((option) => <option key={option} value={option}>{languages[option].label}</option>)}
                     </select>
                     <code>{languages[language].filename}</code>
+                    <span className="save-state" role="status" data-error={saveFailed}>{saveStatus}</span>
+                    {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
                   </div>
                   <div className="editor-commands">
-                    <span className="save-state" role="status">{saveStatus}</span>
-                    {saveFailed && <button onClick={() => void persist(source).catch(() => {})}>Retry save</button>}
                     <div className="actions" aria-label="Code actions">
                       <div className="split-run">
                         <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}

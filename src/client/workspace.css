@@ -27,7 +27,12 @@
 .split-run > button + button svg { display: block; }
 .split-run .workspace-menu > button { padding: .45rem 1rem; }
 #approval-hint { font-size: .78rem; }
-.single-file .save-state { overflow-wrap: anywhere; }
+.single-file .save-state { overflow-wrap: anywhere; padding-left: .65rem; border-left: 1px solid var(--chrome-line); }
+.single-file .save-state[data-error="true"] { color: var(--bad); }
+.single-file .editor-commands { margin-inline-start: auto; }
+.single-file .editor-commands .actions { gap: .75rem; }
+.single-file .editor-bar .code-action { padding: .4rem .85rem; }
+.single-file .split-run > button + button { padding-inline: .55rem; }
 .single-file .workbench { container-type: inline-size; }
 .single-file .workbench > .results { padding: .55rem .85rem; }
 .single-file .result-bar { gap: .4rem; padding-bottom: .42rem; }
@@ -52,7 +57,9 @@
 @container (max-width: 36rem) {
   .single-file .editor-language code { display: none; }
   .single-file .editor-bar { gap: .35rem; padding-inline: .55rem; }
-  .single-file .editor-commands { gap: .35rem; }
+  .single-file .editor-language, .single-file .editor-commands .actions { gap: .4rem; }
+  .single-file .save-state { padding-left: 0; border-left: none; }
+  .single-file .editor-bar .code-action { padding-inline: .5rem; }
   .single-file .io-grid:has(> :nth-child(3)) > :first-child { grid-column: 1 / -1; }
 }
 

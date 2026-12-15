@@ -9,6 +9,7 @@ import type { CelebrationCue } from './celebration-burst.tsx';
 import { projectTestsCleared } from './celebration.ts';
 import { CodebaseReview } from './codebase-review.tsx';
 import { InterviewPanel } from './interview.tsx';
+import { ProblemStatement } from './problem-statement.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { formatProjectTestOutput } from './test-output.ts';
 
@@ -461,7 +462,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
                 problemToggle.current?.focus();
               }}>×</button>}
             </div>
-            <p className="problem-statement">{problem.statement}</p>
+            <ProblemStatement text={problem.statement} />
             {problem.inputFormat && <><h3>Input</h3><p>{problem.inputFormat}</p></>}
             {problem.outputFormat && <><h3>Output</h3><p>{problem.outputFormat}</p></>}
             {problem.constraints && problem.constraints.length > 0 && <>
@@ -484,22 +485,24 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
           <div className="codebase-editor-group" data-tests-open={problem.canRunTests ? showTests : undefined}>
             <div className="editor-shell codebase-editor">
               <div className="editor-bar">
-                <nav className="codebase-tabs" aria-label="Open files">
-                  {[...docs.entries()].map(([path, { source, saved }]) => (
-                    <div className="codebase-tab" key={path} data-active={selected === path}>
-                      <button aria-current={selected === path ? 'page' : undefined} title={path} onClick={() => void openFile(path)}>
-                        <span>{tabLabel(path, openPaths)}</span>
-                        {source !== saved && <span className="dirty-dot" aria-label="Unsaved changes" />}
-                      </button>
-                      <button className="codebase-tab-close" aria-label={'Close ' + path} title={'Close ' + path}
-                        disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
-                    </div>
-                  ))}
-                </nav>
-                <div className="codebase-actions">
+                <div className="project-file-status">
+                  <nav className="codebase-tabs" aria-label="Open files">
+                    {[...docs.entries()].map(([path, { source, saved }]) => (
+                      <div className="codebase-tab" key={path} data-active={selected === path}>
+                        <button aria-current={selected === path ? 'page' : undefined} title={path} onClick={() => void openFile(path)}>
+                          <span>{tabLabel(path, openPaths)}</span>
+                          {source !== saved && <span className="dirty-dot" aria-label="Unsaved changes" />}
+                        </button>
+                        <button className="codebase-tab-close" aria-label={'Close ' + path} title={'Close ' + path}
+                          disabled={loading || action !== null} onClick={() => closeFile(path)}>×</button>
+                      </div>
+                    ))}
+                  </nav>
                   <span className="save-state" role="status">
                     {loading ? 'Opening…' : action === 'save' || action === 'review' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
                   </span>
+                </div>
+                <div className="codebase-actions">
                   {closedFiles.length > 0 && <button disabled={loading || action !== null} title={'Reopen ' + closedFiles.at(-1)}
                     onClick={() => openFile(closedFiles[closedFiles.length - 1])}>Reopen file</button>}
                   <button disabled={!dirty || loading || action !== null} onClick={() => saveOrRun('save')}>Save files</button>

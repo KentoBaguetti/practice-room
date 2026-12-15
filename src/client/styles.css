@@ -231,11 +231,19 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .prompt, .results { background: var(--surface); min-width: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .prompt { min-height: 0; padding: 1.1rem; overflow: auto; }
 .prompt h2 { margin-bottom: .42rem; }
-.prompt h3 { margin: 1rem 0 .25rem; }
-.signature { display: block; color: var(--accent); font-size: .88rem; overflow-wrap: anywhere; margin-bottom: .3rem; }
-.prompt p, .prompt ul { font-size: .97rem; }
-.prompt :is(p, li) { text-wrap: pretty; }
-.prompt ul { padding-left: 1.1rem; }
+.prompt h3 { margin: 1.15rem 0 .35rem; font-size: .87rem; letter-spacing: -.01em; }
+.prompt :is(p, ul) { font-size: .93rem; line-height: 1.65; overflow-wrap: anywhere; }
+.prompt ul { padding-left: 1.15rem; }
+.prompt li + li { margin-top: .3rem; }
+.prompt li::marker { color: var(--quiet); }
+.problem-statement { display: grid; gap: .7rem; margin-top: .65rem; }
+.problem-statement p { white-space: pre-wrap; }
+.prompt :is(.signature, pre), .prompt p code {
+  color: var(--accent); background: var(--paper); border-radius: var(--radius-control);
+  padding: .12em .3em; font-size: .86rem; overflow-wrap: anywhere;
+}
+.prompt :is(.signature, pre) { display: block; padding: .5rem .65rem; line-height: 1.55; tab-size: 4; }
+.prompt .signature { margin-bottom: .45rem; }
 .prompt .node-guide { margin-top: .55rem; }
 .legacy-draft { margin-top: 1rem; }
 .legacy-draft pre { margin-top: .35rem; }
@@ -431,7 +439,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 }
 .editor-language code { margin-left: 0; }
 
-.problem-statement { white-space: pre-wrap; }
 .import-layout {
   display: grid; grid-template-columns: minmax(260px, .8fr) minmax(0, 1.2fr);
   gap: 1px; background: var(--line); border: 1px solid var(--line); border-radius: var(--radius-surface); overflow: hidden;
@@ -528,11 +535,13 @@ button.danger:hover:not(:disabled) { background: #81203e; }
   display: inline-block; inline-size: .45rem; block-size: .45rem; margin-inline-end: .35rem;
   border-radius: 50%; background: currentColor; vertical-align: .1em;
 }
-.codebase-actions { display: flex; gap: .45rem; align-items: center; flex-wrap: wrap; }
+.project-file-status { display: flex; gap: .65rem; align-items: center; flex: 1 1 14rem; min-width: 0; }
+.project-file-status .save-state { flex: none; }
+.codebase-actions { display: flex; margin-left: auto; gap: .6rem; align-items: center; flex-wrap: wrap; }
 .codebase-actions label { display: flex; gap: .45rem; align-items: center; }
 .codebase-tabs {
   display: flex; gap: .3rem; align-items: center; flex-wrap: nowrap;
-  flex: 1 1 auto; min-width: 0; overflow-x: auto;
+  min-width: 0; overflow-x: auto;
   scrollbar-width: thin; scrollbar-color: var(--chrome-line) transparent;
 }
 .codebase-tab {
@@ -561,9 +570,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
   flex: 1 1 62%; min-height: 0; overflow: auto; padding: 1rem 1.1rem 1.25rem;
   scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
-.codebase-problem-brief h3 { font-size: .8rem; text-transform: none; color: var(--quiet); letter-spacing: .01em; margin: .95rem 0 .25rem; }
-.codebase-problem-brief p, .codebase-problem-brief ul { font-size: .9rem; line-height: 1.52; }
-.codebase-problem-brief li + li { margin-top: .24rem; }
 .project-files {
   flex: 0 1 38%; min-height: 8.5rem; max-height: 40%; overflow: auto;
   border-block-start: 1px solid var(--line); padding: .7rem .7rem .85rem;
