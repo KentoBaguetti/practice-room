@@ -27,10 +27,10 @@
   --good: light-dark(#255d45, #9bd5af);
   --bad: light-dark(#9a2348, #ffadc3);
   --selected-line: light-dark(#8399c5, #657eae);
-  --run-ink: #d5e8e1;
-  --run-background: #304b44;
-  --run-border: #586d65;
-  --run-hover: #3b5c52;
+  --submit-ink: #d5e8e1;
+  --submit-background: #304b44;
+  --submit-border: #586d65;
+  --submit-hover: #3b5c52;
   --app-bar-height: 54px;
   --workspace-gutter: clamp(.75rem, 1.7vw, 1.5rem);
   --collapsed-divider: 22px;
@@ -283,12 +283,8 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .result-bar { justify-content: space-between; gap: .5rem 1rem; border-bottom: 1px solid var(--line); padding-bottom: .6rem; }
 .result-bar button { font-size: .88rem; }
 .code-action { padding-inline: .8rem; }
-.code-action.action-run { color: var(--run-ink); border-color: var(--run-border); background: var(--run-background); }
 .code-action.action-batch { color: #f1e7fc; border-color: #77648b; background: #4b3e5c; }
-.code-action.action-submit { color: var(--on-primary); border-color: var(--primary); background: var(--primary); }
-.code-action.action-run:hover:not(:disabled) { background: var(--run-hover); }
 .code-action.action-batch:hover:not(:disabled) { background: #605074; }
-.code-action.action-submit:hover:not(:disabled) { background: var(--primary-hover); }
 .segmented {
   display: inline-flex; align-items: center; flex-wrap: wrap; gap: 2px;
   padding: 2px; border-radius: var(--radius-control); background: var(--recessed);
@@ -299,7 +295,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 }
 .segmented button:hover:not(:disabled) { color: var(--ink); background: var(--surface); }
 .segmented button[aria-pressed="true"] { color: var(--accent); background: var(--tint); border-color: transparent; }
-.test-area, .history { padding-top: .7rem; }
 .case-generation { display: flex; flex-wrap: wrap; align-items: center; gap: .4rem .55rem; margin-bottom: .75rem; font-size: .85rem; }
 .case-generation label { font-weight: 650; }
 .case-generation input { width: 4.4rem; }
@@ -329,12 +324,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .io-grid h3 { margin-bottom: .18rem; }
 .run-output { border-top: 1px solid var(--line); margin-top: .7rem; padding-top: .6rem; }
 .run-output .io-grid { margin-top: .45rem; }
-.history ul { list-style: none; padding: .3rem 0 0; }
-.history li {
-  display: grid; grid-template-columns: minmax(0, .85fr) minmax(0, .75fr) minmax(0,1fr);
-  gap: .45rem; font-size: .88rem; padding: .45rem 0; border-bottom: 1px solid var(--line);
-}
-.history time { color: var(--quiet); }
 .interview-panel:not([hidden]) { display: grid; gap: .6rem; padding-top: .65rem; font-size: .88rem; }
 .interview-settings {
   display: flex; flex-wrap: wrap; align-items: center; justify-content: space-between;

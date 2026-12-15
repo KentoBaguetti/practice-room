@@ -19,7 +19,7 @@ async function setup(t, { phone = false, ready = true, importAgent = null } = {}
     availability: async () => ({ ready: fixture.ready, message: fixture.ready ? 'Ready' : 'Start Docker' }),
     run: async (_language, _source, input) => {
       fixture.runs++;
-      const answer = input.includes('11') ? [0, 1] : [1, 2];
+      const answer = fixture.solve ? fixture.solve(input) : input.includes('11') ? [0, 1] : [1, 2];
       return { status: 'completed', returnValue: fixture.correct ? answer : [], stdout: '', stderr: '', durationMs: 1 };
     },
     runProject: async () => {
@@ -136,6 +136,7 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await page.locator('[role=separator][aria-controls=interviewer-pane]').press('ArrowLeft');
   assert.ok((await pane.boundingBox()).width > width);
   await button('Close interviewer pane').click();
+  await button('Testcase').click();
   assert.equal(await page.inputValue('#custom-input'), '[[2,7,11,15],9]');
 });
 
@@ -383,4 +384,57 @@ test('interviewer settings stay compact and changing the model preserves the dra
   assert.ok(await button('Send').isEnabled());
   await settings.click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'sample');
+});
+
+test('Test Result follows Run and Submit opens separate feedback alongside the editor', async (t) => {
+  const { page, url, button, fixture, capture } = await setup(t);
+  await page.goto(url + '/#two-sum');
+  await page.waitForSelector('.monaco-editor');
+  await button('Run').click();
+  await page.waitForSelector('.actual-value mark');
+  assert.equal(await button('Test Result').getAttribute('aria-pressed'), 'true');
+  await button('Testcase').click();
+  assert.equal(await page.locator('.actual-value').count(), 0);
+  await button('Test Result').click();
+  assert.equal(await page.locator('.actual-value pre').innerText(), '[]');
+  await button('Submit').click();
+  await page.waitForSelector('.submission-history .actual-value');
+  assert.equal(await button('Submissions').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.submission-verdict h2').innerText(), 'Wrong answer');
+  await capture('submission');
+  await button('Description').click();
+  await page.waitForSelector('.problem-statement');
+  fixture.correct = true;
+  await button('Submit').click();
+  await page.getByText('2 / 5 test cases passed').waitFor();
+  assert.equal(await page.locator('.submission-history .io-grid').count(), 0);
+  assert.ok(await page.locator('.monaco-editor').isVisible());
+});
+
+test('phone shows the selected output and opens the accepted submission from a collapsed brief', async (t) => {
+  const { page, url, button, fixture, capture } = await setup(t, { phone: true });
+  await page.goto(url + '/#two-sum');
+  await page.waitForSelector('.monaco-editor');
+  await button('Run').click();
+  await page.waitForSelector('.actual-value mark');
+  await capture('result-phone');
+  assert.ok(await page.locator('.actual-value pre').evaluate((el) =>
+    el.getBoundingClientRect().bottom <= el.closest('.results').getBoundingClientRect().bottom));
+  fixture.correct = true;
+  fixture.solve = (input) => {
+    const [nums, target] = JSON.parse(input);
+    for (const [i, value] of nums.entries()) {
+      const j = nums.indexOf(target - value, i + 1);
+      if (j >= 0) return [i, j];
+    }
+    return [];
+  };
+  await button('Submit').click();
+  await page.getByText('5 / 5 test cases passed').waitFor();
+  assert.equal(await page.locator('.submission-verdict h2').innerText(), 'Accepted');
+  assert.equal(await page.locator('.submission-history .io-grid').count(), 0);
+  await button('Close problem pane').click();
+  await button('Library').click();
+  await page.waitForSelector('#progress-two-sum:visible');
+  assert.equal(await page.locator('#progress-two-sum').innerText(), 'Solved');
 });

@@ -1,3 +1,4 @@
+import { memo } from 'react';
 import type { Example, RunResult } from '../domain.ts';
 import { changedText } from './test-output.ts';
 
@@ -9,7 +10,7 @@ function Value({ text, compare }: { text: string; compare?: string }) {
     : <mark>{text || 'No output'}</mark>}</pre>;
 }
 
-export function CaseValues({ example, result, structured, passed }: {
+export const CaseValues = memo(function CaseValues({ example, result, structured, passed }: {
   example?: Example; result?: RunResult; structured: boolean; passed?: boolean;
 }) {
   const completed = result?.status === 'completed';
@@ -30,4 +31,4 @@ export function CaseValues({ example, result, structured, passed }: {
       <Value text={actual} compare={mismatch ? expected : undefined} />
     </div>}
   </div>;
-}
+});

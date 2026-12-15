@@ -6,6 +6,7 @@ import type { CelebrationCue } from './celebration-burst.tsx';
 import { submissionCleared } from './celebration.ts';
 import { caseFeedback, verdicts } from './test-output.ts';
 import { CaseValues } from './case-values.tsx';
+import { SubmissionHistory } from './submission-history.tsx';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { ProblemStatement } from './problem-statement.tsx';
@@ -128,13 +129,14 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const [singleRun, setSingleRun] = useState<{ example: number; result: RunResult } | null>(null);
   const [celebration, setCelebration] = useState<CelebrationCue | null>(null);
   const [batch, setBatch] = useState<RunBatchResult | null>(null);
-  const selectedResult = batch?.cases[example];
-  const result = (singleRun?.example === example ? singleRun.result : undefined) ?? selectedResult?.result;
+  const [panel, setPanel] = useState<'tests' | 'result'>('tests');
+  const [historyOpen, setHistoryOpen] = useState(false);
+  const brief = useRef<HTMLElement>(null);
+  const selectedResult = panel === 'result' ? batch?.cases[example] : undefined;
+  const result = panel === 'result' && singleRun?.example === example ? singleRun.result : selectedResult?.result;
   const feedback = result && caseFeedback(result, selectedResult?.passed);
   const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
-  const [newSubmission, setNewSubmission] = useState<Submission | null>(null);
-  const [panel, setPanel] = useState<'tests' | 'history'>('tests');
   const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
   const [issue, setIssue] = useState('');
   const { runner, checking, checkRunner } = useRunner(language);
@@ -209,6 +211,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
       const result = await api<ProblemCaseState & { added: number }>(endpoint + '/generate-tests', {
         method: 'POST', body: JSON.stringify({ count }),
       });
+      setPanel('tests');
       setCaseState(result);
       setExample(result.examples.length - result.added);
       setBatch(null);
@@ -235,8 +238,14 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     const pane = resultsPane.current;
     if (!pane || pane.hidden) return;
     pane.scrollTop = 0;
-    if (issue || result || batch?.compileError || newSubmission) pane.scrollIntoView({ block: 'nearest' });
-  }, [issue, result, batch, newSubmission, panel, example]);
+    if (issue || result || (panel === 'result' && batch?.compileError)) pane.scrollIntoView({ block: 'nearest' });
+  }, [issue, result, batch, panel, example]);
+
+  useEffect(() => {
+    if (!brief.current || !showProblem) return;
+    brief.current.scrollTop = 0;
+    if (historyOpen) brief.current.scrollIntoView({ block: 'nearest' });
+  }, [historyOpen, submissions, showProblem]);
 
   async function run(action: Exclude<NonNullable<typeof job>, 'generate-tests'>) {
     if (job || navigating || (action !== 'approve-examples' && !runner?.ready)) return;
@@ -249,8 +258,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
         const approved = await api<ProblemCaseState>(endpoint + '/approve-examples', { method: 'POST' });
         setCaseState(approved);
       } else if (action === 'run' || action === 'run-all') {
-        setPanel('tests');
-        setNewSubmission(null);
+        setPanel('result');
         setSingleRun(null);
         setBatch(null);
         if (action === 'run-all') {
@@ -278,11 +286,13 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
         });
         if (submission.status === 'runner_error') void checkRunner();
         setSubmissions((items) => [submission, ...items].slice(0, 25));
-        setNewSubmission(submission);
+        setShowProblem(true);
         if (submissionCleared(submission)) setCelebration({ key: submission.id, passed: submission.passed, total: submission.total });
-        setPanel('history');
+        setPanel('tests');
+        setHistoryOpen(true);
       }
     } catch (error) {
+      if (action === 'run' || action === 'run-all') setPanel('tests');
       setIssue(errorText(error));
     } finally {
       setJob(null);
@@ -292,6 +302,11 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const chosen = examples[example];
   const testTabs = [...examples.keys()];
   if (hasCustom) testTabs.push(-1);
+
+  function selectCase(next: number) {
+    if (!batch?.cases[next] && singleRun?.example !== next) setPanel('tests');
+    setExample(next);
+  }
 
   function moveBetweenCases(event: KeyboardEvent<HTMLButtonElement>, index: number) {
     let next: number;
@@ -303,7 +318,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
       default: return;
     }
     event.preventDefault();
-    setExample(testTabs[next]);
+    selectCase(testTabs[next]);
     event.currentTarget.parentElement?.querySelectorAll('button')[next]?.focus();
   }
 
@@ -337,10 +352,10 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     '--codebase-editor-group-min': editorGroupMin + 'px',
     '--codebase-helper-min': interviewMin + 'px',
     '--codebase-divider': divider + 'px',
-    '--codebase-problem-size': problemWidth === undefined ? 'min(26%, 32rem)' : problemWidth + '%',
+    '--codebase-problem-size': problemWidth === undefined ? 'min(38%, 36rem)' : problemWidth + '%',
     '--codebase-helper-width': interviewWidth === undefined ? undefined : interviewWidth + '%',
     '--codebase-helper-height': interviewHeight === undefined ? undefined : interviewHeight + '%',
-    '--results-height': resultsHeight === undefined ? undefined : resultsHeight + '%',
+    '--results-height': resultsHeight === undefined ? '41%' : resultsHeight + '%',
   } as CSSProperties;
 
   return (
@@ -372,38 +387,45 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
           </div>
         )}
         <div className="codebase-layout" data-problem-open={showProblem} data-helper-side={interviewOpen && sideBySide} style={layout}>
-          <section className="prompt" id="problem-pane" aria-labelledby="statement" hidden={!showProblem}>
+          <section className="prompt" id="problem-pane" ref={brief} aria-label="Problem and submissions" hidden={!showProblem}>
             <div className="codebase-pane-heading">
-              <h2 id="statement">Problem</h2>
+              <div className="pane-switch" role="group" aria-label="Question view">
+                <button aria-pressed={!historyOpen} onClick={() => setHistoryOpen(false)}>Description</button>
+                <button aria-pressed={historyOpen} onClick={() => setHistoryOpen(true)}>Submissions</button>
+              </div>
               <button className="plain" aria-label="Close problem pane" onClick={() => {
                 setShowProblem(false);
                 problemToggle.current?.focus();
               }}>×</button>
             </div>
-            <ProblemStatement text={problem.statement} />
-            <h3>{classSignature ? 'Class API' : signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
-            {classSignature && <>
-              <code className="signature">{classSignature.name}({classSignature.constructorParameters.map(({ name, type }) => name + ': ' + type).join(', ')})</code>
-              {classSignature.methods.map(({ name, parameters, returnType }) => (
-                <code className="signature" key={name}>
-                  {name}({parameters.map((parameter) => parameter.name + ': ' + parameter.type).join(', ')}) → {returnType === 'void' && language === 'python' ? 'None' : returnType}
-                </code>
-              ))}
-            </>}
-            {signature && <code className="signature">{signature.style === 'solution' ? 'Solution.' : ''}{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
-            <p>{problem.inputFormat}</p>
-            {supplied.map((type) => <p className="node-guide" key={type}>
-              Practice Room provides <code>{type}</code> with <code>{suppliedParameterGuide[type].fields}</code>.
-            </p>)}
-            <h3>{signature || classSignature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
-            {problem.constraints.length > 0 && <>
-              <h3>Constraints</h3>
-              <ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
-            </>}
-            {data.legacyDraft !== undefined && <details className="legacy-draft">
-              <summary>Previous standard-input draft</summary>
-              <pre>{data.legacyDraft}</pre>
-            </details>}
+            {historyOpen ? (
+              <SubmissionHistory submissions={submissions} language={language} structured={Boolean(signature)} classSignature={classSignature} />
+            ) : <div className="description">
+              <ProblemStatement text={problem.statement} />
+              <h3>{classSignature ? 'Class API' : signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
+              {classSignature && <>
+                <code className="signature">{classSignature.name}({classSignature.constructorParameters.map(({ name, type }) => name + ': ' + type).join(', ')})</code>
+                {classSignature.methods.map(({ name, parameters, returnType }) => (
+                  <code className="signature" key={name}>
+                    {name}({parameters.map((parameter) => parameter.name + ': ' + parameter.type).join(', ')}) → {returnType === 'void' && language === 'python' ? 'None' : returnType}
+                  </code>
+                ))}
+              </>}
+              {signature && <code className="signature">{signature.style === 'solution' ? 'Solution.' : ''}{signature.name}({signature.parameters.map(({ name }) => name).join(', ')})</code>}
+              <p>{problem.inputFormat}</p>
+              {supplied.map((type) => <p className="node-guide" key={type}>
+                Practice Room provides <code>{type}</code> with <code>{suppliedParameterGuide[type].fields}</code>.
+              </p>)}
+              <h3>{signature || classSignature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
+              {problem.constraints.length > 0 && <>
+                <h3>Constraints</h3>
+                <ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
+              </>}
+              {data.legacyDraft !== undefined && <details className="legacy-draft">
+                <summary>Previous standard-input draft</summary>
+                <pre>{data.legacyDraft}</pre>
+              </details>}
+            </div>}
           </section>
           {showProblem && <PaneDivider orientation="vertical" label="problem pane" controls="problem-pane"
             minimum={problemMin} otherMinimum={workbenchMin} onResize={setProblemWidth} collapsed={false}
@@ -413,6 +435,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
               <div className="editor-shell" id="editor-pane">
                 <div className="editor-bar">
                   <div className="editor-language">
+                    <span className="code-label"><span aria-hidden="true">&lt;/&gt;</span> Code</span>
                     <select aria-label="Language" value={language} disabled={Boolean(job) || navigating} onChange={(event) => {
                       const next = event.target.value;
                       if (isLanguage(next)) void afterSave(() => selectLanguage(next));
@@ -428,6 +451,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                       <div className="split-run">
                         <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
                           title="Run the selected case or custom input (⌘↵ / Ctrl+Enter)">
+                          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1v10l9-5Z" /></svg>
                           {job === 'run' ? 'Running…' : job === 'run-all' ? 'Running all…' : 'Run'}
                         </button>
                         {examples.length > 0 && <>
@@ -449,7 +473,12 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                       </div>
                       <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
                         aria-describedby={!testCount ? 'approval-hint' : undefined}
-                        title="Judge your code using approved tests">{job === 'submit' ? 'Submitting…' : 'Submit'}</button>
+                        title="Judge your code using approved tests">
+                        <svg aria-hidden="true" width="15" height="15" viewBox="0 0 16 16" fill="none" stroke="currentColor" strokeWidth="1.6" strokeLinecap="round" strokeLinejoin="round">
+                          <path d="M8 11V2m-4 4 4-4 4 4M2 10v3a1 1 0 0 0 1 1h10a1 1 0 0 0 1-1v-3" />
+                        </svg>
+                        {job === 'submit' ? 'Submitting…' : 'Submit'}
+                      </button>
                       {!testCount && <span className="quiet" id="approval-hint">
                         {examples.length ? 'Approve tests in + Add to submit.' : 'Submit needs approved tests.'}
                       </span>}
@@ -467,111 +496,98 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                 onToggle={() => setShowResults((open) => !open)} />
               <div ref={resultsPane} id="workspace-results" className="results" hidden={!showResults}>
                 <div className="result-bar">
-                  <div className="segmented" aria-label="Results view">
-                    <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Tests</button>
-                    <button aria-pressed={panel === 'history'} onClick={() => setPanel('history')}>Submissions</button>
+                  <div className="pane-switch" role="group" aria-label="Results view">
+                    <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Testcase</button>
+                    <button aria-pressed={panel === 'result'} onClick={() => setPanel('result')}>Test Result</button>
                   </div>
-                  {panel === 'tests' && <div className="case-status" role="status">
-                    {job === 'generate-tests' ? 'Generating cases…' : job === 'approve-examples' ? 'Approving…'
-                      : generationStatus || (feedback && <strong className={feedback.tone}>{feedback.label}</strong>)}
-                    {generationStatus && <button className="plain" aria-label="Dismiss generation status"
-                      onClick={() => setGenerationStatus('')}>×</button>}
-                    {batch && !batch.compileError && (
-                      <span className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'}>
-                        {passedCount}/{batch.cases.length} passed
-                      </span>
-                    )}
-                  </div>}
+                  {job === 'generate-tests' || job === 'approve-examples' || generationStatus ? (
+                    <div className="case-status" role="status">
+                      {job === 'generate-tests' ? 'Generating cases…' : job === 'approve-examples' ? 'Approving…' : generationStatus}
+                      {generationStatus && <button className="plain" aria-label="Dismiss generation status"
+                        onClick={() => setGenerationStatus('')}>×</button>}
+                    </div>
+                  ) : null}
                 </div>
+                {panel === 'result' && <div className="case-status run-verdict" role="status">
+                  {job === 'run' || job === 'run-all' ? 'Running…' : feedback ? <>
+                    <strong className={feedback.tone}>{feedback.label}</strong>
+                    {batch && <span>{passedCount}/{batch.cases.length} passed</span>}
+                    <span className="quiet">Runtime {result?.durationMs} ms</span>
+                  </> : !batch?.compileError && <span className="quiet">Run this case to see the result.</span>}
+                </div>}
                 {issue && <div className="case-alert bad" role="alert">
                   <span>{issue}</span>
                   <button className="plain" aria-label="Dismiss error" onClick={() => setIssue('')}>×</button>
                 </div>}
-                {panel === 'tests' ? (
-                  <div className="test-area">
-                    <div className="case-header">
-                      <div ref={testList} className="case-tabs" data-overflow="true" role="tablist" aria-label="Test cases">
-                        {testTabs.map((value, index) => {
-                          const item = batch?.cases[value];
-                          const outcome = item ? caseFeedback(item.result, item.passed)
-                            : singleRun?.example === value ? caseFeedback(singleRun.result) : undefined;
-                          const label = value < 0 ? 'Custom input' : 'Case ' + (value + 1);
-                          return (
-                            <button key={value} id={'test-tab-' + index} role="tab" aria-controls="case-details"
-                              aria-selected={example === value} tabIndex={example === value ? 0 : -1} disabled={Boolean(job)}
-                              aria-label={outcome ? label + ', ' + outcome.label : undefined}
-                              onClick={() => setExample(value)} onKeyDown={(event) => moveBetweenCases(event, index)}>
-                              {outcome && outcome.tone !== 'quiet' && (
-                                <span className={'case-outcome ' + outcome.tone} aria-hidden="true">
-                                  {outcome.tone === 'good' ? '✓' : '×'}
-                                </span>
-                              )}
-                              {label}
-                            </button>
-                          );
-                        })}
-                      </div>
-                      <CaseTools cases={caseState} disabled={Boolean(job) || navigating} onCustom={() => {
-                        setHasCustom(true);
-                        setExample(-1);
-                        requestAnimationFrame(() => customField.current?.focus());
-                      }} onGenerate={(count) => void generateTests(count)} onApprove={() => void run('approve-examples')} />
+                <div className="test-area">
+                  <div className="case-header">
+                    <div ref={testList} className="case-tabs" data-overflow="true" role="tablist" aria-label="Test cases">
+                      {testTabs.map((value, index) => {
+                        const item = batch?.cases[value];
+                        const outcome = item ? caseFeedback(item.result, item.passed)
+                          : singleRun?.example === value ? caseFeedback(singleRun.result) : undefined;
+                        const label = value < 0 ? 'Custom input' : 'Case ' + (value + 1);
+                        return (
+                          <button key={value} id={'test-tab-' + index} role="tab" aria-controls="case-details"
+                            aria-selected={example === value} tabIndex={example === value ? 0 : -1} disabled={Boolean(job)}
+                            aria-label={outcome ? label + ', ' + outcome.label : undefined}
+                            onClick={() => selectCase(value)} onKeyDown={(event) => moveBetweenCases(event, index)}>
+                            {outcome && outcome.tone !== 'quiet' && (
+                              <span className={'case-outcome ' + outcome.tone} aria-hidden="true">
+                                {outcome.tone === 'good' ? '✓' : '×'}
+                              </span>
+                            )}
+                            {label}
+                          </button>
+                        );
+                      })}
                     </div>
-                    {batch?.compileError && <div className="case-diagnostics" role="status">
-                      <h3 className="bad">{verdicts[batch.compileError.status]}</h3>
-                      {batch.compileError.message && <p>{batch.compileError.message}</p>}
-                      {batch.compileError.stderr && <pre>{batch.compileError.stderr}</pre>}
-                    </div>}
-                    <section className="case-details" id="case-details" role="tabpanel"
-                      aria-labelledby={'test-tab-' + testTabs.indexOf(example)}>
-                      {!chosen && (
-                        <div>
-                          <label htmlFor="custom-input">{classSignature ? 'Call sequence (JSON)' : signature ? 'Arguments (JSON array)' : 'Input'}</label>
-                          {classSignature && <p className="quiet" id="argument-hint">
-                            Enter a JSON object with <code>constructorArgs</code> and <code>calls</code>.
-                            Each call needs a <code>method</code> and an <code>args</code> array.
-                            {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
-                          </p>}
-                          {signature && <p className="quiet" id="argument-hint">
-                            Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
-                            {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
-                          </p>}
-                          <textarea ref={customField} id="custom-input" rows={3} aria-describedby={signature || classSignature ? 'argument-hint' : undefined}
-                            placeholder={classInputExample ?? argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
-                              setCustomInput(event.target.value);
-                              setSingleRun(null);
-                            }} />
-                        </div>
-                      )}
-                      {result?.message && <p className="case-verdict bad">{result.message}</p>}
-                      {classSignature && (chosen || result) && (
-                        <ClassCase signature={classSignature} language={language} example={chosen} input={customInput} result={result} />
-                      )}
-                      {!classSignature && (chosen || result?.status === 'completed') &&
-                        <CaseValues example={chosen} result={result} structured={Boolean(signature)}
-                          passed={selectedResult?.passed ?? result?.passed} />}
-                      {result?.stderr && <div className="case-value">
-                        <h3>{result.status === 'compile_error' ? 'Compiler output' : 'Console output'}</h3><pre>{result.stderr}</pre>
-                      </div>}
-                    </section>
+                    <CaseTools cases={caseState} disabled={Boolean(job) || navigating} onCustom={() => {
+                      setPanel('tests');
+                      setHasCustom(true);
+                      setExample(-1);
+                      requestAnimationFrame(() => customField.current?.focus());
+                    }} onGenerate={(count) => void generateTests(count)} onApprove={() => void run('approve-examples')} />
                   </div>
-                ) : (
-                  <section className="history" aria-label={languageName + ' submission history'}>
-                    {newSubmission && <p className={newSubmission.status === 'accepted' ? 'good' : 'bad'} role="status">
-                      {verdicts[newSubmission.status]} · {newSubmission.passed}/{newSubmission.total} cases passed
-                    </p>}
-                    {newSubmission?.diagnostics && <div className="run-output">
-                      <h3>Compiler output</h3><pre className="compiler-output">{newSubmission.diagnostics}</pre>
+                  {panel === 'result' && batch?.compileError && <div className="case-diagnostics" role="status">
+                    <h3 className="bad">{verdicts[batch.compileError.status]}</h3>
+                    {batch.compileError.message && <p>{batch.compileError.message}</p>}
+                    {batch.compileError.stderr && <pre>{batch.compileError.stderr}</pre>}
+                  </div>}
+                  <section className="case-details" id="case-details" role="tabpanel"
+                    aria-labelledby={'test-tab-' + testTabs.indexOf(example)}>
+                    {!chosen && panel === 'tests' && (
+                      <div>
+                        <label htmlFor="custom-input">{classSignature ? 'Call sequence (JSON)' : signature ? 'Arguments (JSON array)' : 'Input'}</label>
+                        {classSignature && <p className="quiet" id="argument-hint">
+                          Enter a JSON object with <code>constructorArgs</code> and <code>calls</code>.
+                          Each call needs a <code>method</code> and an <code>args</code> array.
+                          {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
+                        </p>}
+                        {signature && <p className="quiet" id="argument-hint">
+                          Enter one JSON value per argument, in order. Use <code>{argumentExample}</code> as a format example.
+                          {supplied.map((type) => <span key={type}> {type}. {suppliedParameterGuide[type].input}</span>)}
+                        </p>}
+                        <textarea ref={customField} id="custom-input" rows={3} aria-describedby={signature || classSignature ? 'argument-hint' : undefined}
+                          placeholder={classInputExample ?? argumentExample} value={customInput} disabled={Boolean(job)} onChange={(event) => {
+                            setCustomInput(event.target.value);
+                            setSingleRun(null);
+                          }} />
+                      </div>
+                    )}
+                    {!chosen && result && <div className="case-value"><h3>Input</h3><pre>{customInput}</pre></div>}
+                    {result?.message && <p className="case-verdict bad">{result.message}</p>}
+                    {classSignature && (chosen || result) && (
+                      <ClassCase signature={classSignature} language={language} example={chosen} input={customInput} result={result} />
+                    )}
+                    {!classSignature && (chosen || result?.status === 'completed') &&
+                      <CaseValues example={chosen} result={result} structured={Boolean(signature)}
+                        passed={selectedResult?.passed ?? result?.passed} />}
+                    {result?.stderr && <div className="case-value">
+                      <h3>{result.status === 'compile_error' ? 'Compiler output' : 'Console output'}</h3><pre>{result.stderr}</pre>
                     </div>}
-                    {submissions.length ? <ul>
-                      {submissions.map((item) => <li key={item.id}>
-                        <strong>{verdicts[item.status]}</strong>
-                        <span>{item.passed}/{item.total} passed</span>
-                        <time dateTime={item.createdAt}>{new Date(item.createdAt).toLocaleString()}</time>
-                      </li>)}
-                    </ul> : <p className="quiet">Submit a solution to see your results here.</p>}
                   </section>
-                )}
+                </div>
               </div>
             </section>
             {interviewOpen && <PaneDivider orientation={sideBySide ? 'vertical' : 'horizontal'}
