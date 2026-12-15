@@ -121,6 +121,10 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await button('Interviewer').click();
   await page.waitForSelector('#interviewer-pane');
   await capture('interviewer');
+  const pane = page.locator('#interviewer-pane');
+  const width = (await pane.boundingBox()).width;
+  await page.locator('[role=separator][aria-controls=interviewer-pane]').press('ArrowLeft');
+  assert.ok((await pane.boundingBox()).width > width);
   await button('Close interviewer pane').click();
   assert.equal(await page.inputValue('#custom-input'), '[[2,7,11,15],9]');
 });
@@ -195,6 +199,7 @@ test('manual import retains pasted text across formats and opens with zero appro
   const statement = page.getByRole('textbox', { name: 'Problem statement' });
   const format = page.locator('#import-problem-format');
   assert.equal(await format.inputValue(), 'auto');
+  assert.ok(await button('Describe a problem').isDisabled());
   await statement.fill('Return the number seven.');
   await format.selectOption('codebase');
   await format.selectOption('function');
@@ -259,6 +264,7 @@ test('a file preview and generated cases require explicit approval before submit
   await page.fill('#generate-count', '1');
   await button('Generate test cases').click();
   await page.getByRole('tab', { name: 'Case 2' }).waitFor();
+  await button('Dismiss generation status').click();
   assert.ok(await button('Submit').isDisabled());
   await button('Add or manage tests').click();
   await button('Use examples for Submit').click();
@@ -279,4 +285,23 @@ test('importing a project bundle opens the new local copy', async (t) => {
   await button('Import & practice').click();
   await page.waitForSelector('.monaco-editor');
   assert.match(page.url(), /#imported-.*\/attempt\//);
+});
+
+test('a failed save keeps the editor open on Back until the draft can be retried', async (t) => {
+  const { page, url, button } = await setup(t);
+  const draft = '**/api/problems/two-sum/draft?*';
+  await page.route(draft, (route) => route.fulfill({ status: 503, json: { message: 'Save failed' } }));
+  await page.goto(url);
+  await page.click('#problem-two-sum');
+  await page.locator('.view-lines').first().click();
+  await page.keyboard.insertText('keep_this_edit');
+  await page.goBack();
+  await button('Retry save').waitFor();
+  assert.match(page.url(), /#two-sum/);
+  await page.unroute(draft);
+  await button('Retry save').click();
+  await page.getByText('Draft saved').waitFor();
+  await page.goBack();
+  await page.click('#continue-practice');
+  await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
 });

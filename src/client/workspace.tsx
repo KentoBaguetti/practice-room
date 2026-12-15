@@ -470,6 +470,8 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   {panel === 'tests' && <div className="case-status" role="status">
                     {job === 'generate-tests' ? 'Generating cases…' : job === 'approve-examples' ? 'Approving…'
                       : generationStatus || (feedback && <strong className={feedback.tone}>{feedback.label}</strong>)}
+                    {generationStatus && <button className="plain" aria-label="Dismiss generation status"
+                      onClick={() => setGenerationStatus('')}>×</button>}
                     {batch && !batch.compileError && (
                       <span className={passedCount === batch.cases.length ? 'good batch-summary' : 'bad batch-summary'}>
                         {passedCount}/{batch.cases.length} passed

@@ -194,7 +194,7 @@ function CodingImport({ openProblem, previewFormat, formatControl, availability 
             {formatControl}
             <div className="segmented" role="group" aria-label="Import source">
               {sources.map((source) => <button key={source.kind} aria-pressed={kind === source.kind}
-                type="button" onClick={() => setKind(source.kind)}>{source.label}</button>)}
+                type="button" disabled={source.kind === 'prompt' && !provider} onClick={() => setKind(source.kind)}>{source.label}</button>)}
             </div>
             {kind === 'file' ? (
               <>
