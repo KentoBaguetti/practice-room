@@ -98,11 +98,8 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .app-nav button.plain:hover { color: var(--chrome-ink); background: var(--chrome-control); }
 .app-nav button[aria-current="page"] { color: var(--chrome-accent); background: var(--chrome-selected); }
 .app-bar-tools { display: flex; align-items: center; gap: .5rem; margin-inline-start: auto; }
-.theme-control {
-  display: flex; align-items: center; gap: .45rem;
-  color: var(--chrome-quiet); font-weight: 600; font-size: .8rem;
-}
-.theme-control select { color: var(--chrome-ink); background: var(--chrome-control); border-color: var(--chrome-line); padding: .28rem .45rem; }
+.theme-control { display: flex; align-items: center; gap: .65rem; font-weight: 600; margin-bottom: 1rem; }
+.theme-control select { font-weight: 450; }
 .practice-timer { position: relative; }
 .practice-timer-trigger {
   display: inline-flex; align-items: center; gap: .35rem; color: var(--chrome-quiet);
@@ -140,9 +137,6 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
   padding: .3rem .45rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-control);
 }
 .practice-timer-panel:popover-open + .practice-timer-alert { clip-path: inset(50%); }
-@media (max-width: 390px) {
-  .app-bar:has(.practice-timer) .theme-control { font-size: 0; gap: 0; }
-}
 .brand { letter-spacing: -.023em; font-size: 1.02rem; font-weight: 730; white-space: nowrap; }
 .page-width { max-width: 1288px; margin: auto; padding: 0 var(--workspace-gutter) 2rem; }
 .page-heading { padding: 1.75rem 0 1.1rem; }
@@ -429,7 +423,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
   .workbench { height: max(34rem, 75svh); }
 }
 @media (max-width: 690px) {
-  .app-nav:has([aria-current]) { order: 1; flex-basis: 100%; }
   .page-width { padding-inline: .8rem; }
   .page-heading { padding-top: 1.3rem; }
   .record { grid-template-columns: minmax(0, 1fr) auto; gap: .38rem; }
@@ -767,7 +760,6 @@ details[open] > summary > .project-tree-chevron { transform: translateY(-1px) ro
 input[type="checkbox"] { accent-color: var(--accent); }
 
 @media (max-width: 690px) {
-  .app-nav:has([aria-current]) { order: initial; flex-basis: auto; }
   h1 { font-size: 1.65rem; }
   .library-controls { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: .5rem .65rem; }
   .library-controls > div, .library-controls .library-family, .library-controls .library-sort { width: auto; margin: 0; }
@@ -775,8 +767,8 @@ input[type="checkbox"] { accent-color: var(--accent); }
 }
 @media (max-width: 480px) {
   .app-bar { column-gap: .65rem; }
-  .app-nav { order: 1; flex-basis: 100%; }
-  .app-nav:has([aria-current]) { order: 1; flex-basis: 100%; }
+  .app-nav { gap: 0; }
+  .app-nav button.plain { padding-inline: .5rem; }
   .editor-bar { gap: .45rem; }
   .library-toolbar, .index-heading { padding-inline: .8rem; }
   .library-family, .library-sort { grid-column: 1 / -1; }
