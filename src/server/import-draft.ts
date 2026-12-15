@@ -191,6 +191,18 @@ export function parseProblemDraft(value: unknown): ProblemDraft {
   };
 }
 
+function suggestedTitle(title: string) {
+  let prefix = '';
+  for (const character of title) {
+    if (Buffer.byteLength(prefix + character) > 120) {
+      if (/\s/.test(character)) return prefix.trimEnd();
+      return prefix.replace(/\s+\S*$/, '') || prefix;
+    }
+    prefix += character;
+  }
+  return prefix;
+}
+
 export function manualDraft(source: ImportSource, format: ImportFormat): ProblemDraft {
   const statement = source.kind === 'prompt' ? '' : source.content.trim();
   const lines = statement.split(/\r?\n/);
@@ -198,7 +210,7 @@ export function manualDraft(source: ImportSource, format: ImportFormat): Problem
   const title = source.kind === 'file' ? source.name.replace(/\.(md|txt)$/i, '') : firstLine;
   // Keep the original text together so hand-written examples are visible during review.
   return {
-    title: [...title].slice(0, 30).join(''), statement, inputFormat: '', outputFormat: '',
+    title: suggestedTitle(title), statement, inputFormat: '', outputFormat: '',
     difficulty: 'Easy', topics: [], companies: [], constraints: [], format: format === 'class' ? 'class' : 'function', cases: [],
     ...(format === 'class' ? { classSignature: emptyClassSignature() } : { signature: emptyFunctionSignature() }),
   };

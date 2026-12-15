@@ -1,17 +1,20 @@
-import { MAX_PROBLEM_CASES } from '../domain.ts';
+import { isLanguage, MAX_PROBLEM_CASES } from '../domain.ts';
 import type { Example } from '../domain.ts';
+import { lstatSync } from 'node:fs';
+import { join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { prepareInterviews } from './interview-store.ts';
 import { openQuestionBank, questionDirectory } from './question-bank.ts';
 import { convertLegacySeedCase } from './legacy/legacy-seed-cases.ts';
 import { migrate } from './migrations.ts';
 import { prepareCodebaseStore } from './codebase-store.ts';
+import { codebaseAttemptsDirectory } from './starter-projects.ts';
 import { findProblem, problems } from './problems.ts';
 import { prepareCodebaseDeletion } from './codebase-artifacts.ts';
 import { recoverDeletion } from './fs-utils.ts';
 import { judgingCases, problemCaseCount } from './problem-cases.ts';
 import type { SeedProblem } from './problems.ts';
-import type { Language, ProblemProgress, Submission, Verdict } from '../domain.ts';
+import type { Language, ProblemSummary, Submission, Verdict } from '../domain.ts';
 
 export function openStore(path: string) {
   const bank = openQuestionBank(path === ':memory:' ? undefined : questionDirectory(path));
@@ -26,6 +29,7 @@ export function openStore(path: string) {
 
   const interviews = prepareInterviews(db);
   const codebases = prepareCodebaseStore(db);
+  const attemptsDirectory = codebaseAttemptsDirectory(path);
   const now = () => new Date().toISOString();
   const submissionFields = 'id, language, status, passed, total, created_at AS createdAt, duration_ms AS durationMs';
   const deletedSeed = db.prepare('SELECT 1 FROM deleted_seed_problems WHERE id = ?');
@@ -33,10 +37,15 @@ export function openStore(path: string) {
   const removeDrafts = db.prepare('DELETE FROM drafts WHERE problem_id = ?');
   const removeSubmissions = db.prepare('DELETE FROM submissions WHERE problem_id = ?');
   const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
-  const hasDraft = db.prepare('SELECT 1 FROM drafts WHERE problem_id = ? LIMIT 1');
+  const removeActivity = db.prepare('DELETE FROM practice_activity WHERE problem_id = ?');
+  const activity = db.prepare('SELECT language, attempt_id AS attemptId, updated_at AS updatedAt FROM practice_activity WHERE problem_id = ?');
+  const recordActivity = db.prepare(`
+    INSERT OR REPLACE INTO practice_activity (problem_id, language, attempt_id, updated_at) VALUES (?, ?, ?, ?)
+  `);
   const saveDraft = db.prepare(`
     INSERT INTO drafts (problem_id, language, source, updated_at) VALUES (?, ?, ?, ?)
     ON CONFLICT(problem_id, language) DO UPDATE SET source = excluded.source, updated_at = excluded.updated_at
+      WHERE drafts.source <> excluded.source
   `);
   const listSubmissions = db.prepare(`
     SELECT ${submissionFields}
@@ -49,16 +58,37 @@ export function openStore(path: string) {
   const finishSubmission = db.prepare(`
     UPDATE submissions SET status = ?, passed = ?, duration_ms = ?
     WHERE id = ? AND status = 'running'
-    RETURNING ${submissionFields}
+    RETURNING ${submissionFields}, problem_id AS problemId
   `);
   const accepted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status = 'accepted' LIMIT 1");
   const attempted = db.prepare("SELECT 1 FROM submissions WHERE problem_id = ? AND status IN ('wrong_answer', 'compile_error', 'runtime_error', 'timeout', 'output_limit') LIMIT 1");
+
+  function resume(id: string, project: boolean, supported: Language[]): ProblemSummary['resume'] {
+    const row = activity.get(id);
+    if (!row || typeof row.updatedAt !== 'string') return;
+    const { language, attemptId, updatedAt } = row;
+    if (!project) {
+      if (isLanguage(language) && supported.includes(language)) return { language, updatedAt };
+      return;
+    }
+    if (typeof attemptId !== 'string' || !attemptsDirectory || !/^[0-9a-f-]{36}$/i.test(attemptId)) return;
+    const attempts = codebases.list(id);
+    const index = attempts.findIndex((attempt) => attempt.id === attemptId);
+    if (index < 0 || !lstatSync(join(attemptsDirectory, attemptId), { throwIfNoEntry: false })?.isDirectory()) return;
+    return { attemptId, attemptNumber: attempts.length - index, updatedAt };
+  }
 
   return {
     interviews,
     codebaseAttempts: codebases.list,
     codebaseRuns: codebases.runs,
     recordCodebaseRun: codebases.recordRun,
+    recordCodebaseActivity(id: string, attemptId: string) {
+      recordActivity.run(id, null, attemptId, now());
+    },
+    recordPracticeRun(id: string, language: Language) {
+      recordActivity.run(id, language, null, now());
+    },
     addCodebaseAttempt: codebases.add,
     addProblem(problem: SeedProblem, companies: string[] = []) {
       bank.write({ version: 1, id: problem.id, problem, companies, createdAt: now() });
@@ -126,6 +156,7 @@ export function openStore(path: string) {
         interviews.remove(id);
         removeDrafts.run(id);
         removeSubmissions.run(id);
+        removeActivity.run(id);
         codebases.remove(id);
         if (file) {
           bank.remove(id);
@@ -148,16 +179,16 @@ export function openStore(path: string) {
       return row ? String(row.source) : null;
     },
     saveDraft(id: string, language: Language, source: string, converted = false) {
-      saveDraft.run(id, converted ? 'function:' + language : language, source, now());
+      const time = now();
+      const saved = saveDraft.run(id, converted ? 'function:' + language : language, source, time);
+      if (saved.changes) recordActivity.run(id, language, null, time);
     },
-    progress(id: string): ProblemProgress {
-      const projectProgress = codebases.progress(id);
-      if (projectProgress === 2) return 'Solved';
-      if (projectProgress === 1) return 'Attempted';
-      if (accepted.get(id)) return 'Solved';
-      if (attempted.get(id)) return 'Attempted';
-      if (hasDraft.get(id)) return 'In progress';
-      return 'Unattempted';
+    practiceState(id: string, project: boolean, supported: Language[]): Pick<ProblemSummary, 'progress' | 'resume'> {
+      const projectProgress = project ? codebases.progress(id) : 0;
+      if (projectProgress === 2 || accepted.get(id)) return { progress: 'Solved' };
+      const target = resume(id, project, supported);
+      const progress = projectProgress === 1 || attempted.get(id) ? 'Attempted' : target ? 'In progress' : 'Unattempted';
+      return { progress, resume: target };
     },
     submissions(id: string, language: Language): Submission[] {
       return listSubmissions.all(id, language) as unknown as Submission[];
@@ -168,7 +199,9 @@ export function openStore(path: string) {
     finish(id: number, status: Exclude<Verdict, 'running' | 'interrupted'>, passed: number, durationMs: number): Submission {
       const row = finishSubmission.get(status, passed, durationMs, id);
       if (!row) throw new Error('Submission is no longer running');
-      return row as unknown as Submission;
+      const { problemId, ...submission } = row;
+      if (status !== 'runner_error') recordActivity.run(problemId, submission.language, null, now());
+      return submission as unknown as Submission;
     },
     interruptPending() {
       db.exec("UPDATE submissions SET status = 'interrupted' WHERE status = 'running'");

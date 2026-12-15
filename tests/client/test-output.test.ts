@@ -1,7 +1,26 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { formatProjectTestOutput } from '../../src/client/test-output.ts';
+import { caseFeedback, changedText, formatProjectTestOutput } from '../../src/client/test-output.ts';
 import { parseChatBlocks, parseFileReference } from '../../src/client/chat-format.ts';
+
+test('judged examples report the same verdict alone and in a batch, while custom runs stay neutral', () => {
+  const completed = { status: 'completed' } as const;
+  for (const passed of [false, true]) {
+    const single = caseFeedback({ ...completed, passed });
+    assert.deepEqual(single, caseFeedback(completed, passed));
+    assert.deepEqual(single, passed ? { label: 'Passed', tone: 'good' } : { label: 'Wrong answer', tone: 'bad' });
+  }
+  assert.deepEqual(caseFeedback(completed), { label: 'Completed', tone: 'quiet' });
+});
+
+test('execution errors retain their specific labels when a case does not pass', () => {
+  for (const status of ['compile_error', 'runtime_error', 'timeout', 'output_limit', 'runner_error'] as const) {
+    const feedback = caseFeedback({ status, passed: false });
+    assert.equal(feedback.tone, 'bad');
+    assert.notEqual(feedback.label, 'Wrong answer');
+    assert.deepEqual(feedback, caseFeedback({ status }, false));
+  }
+});
 
 test('formats structured test results, failure tracebacks, and stale flag within the 16 KiB cap', () => {
   const output = formatProjectTestOutput({
@@ -61,4 +80,11 @@ test('parses markdown blocks without looping on Unicode line separators in list-
     { kind: 'code', code: 'x = 1' },
     { kind: 'paragraph', text: 'closing line' },
   ]);
+});
+
+test('output highlighting keeps common edges, insertions and complete Unicode characters', () => {
+  assert.deepEqual(changedText('[1,2,3]', '[1,4,3]'), { before: '[1,', changed: '2', after: ',3]' });
+  assert.deepEqual(changedText('[]', '[0,1]'), { before: '[', changed: '', after: ']' });
+  assert.deepEqual(changedText('[0,1]', '[]'), { before: '[', changed: '0,1', after: ']' });
+  assert.deepEqual(changedText('a🌑b', 'a🌒b'), { before: 'a', changed: '🌑', after: 'b' });
 });

@@ -70,6 +70,11 @@ export function createJudge(run: typeof runSolution, compile: typeof compileCpp)
     }
   }
 
+  async function runExample(language: Language, source: string, example: Example, options: RunOptions): Promise<JudgedCase> {
+    const result = await runCase(language, source, example.input, options);
+    return { result, verdict: verdict(result, example, Boolean(options.signature || options.classSignature)) };
+  }
+
   async function evaluateCases({
     language, source, signature, classSignature, examples, stopOnFailure,
   }: {
@@ -90,14 +95,13 @@ export function createJudge(run: typeof runSolution, compile: typeof compileCpp)
 
     let durationMs = compilation?.durationMs ?? 0;
     for (const example of examples) {
-      const result = await runCase(language, source, example.input, { signature, classSignature, executable: compilation?.executable });
-      const outcome = verdict(result, example, Boolean(signature || classSignature));
-      cases.push({ result, verdict: outcome });
-      durationMs += result.durationMs;
-      if (stopOnFailure && outcome !== 'accepted') break;
+      const item = await runExample(language, source, example, { signature, classSignature, executable: compilation?.executable });
+      cases.push(item);
+      durationMs += item.result.durationMs;
+      if (stopOnFailure && item.verdict !== 'accepted') break;
     }
     return { cases, durationMs };
   }
 
-  return { runCase, evaluateCases };
+  return { runCase, runExample, evaluateCases };
 }

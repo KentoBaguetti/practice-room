@@ -99,14 +99,18 @@ export function registerProblemRoutes(
     return { saved: true };
   });
 
-  app.post<ProblemRoute & { Body: { source?: unknown; input?: unknown } }>('/api/problems/:id/run', async (request) => {
+  app.post<ProblemRoute & { Body: { source?: unknown; input?: unknown; exampleIndex?: unknown } }>('/api/problems/:id/run', async (request) => {
     const problem = findProblem(request.params.id);
     if (!problem) throw new NotFoundError('Problem not found.');
     const language = request.query.language ?? 'python';
     const supported = availableLanguages(problem);
     if (!isLanguage(language) || !supported.includes(language)) unsupported(supported);
-    const { source, input } = request.body ?? {};
+    const { source, input, exampleIndex } = request.body ?? {};
     if (!fitsText(source, 16 * 1024) || !fitsText(input, 12 * 1024)) throw new ValidationError('Send up to 16 KiB of code and 12 KiB of input.');
+    const example = typeof exampleIndex === 'number' && Number.isInteger(exampleIndex) ? problem.examples[exampleIndex] : undefined;
+    if (exampleIndex !== undefined && example?.input !== input) {
+      throw new ValidationError('Select a visible example matching this input.');
+    }
     const signature = getSignature(problem, language);
     if (signature && !validArguments(input, signature, language)) {
       const parameters = signature.parameters.map(({ name, type }) => name + ': ' + type).join(', ');
@@ -120,7 +124,13 @@ export function registerProblemRoutes(
       throw new ValidationError('Enter a JSON object with constructorArgs and calls. Each call needs a declared method and its arguments in args.'
         + (language === 'cpp' ? ' C++ integers must fit in 32 bits.' : ''));
     }
-    return withRunner(() => judge.runCase(language, source, input, { signature, classSignature }));
+    return withRunner(async () => {
+      const options = { signature, classSignature };
+      const outcome = example ? await judge.runExample(language, source, example, options) : undefined;
+      const result = outcome?.result ?? await judge.runCase(language, source, input, options);
+      if (result.status !== 'runner_error') store.recordPracticeRun(problem.id, language);
+      return outcome ? { ...result, passed: outcome.verdict === 'accepted' } : result;
+    });
   });
 
   app.post<ProblemRoute & { Body: { source?: unknown } }>('/api/problems/:id/run-all', async (request): Promise<RunBatchResult> => {
@@ -135,6 +145,9 @@ export function registerProblemRoutes(
     return withRunner(async () => {
       const signature = getSignature(problem, language);
       const batch = await judge.evaluateCases({ language, source, signature, classSignature: problem.classSignature, examples: problem.examples, stopOnFailure: false });
+      if (batch.compileError?.status !== 'runner_error' && batch.cases.every(({ verdict }) => verdict !== 'runner_error')) {
+        store.recordPracticeRun(problem.id, language);
+      }
       return {
         cases: batch.cases.map(({ result, verdict }) => ({ result, passed: verdict === 'accepted' })),
         ...(batch.compileError && { compileError: batch.compileError }),
@@ -178,7 +191,13 @@ export function registerProblemRoutes(
       }
       const failure = batch.cases.find((item) => item.verdict !== 'accepted');
       const passed = batch.cases.length - Number(Boolean(failure));
-      return store.finish(submission.id, failure?.verdict ?? 'accepted', passed, batch.durationMs);
+      const summary = store.finish(submission.id, failure?.verdict ?? 'accepted', passed, batch.durationMs);
+      if (!failure || failure.verdict === 'runner_error') return summary;
+      // The approved set can interleave visible and hidden tests. Only return
+      // diagnostics (including stdout) for a known visible input and answer.
+      const failed = cases[passed];
+      const example = problem.examples.find(({ input, output }) => input === failed.input && output === failed.output);
+      return example ? { ...summary, failedExample: { example, result: failure.result } } : summary;
     });
   });
 

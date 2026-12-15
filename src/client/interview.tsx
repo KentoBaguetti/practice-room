@@ -146,33 +146,23 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
   const contextBlocked = Boolean(project && shareContext && (project.saving || !preview?.info));
   const contextError = shareContext && !project?.saving ? preview?.error : undefined;
   const contextUnsaved = Boolean(shareContext && project?.unsavedChanges);
-  const composerPlaceholder = isHelper
-    ? helperMode === 'hints'
-      ? 'Ask for a hint or debugging check… (⌘↵ to send)'
-      : 'Ask about this codebase, diff, or tests… (⌘↵ to send)'
-    : isCodebaseInterviewer
-      ? 'Explain your plan or answer the interviewer… (⌘↵ to send)'
-      : 'Explain your approach… (⌘↵ to send)';
+  const composerPlaceholder = isHelper ? 'Ask about your code…' : 'Write your answer…';
   const emptyPrompt = isHelper
-    ? helperMode === 'hints'
-      ? 'Ask for a diagnostic check, hint, or edge-case review without code spoilers.'
-      : 'Ask to trace code paths, explain modules, draft targeted snippets or tests, or review your diff.'
-    : isCodebaseInterviewer
-      ? 'Start by walking through how the relevant part of the codebase works and outlining your plan.'
-      : 'Start by explaining how you’d approach this problem.';
+    ? helperMode === 'hints' ? 'Where are you stuck?' : 'What would you like to trace or test?'
+    : isCodebaseInterviewer ? 'How does this part of the project work?' : 'How would you approach this problem?';
 
   return (
     <section className="interview-panel" hidden={!shown} aria-label={isHelper ? 'AI helper chat' : 'Technical interviewer'}>
       {issue && <p className="bad" role="alert">{issue}</p>}
       {!workspace && !issue && <p role="status">Loading {conversation}…</p>}
       {(!workspace || !workspace.available) && (workspace || issue) && (
-        <div className="actions">
+        <div className="interview-offline">
           {workspace && <p className="quiet">{workspace.unavailableReason ?? 'Start Practice Room with Codex enabled to send messages.'}</p>}
           <button type="button" disabled={Boolean(pending)} onClick={() => void checkConnection()}>Check connection</button>
         </div>
       )}
       {workspace && <>
-        <div className="interview-settings">
+        {workspace.available && <div className="interview-settings">
           <div className="interview-settings-primary">
             {isHelper && <div className="segmented" role="group" aria-label="AI Helper mode">
               <button type="button" aria-pressed={helperMode === 'assistant'} disabled={Boolean(pending)}
@@ -182,26 +172,32 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
                 title="Diagnostic hints only without code snippets, pseudocode, or patches"
                 onClick={() => setHelperMode('hints')}>Hints only</button>
             </div>}
-            {fixedModel ? <span className="tag interview-model-tag">{fixedModel.name}</span> : <label>{active ? 'Model for a new ' + conversation : role + ' model'}
-              <select value={modelChoice} disabled={Boolean(pending)} onChange={(event) => setModelChoice(event.target.value)}>
-                <option value="">Codex default</option>
-                {workspace.models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
-                <option value=":custom">Enter a model ID</option>
-              </select>
-            </label>}
-            {!fixedModel && modelChoice === ':custom' && <label>Model ID
-              <input value={customModel} disabled={Boolean(pending)} maxLength={100} onChange={(event) => setCustomModel(event.target.value)} />
-            </label>}
+            {fixedModel ? <span className="tag interview-model-tag">{fixedModel.name}</span> : (
+              <details className="interview-model">
+                <summary>Model settings{!validModel && <span className="bad"> · Check model ID</span>}</summary>
+                <label>{active ? 'Model for a new ' + conversation : role + ' model'}
+                  <select value={modelChoice} disabled={Boolean(pending)} onChange={(event) => setModelChoice(event.target.value)}>
+                    <option value="">Codex default</option>
+                    {workspace.models.map(({ id, name }) => <option key={id} value={id}>{name}</option>)}
+                    <option value=":custom">Enter a model ID</option>
+                  </select>
+                </label>
+                {modelChoice === ':custom' && <label>Model ID
+                  <input value={customModel} disabled={Boolean(pending)} maxLength={100} aria-invalid={!validModel}
+                    onChange={(event) => setCustomModel(event.target.value)} />
+                </label>}
+              </details>
+            )}
           </div>
           <div className="interview-settings-actions">
-            {isCodebaseInterviewer && active && active.messages.length > 0 && workspace.available && (
+            {isCodebaseInterviewer && active && active.messages.length > 0 && (
               <button type="button" disabled={Boolean(pending) || contextBlocked}
                 onClick={() => void changeInterview('send', DEBRIEF_PROMPT)}>Request debrief</button>
             )}
             {active && <button type="button" disabled={Boolean(pending) || !validModel}
               onClick={() => void changeInterview('new')}>New {conversation}</button>}
           </div>
-        </div>
+        </div>}
         {active?.messages.length ? (
           <ol className="interview-log" aria-label={isHelper ? 'Helper transcript' : 'Interview transcript'} role="log" ref={log}>
             {active.messages.map((item) => (
@@ -216,9 +212,9 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
               </li>
             ))}
           </ol>
-        ) : <p className="quiet interview-empty">{emptyPrompt}</p>}
-        <form className="interview-form" onSubmit={send}>
-          {project && workspace.available && <div className="interview-context-row">
+        ) : workspace.available && <p className="quiet interview-empty">{emptyPrompt}</p>}
+        {workspace.available && <form className="interview-form" onSubmit={send}>
+          {project && <div className="interview-context-row">
             <details className="interview-context-control">
               <summary title={preview?.info?.activeFile ?? undefined}>
                 <span>Context</span>
@@ -256,20 +252,20 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
             {contextError && <button type="button" disabled={Boolean(pending)}
               onClick={() => setContextRefresh((count) => count + 1)}>Refresh context</button>}
           </div>}
-          <textarea aria-label="Message" rows={1} value={message} placeholder={composerPlaceholder}
-            disabled={!workspace.available || Boolean(pending)} maxLength={MAX_INTERVIEW_MESSAGE_BYTES}
+          <textarea aria-label="Message" aria-keyshortcuts="Meta+Enter Control+Enter" title="Send with ⌘↵ or Ctrl+Enter" rows={1} value={message} placeholder={composerPlaceholder}
+            disabled={Boolean(pending)} maxLength={MAX_INTERVIEW_MESSAGE_BYTES}
             onKeyDown={handleComposerKeyDown} onChange={(event) => setMessage(event.target.value)} />
           <div className="actions">
             {!isCodebase && <label className="interview-share">
-              <input type="checkbox" checked={shareContext} disabled={!workspace.available || Boolean(pending)}
+              <input type="checkbox" checked={shareContext} disabled={Boolean(pending)}
                 onChange={(event) => setShareContext(event.target.checked)} />
               Include current code
             </label>}
-            <button type="submit" className="primary" disabled={!workspace.available || Boolean(pending) || !message.trim()
+            <button type="submit" className="primary" disabled={Boolean(pending) || !message.trim()
               || (!active && !validModel) || contextBlocked}>Send</button>
             {pending === 'send' && <span className="quiet" role="status">{role} is replying…</span>}
           </div>
-        </form>
+        </form>}
       </>}
     </section>
   );

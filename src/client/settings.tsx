@@ -1,5 +1,6 @@
 import { useEffect, useState } from 'react';
 import type { LibrarySettings } from '../domain.ts';
+import { saveTheme } from './theme.ts';
 import { api, errorText } from './api.ts';
 
 const sizeFormatter = new Intl.NumberFormat(undefined, { maximumFractionDigits: 1 });
@@ -32,6 +33,16 @@ export function SettingsScreen() {
   return (
     <main className="settings page-width">
       <div className="page-heading"><h1>Settings</h1></div>
+      <label className="theme-control">Theme
+        <select defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={(event) => {
+          const theme = event.target.value;
+          if (theme === 'system' || theme === 'light' || theme === 'dark') saveTheme(theme);
+        }}>
+          <option value="system">System</option>
+          <option value="light">Light</option>
+          <option value="dark">Dark</option>
+        </select>
+      </label>
       {issue ? (
         <p className="notice" role="alert">{issue}
           <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button>

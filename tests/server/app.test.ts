@@ -251,6 +251,39 @@ test('checks function arguments and judges structured return values independentl
   assert.equal((await submit('print only')).json().status, 'runtime_error');
 });
 
+test('grades only a selected visible example, with the same feedback as Run all', async (t) => {
+  let calls = 0;
+  const { app } = createApp({
+    databasePath: ':memory:',
+    run: async (_language, source) => {
+      calls++;
+      if (source === 'slow') return { ...completed(''), status: 'timeout', message: 'Time limit' };
+      return { ...completed(''), returnValue: source === 'correct' ? [0, 1] : [] };
+    },
+  });
+  t.after(() => app.close());
+  const url = '/api/problems/two-sum';
+  const workspace = async () => (await app.inject({ url, headers: localHeaders })).json();
+  const { examples } = (await workspace()).problem;
+  const run = (source: string, exampleIndex?: unknown) => app.inject({
+    method: 'POST', url: url + '/run', headers: localHeaders, payload: { source, input: examples[0].input, exampleIndex },
+  });
+  for (const index of [-1, 0.5, '0', null, 1, examples.length]) {
+    assert.equal((await run('correct', index)).statusCode, 400);
+  }
+  assert.equal(calls, 0);
+  assert.equal((await run('correct')).json().passed, undefined);
+  for (const source of ['wrong', 'correct', 'slow']) {
+    const selected = (await run(source, 0)).json();
+    const batch = await app.inject({ method: 'POST', url: url + '/run-all', headers: localHeaders, payload: { source } });
+    const first = batch.json().cases[0];
+    assert.equal(selected.passed, source === 'correct');
+    assert.deepEqual(selected, { ...first.result, passed: first.passed });
+    if (source === 'slow') assert.equal(selected.message, 'Time limit');
+  }
+  assert.deepEqual((await workspace()).submissions, []);
+});
+
 test('compiles C++ once per batch and reuses the executable for every case', async (t) => {
   const compiled: Array<{ source: string; functionName?: string }> = [];
   const executed: Array<{ language: Language; executable?: string }> = [];
@@ -376,4 +409,31 @@ test('returns a case outcome for an unexpected runner failure and releases the j
   assert.equal(batch.statusCode, 200, batch.body);
   assert.deepEqual(batch.json().cases.map((entry: { passed: boolean }) => entry.passed), [true, true]);
   assert.equal(executed, 4);
+});
+
+test('submission feedback includes a failed public example and keeps hidden execution data private', async (t) => {
+  const { app } = createApp({
+    databasePath: ':memory:',
+    run: async (_language, source, input) => ({
+      ...completed(input), stderr: 'debug ' + input,
+      returnValue: source === 'first' ? [] : input.includes('11') ? [0, 1] : [1, 2],
+    }),
+  });
+  t.after(() => app.close());
+  const url = '/api/problems/two-sum';
+  const submit = async (source: string) => (await app.inject({
+    method: 'POST', url: url + '/submit', headers: localHeaders, payload: { source },
+  })).json();
+  const visible = await submit('first');
+  assert.equal(visible.status, 'wrong_answer');
+  assert.equal(visible.failedExample.example.output, '[0, 1]');
+  assert.deepEqual(visible.failedExample.result.returnValue, []);
+  const hidden = await submit('later');
+  assert.equal(hidden.status, 'wrong_answer');
+  assert.equal(hidden.passed, 2);
+  assert.equal(hidden.failedExample, undefined);
+  assert.doesNotMatch(JSON.stringify(hidden), /debug|\[3, 3\]/);
+  const history = (await app.inject({ url, headers: localHeaders })).json().submissions;
+  assert.equal(history.length, 2);
+  assert.ok(history.every((submission: object) => !('failedExample' in submission)));
 });

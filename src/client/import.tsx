@@ -5,12 +5,13 @@ import { CODEX_MODEL_ID, MAX_IMPORT_BYTES, MAX_IMPORT_CASES, emptyClassSignature
 import type { ImportAvailability, ImportCase, ImportFormat, ImportSource, ProblemDraft } from '../import-domain.ts';
 import { ClassSignatureEditor, SignatureEditor } from './import-signature.tsx';
 import { api, errorText } from './api.ts';
+import { ImportDetails } from './import-details.tsx';
 import { CodebaseImport } from './codebase-import.tsx';
 
-const sources: Array<{ kind: ImportSource['kind']; label: string }> = [
-  { kind: 'file', label: 'Upload a file' },
-  { kind: 'statement', label: 'Paste a problem' },
-  { kind: 'prompt', label: 'Describe a problem' },
+const sources: Array<{ kind: ImportSource['kind']; label: string; short: string }> = [
+  { kind: 'statement', label: 'Paste a problem', short: 'Paste' },
+  { kind: 'file', label: 'Upload a file', short: 'Upload' },
+  { kind: 'prompt', label: 'Describe a problem', short: 'Describe' },
 ];
 const originLabels = { source: 'From source', generated: 'Generated', manual: 'Manual' } as const;
 
@@ -44,7 +45,17 @@ function CaseEditor({ item, index, format, edit, remove }: {
 
 export function ImportScreen({ openProblem }: { openProblem: (id: string) => void }) {
   const [format, setFormat] = useState<ImportFormat | 'codebase'>('auto');
-  const formatControl = <div>
+  const [availability, setAvailability] = useState<ImportAvailability>();
+  useEffect(() => {
+    let active = true;
+    api<ImportAvailability>('/import/status').then(
+      (result) => { if (active) setAvailability(result); },
+      () => { if (active) setAvailability({ provider: null, models: [] }); },
+    );
+    return () => { active = false; };
+  }, []);
+
+  const formatControl = <div className="import-format">
     <label htmlFor="import-problem-format">Problem format</label>
     <select id="import-problem-format" value={format} onChange={(event) => setFormat(event.target.value as typeof format)}>
       <option value="auto">Auto-detect</option>
@@ -54,42 +65,39 @@ export function ImportScreen({ openProblem }: { openProblem: (id: string) => voi
     </select>
   </div>;
 
-  return <main className="page-width">
+  return <main className="page-width import-page">
     <div className="page-heading"><h1>Import a problem</h1></div>
-    {format === 'codebase' ? <CodebaseImport openProblem={openProblem} formatControl={formatControl} />
-      : <CodingImport openProblem={openProblem} previewFormat={format} formatControl={formatControl} />}
+    {/* Keep text, files and reviewed drafts intact across format switches. */}
+    <div hidden={format === 'codebase'}>
+      <CodingImport openProblem={openProblem} availability={availability} previewFormat={format === 'codebase' ? 'auto' : format}
+        formatControl={format !== 'codebase' && formatControl} />
+    </div>
+    <div hidden={format !== 'codebase'}>
+      <CodebaseImport openProblem={openProblem} canGenerate={availability && Boolean(availability.provider)} formatControl={format === 'codebase' && formatControl} />
+    </div>
   </main>;
 }
 
-function CodingImport({ openProblem, previewFormat, formatControl }: {
+function CodingImport({ openProblem, previewFormat, formatControl, availability }: {
+  availability?: ImportAvailability;
   openProblem: (id: string) => void;
   previewFormat: ImportFormat;
   formatControl: ReactNode;
 }) {
-  const [kind, setKind] = useState<ImportSource['kind']>('file');
+  const [kind, setKind] = useState<ImportSource['kind']>('statement');
   const [texts, setTexts] = useState({ statement: '', prompt: '' });
   const [file, setFile] = useState<File | null>(null);
   const [fileText, setFileText] = useState('');
   const [draft, setDraft] = useState<ProblemDraft | null>(null);
-  const [availability, setAvailability] = useState<ImportAvailability>({ provider: null, models: [] });
   const [modelChoice, setModelChoice] = useState('');
   const [customModel, setCustomModel] = useState('');
-  const { provider, models } = availability;
+  const { provider, models } = availability ?? { provider: null, models: [] };
   const model = modelChoice === ':custom' ? customModel.trim() : modelChoice;
-  const [checking, setChecking] = useState(true);
+  const checking = !availability;
   const [operation, setOperation] = useState<'preview' | 'manual' | 'generate' | 'save' | null>(null);
   const [issue, setIssue] = useState('');
   const [status, setStatus] = useState('');
   const issueAlert = useRef<HTMLParagraphElement>(null);
-
-  useEffect(() => {
-    let active = true;
-    api<ImportAvailability>('/import/status').then(
-      (result) => { if (active) setAvailability(result); },
-      () => { if (active) setIssue('Could not check the Codex connection. You can still start a manual draft.'); },
-    ).finally(() => { if (active) setChecking(false); });
-    return () => { active = false; };
-  }, []);
 
   useEffect(() => {
     if (issue) issueAlert.current?.scrollIntoView({ block: 'nearest' });
@@ -183,11 +191,11 @@ function CodingImport({ openProblem, previewFormat, formatControl }: {
         <section className="import-panel" aria-labelledby="source-heading">
           <h2 id="source-heading">Source</h2>
           <fieldset className="import-controls" disabled={busy}>
-            <div className="segmented" aria-label="Import source">
-              {sources.map((source) => <button key={source.kind} aria-pressed={kind === source.kind}
-                type="button" onClick={() => setKind(source.kind)}>{source.label}</button>)}
-            </div>
             {formatControl}
+            <div className="segmented" role="group" aria-label="Import source">
+              {sources.map((source) => <button key={source.kind} aria-label={source.label} aria-pressed={kind === source.kind}
+                type="button" disabled={source.kind === 'prompt' && !provider} onClick={() => setKind(source.kind)}>{source.short}</button>)}
+            </div>
             {kind === 'file' ? (
               <>
                 <label>Problem file<input type="file" accept=".md,.txt,text/markdown,text/plain" onChange={(event) => {
@@ -200,7 +208,7 @@ function CodingImport({ openProblem, previewFormat, formatControl }: {
             ) : (
               <label>{kind === 'prompt' ? 'Generation prompt' : 'Problem statement'}
                 <textarea rows={7} value={texts[kind]} onChange={(event) => setTexts({ ...texts, [kind]: event.target.value })}
-                  placeholder={kind === 'prompt' ? 'Give me an easy array problem that returns an integer.' : undefined} />
+                  placeholder={kind === 'prompt' ? 'Give me an easy array problem that returns an integer.' : 'Paste the question here, including any examples and constraints.'} />
               </label>
             )}
             {provider && <>
@@ -224,7 +232,7 @@ function CodingImport({ openProblem, previewFormat, formatControl }: {
               : 'Start with npm run codex:compose to enable AI drafting.'}</p>}
           </fieldset>
         </section>
-        <section className="import-panel" aria-labelledby="draft-heading">
+        <section className="import-panel" aria-labelledby="draft-heading" hidden={!draft && !busy}>
           <h2 id="draft-heading">Review draft</h2>
           <p className="import-status quiet" role="status">
             {generating && <span className="import-spinner" aria-hidden="true" />}
@@ -258,18 +266,18 @@ function CodingImport({ openProblem, previewFormat, formatControl }: {
                   <label>Input description<textarea rows={2} value={draft.inputFormat} onChange={(event) => update({ inputFormat: event.target.value })} /></label>
                   <label>Output description<textarea rows={2} value={draft.outputFormat} onChange={(event) => update({ outputFormat: event.target.value })} /></label>
                 </div>
-                <div className="import-fields">
+                <ImportDetails issue={issue}>
                   <label>Topics (comma-separated)<input value={draft.topics.join(',')} onChange={(event) => update({ topics: event.target.value.split(',') })} /></label>
                   <label>Constraints (one per line)<textarea rows={2} value={draft.constraints.join('\n')} onChange={(event) => update({ constraints: event.target.value.split('\n') })} /></label>
-                </div>
-                <label>Companies (optional, one per line)
-                  <textarea rows={2} value={draft.companies?.join('\n') ?? ''}
-                    onChange={(event) => update({ companies: event.target.value.split('\n') })} />
-                </label>
+                  <label>Companies (one per line)
+                    <textarea rows={2} value={draft.companies?.join('\n') ?? ''}
+                      onChange={(event) => update({ companies: event.target.value.split('\n') })} />
+                  </label>
+                </ImportDetails>
                 <div className="import-cases">
                   <div className="import-actions">
                     <h3>Test cases</h3>
-                    <button type="button" disabled={!provider || !modelReady || draft.cases.length >= MAX_IMPORT_CASES} onClick={() => void generate()}>Generate test cases</button>
+                    {provider && <button type="button" disabled={!modelReady || draft.cases.length >= MAX_IMPORT_CASES} onClick={() => void generate()}>Generate test cases</button>}
                     <button type="button" disabled={draft.cases.length >= MAX_IMPORT_CASES} onClick={() => update({
                       cases: [...draft.cases, { input: '', output: '', visibility: 'hidden', origin: 'manual', approved: false }],
                     })}>Add case</button>
@@ -286,10 +294,10 @@ function CodingImport({ openProblem, previewFormat, formatControl }: {
                     edit={(next) => update({ cases: draft.cases.map((entry, i) => i === index ? next : entry) })}
                     remove={() => update({ cases: draft.cases.filter((_, i) => i !== index) })} />)}
                 </div>
-                <div><button type="submit" className="primary">Save problem</button></div>
+                <div className="import-actions"><button type="submit" className="primary">Save &amp; practice</button></div>
               </fieldset>
             </form>
-          ) : !busy && <p className="quiet import-empty">Preview a source or start a manual draft.</p>}
+          ) : null}
         </section>
       </div>
     </>

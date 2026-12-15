@@ -11,11 +11,13 @@ import { observeResolvedTheme } from './theme.ts';
 
 self.MonacoEnvironment = { getWorker: () => new EditorWorker() };
 
-export function Editor({ initialValue, language, onChange, onSave, revealLine, label, readOnly = false }: {
+export function Editor({ initialValue, language, onChange, onSave, onRun, onRunAll, revealLine, label, readOnly = false }: {
   initialValue: string;
   language: Language | 'plaintext';
   onChange: (value: string) => void;
   onSave?: () => void;
+  onRun?: () => void;
+  onRunAll?: () => void;
   revealLine?: { line: number; token: number } | null;
   label?: string;
   readOnly?: boolean;
@@ -24,8 +26,8 @@ export function Editor({ initialValue, language, onChange, onSave, revealLine, l
   const target = useRef<HTMLDivElement>(null);
   const onEdit = useRef(onChange);
   onEdit.current = onChange;
-  const saveAction = useRef(onSave);
-  saveAction.current = onSave;
+  const commands = useRef({ onSave, onRun, onRunAll });
+  commands.current = { onSave, onRun, onRunAll };
   const initial = useRef(initialValue);
 
   useEffect(() => {
@@ -46,8 +48,11 @@ export function Editor({ initialValue, language, onChange, onSave, revealLine, l
       padding: { top: 15, bottom: 12 },
     });
     editor.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
-      saveAction.current?.();
+      commands.current.onSave?.();
     });
+    const runKey = monaco.KeyMod.CtrlCmd | monaco.KeyCode.Enter;
+    editor.addCommand(runKey, () => commands.current.onRun?.());
+    editor.addCommand(runKey | monaco.KeyMod.Shift, () => commands.current.onRunAll?.());
     instance.current = editor;
     const subscription = model.onDidChangeContent(() => onEdit.current(model.getValue()));
     return () => {

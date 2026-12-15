@@ -13,7 +13,7 @@ export interface StarterProject {
   testFramework?: ProjectTestFramework;
 }
 
-export interface SeedProblem extends Omit<Problem, 'progress' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'caseCount' | 'unapprovedGeneratedCount' | 'supportedLanguages'> {
+export interface SeedProblem extends Omit<Problem, 'progress' | 'resume' | 'companies' | 'starter' | 'format' | 'signature' | 'testCount' | 'caseCount' | 'unapprovedGeneratedCount' | 'supportedLanguages'> {
   hidden: Example[];
   convertedFromStdio?: true;
   testCases?: Example[];

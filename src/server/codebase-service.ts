@@ -166,7 +166,8 @@ export function createCodebaseService(
         files.push(entry);
       }
       const result = await runProject(files, testId, testFramework);
-      store.recordCodebaseRun(attemptId, testId, result);
+      const verdict = store.recordCodebaseRun(attemptId, testId, result);
+      if (verdict !== 'incomplete') store.recordCodebaseActivity(id, attemptId);
       return result;
     };
   }
@@ -261,8 +262,9 @@ export function createCodebaseService(
       if (!stat?.isFile() || realpathSync(file) !== file) throw new ConflictError('A project file changed. Try saving again.');
       const size = stat.size;
       // Large legacy files already exceed the budget. Avoid reading them just to estimate their contribution.
-      const currentBytes = size > MAX_CODEBASE_PROJECT_BYTES
-        ? size : entryBytes(currentPath, readFileSync(file, 'utf8'));
+      const contents = size > MAX_CODEBASE_PROJECT_BYTES ? undefined : readFileSync(file, 'utf8');
+      if (currentPath === path && contents === source) return { saved: true };
+      const currentBytes = contents === undefined ? size : entryBytes(currentPath, contents);
       if (currentPath === path) previousBytes = currentBytes;
       else bytes += currentBytes;
     }
@@ -273,6 +275,7 @@ export function createCodebaseService(
     }
     mkdirSync(dirname(destination), { recursive: true });
     writeTextAtomically(destination, source, true);
+    store.recordCodebaseActivity(id, attemptId);
     return { saved: true };
   }
 
@@ -281,6 +284,7 @@ export function createCodebaseService(
     const file = visibleFile(root, path);
     if (!file) throw new NotFoundError('Project file not found.');
     unlinkSync(file);
+    store.recordCodebaseActivity(id, attemptId);
     recoverDeletion(() => {
       for (let parent = dirname(file); parent !== root; parent = dirname(parent)) {
         try {

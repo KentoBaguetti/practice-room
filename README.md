@@ -33,7 +33,11 @@ For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API liste
 
 ## How practice works
 
-Use the **Theme** menu in the header to choose System, Light, or Dark. Your browser remembers the choice.
+Choose **Quick practice** to open an unsolved question from the current results. It favors unattempted questions, then easier ones. **Continue** opens the most recent unfinished match in the language or project attempt you worked on. Saving changes or running code counts as practice. Browsing a project leaves your progress alone.
+
+Press `/` to search titles, topics and companies, then Enter to open the first match. **Filters** narrows the list by family, topic, difficulty and progress. Use **Library** or browser Back to return to the same results and scroll position.
+
+- Choose System, Light, or Dark in **Settings**. Your browser remembers the theme and the last language you selected. A saved practice target or explicit language link takes precedence.
 
 - Open **Settings** to see built-in and imported problem counts and storage used by the question bank, private practice database, interview working files, and codebase attempts.
 - Sort the library by problem format or difficulty. The progress badges distinguish saved drafts, attempted submissions, and solved problems. Add or edit a problem’s company tags from the library, or enter them while reviewing a new import.
@@ -45,8 +49,9 @@ Use the **Theme** menu in the header to choose System, Light, or Dark. Your brow
 - Open **Min Stack** to practice class design in Python, JavaScript, or C++. Implement the class in the editor. Each case calls its methods in order on a fresh instance and shows the expected and returned values by call. For custom input, use a JSON object such as `{"constructorArgs":[],"calls":[{"method":"push","args":[3]},{"method":"getMin","args":[]}]}`.
 - In JavaScript class exercises, write the named class shown in the starter. Void methods can omit a return. Test sequences represent their results as JSON `null`.
 - Open the timer icon at the top right of a question to use the stopwatch or count down from a set number of minutes. Pause or resume anytime. Countdowns show elapsed time and warn at 10, 5, and 1 minute remaining. The timer is saved per question in this browser and keeps running until you pause it or the countdown ends.
-- Use **Run** for the selected case or custom input. **Run all** checks every visible example and shows a pass count with the result for each case.
-- **Submit** checks the samples and hidden cases until the first failure. Data structure and algorithm exercises compare returned values. If you previously saved a standard-input draft for a converted problem, open **Previous standard-input draft** in its description to view that code. Submission history stays linked to the original problem.
+- Choose an example in **Testcase**. **Run** opens **Test Result** with the verdict, runtime and output. On a wrong answer, the comparison highlights where the values differ. The arrow beside it offers **Run all** for every visible example. Choose **+ Add → Custom input** to try your own input. A completed custom run has no expected answer to check.
+- In the editor, press Cmd+Enter (Ctrl+Enter on Windows or Linux) to run the selected case or project tests. Add Shift to run every visible example in single-file practice. Only **Submit** creates a submission.
+- **Submit** checks approved cases until the first failure. The **Submissions** pane beside **Description** shows your verdict, pass count and runtime. When a visible example fails, the immediate result includes its output. Hidden cases stay private and saved history keeps the summary. Data structure and algorithm exercises compare returned values. If you previously saved a standard-input draft for a converted problem, open **Previous standard-input draft** in its description to view that code. Submission history stays linked to the original problem.
 
 The build files live under `docker/`. `app.Dockerfile` builds the web app and API, and `python.Dockerfile`, `javascript.Dockerfile`, and `cpp.Dockerfile` build the runner images. Run the build commands from the repository root so each image can copy its source files. The runner starts a fresh container per case with no networking or host mounts, a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
 
@@ -54,7 +59,7 @@ C++ uses GCC in C++20 mode. Run compiles once for the selected input. Run all an
 
 ## Import problems
 
-From the library, choose **Import problem**. Upload a UTF-8 Markdown or plain-text file up to 128 KiB, paste a complete problem, or describe a new exercise in a prompt. Choose **Auto-detect**, **Function signature**, or **Class design** before **Preview draft**. Choose **Codebase** to work from a starter project or import a bundle. Review and edit the statement, API, and source examples before saving. For a class-design draft, review the constructor, methods, and any call sequences. Imported class problems run in Python, JavaScript, and C++. Imported class cases use signed 32-bit integers so the same cases can run in all three languages. Use **Generate test cases** when you want additional cases, or save directly.
+From the library, choose **Import problem**. Paste a statement and choose **Start manual draft**, or use **Preview draft** with Codex. The format defaults to **Auto-detect**. You can also select **Function signature** or **Class design**, upload a UTF-8 Markdown or plain-text file up to 128 KiB, or describe a new exercise to Codex. Choose **Codebase** to work from a starter project or import a bundle. Review and edit the statement, API, and source examples before saving. For a class-design draft, review the constructor, methods, and any call sequences. Imported class problems run in Python, JavaScript, and C++. Imported class cases use signed 32-bit integers so the same cases can run in all three languages. Expand **Constraints, topics and companies** to add optional details. **Save & practice** opens the editor immediately, even before you approve any tests.
 
 Function arguments can be integers, numbers, booleans, strings, typed arrays such as `string[]` and `int[][]`, `TreeNode`, `ListNode`, `GraphNode`, `Graph`, or arbitrary JSON. The importer chooses a type from the description. Use JSON for shapes such as weighted graphs and custom records. Python receives Python values, JavaScript receives JavaScript values, and C++ receives native types or `nlohmann::json` for a JSON parameter.
 
@@ -62,7 +67,7 @@ For a function such as `countNodes(root)`, select `TreeNode` for `root` and ente
 
 New function imports open with a `Solution` class. The starter shows typed parameters and includes commented definitions for node and graph types provided by the runner. Imports of standard-input statements are translated to typed parameters and return values before review. Codex returns the problem and signature as JSON, and Practice Room builds the starter for each language.
 
-Choose **Generate test cases** to request additional cases. Generated cases default to public examples that you can select in the workspace and run. In a single-file workspace, enter a count in the **Test cases** panel to generate more with Codex. The maximum is 100 total cases per question, including existing visible and hidden tests. Generated editor cases only count toward Submit after you approve them. To include a case in **Submit**, approve it during review. If a saved problem has no approved tests, use **Use examples for Submit** in the workspace to approve its visible examples. Set a case to **Hidden test** to keep its input and answer out of the workspace. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
+Choose **Generate test cases** to request additional cases. Generated cases default to public examples that you can select in the workspace and run. In a single-file workspace, open **+ Add** beside the case tabs and enter a count to generate more with Codex. The maximum is 100 total cases per question, including existing visible and hidden tests. Generated editor cases only count toward Submit after you approve them. To include a case in **Submit**, approve it during review. If a saved problem has no approved tests, choose **+ Add → Use examples for Submit** to approve its visible examples. Set a case to **Hidden test** to keep its input and answer out of the workspace. Use **Add case** to enter your own. A problem with zero approved cases supports Run and stays available in the library.
 
 To enable AI drafting and test generation, install a recent Codex CLI and sign in with ChatGPT using `codex login`. From the checkout on your Mac, use this in place of `docker compose up --build`:
 
@@ -88,6 +93,8 @@ npm test
 npm run build
 ```
 
+With Google Chrome installed, run `npm run test:browser` to build and test the practice flow in headless Chrome. The suite uses temporary databases, a local server on port 4397 (override with `PRACTICE_BROWSER_PORT`) and simulated runner and AI responses. Set `PRACTICE_SCREENSHOTS` to a directory to capture the tested layouts.
+
 The API tests in `tests/server/` cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
 
 ## Share the question bank
@@ -110,9 +117,9 @@ Set `PRACTICE_ROOM_DATA_DIR` if you run Compose with a custom data directory. Th
 
 ## Codebase exercises
 
-Open **Fix Duplicate Notifications** from the library and choose **Start attempt**. Browse the project tree, switch between open files, and close tabs when you finish. Use **Reopen file** to restore your most recently closed tab. Use **Save files** to persist your changes or **Run tests** to save and check the project’s Python suite in Docker. The result shows whether the project tests passed and includes test output. Practice Room reopens the latest attempt by default. Use the **Attempt** menu to reopen an earlier one or **New attempt** to start from the original files.
+Open **Fix Duplicate Notifications** from the library. The first attempt opens automatically. Browse the project tree, switch between open files, and close tabs when you finish. Use **Reopen file** to restore your most recently closed tab. Use **Save files** to persist your changes or **Run tests** to save and check the project’s Python suite in Docker. The result shows whether the project tests passed and includes test output. The library resumes the last worked attempt for unfinished projects. Use the **Attempt** menu to reopen an earlier one or **New attempt** to start from the original files.
 
-Choose **Review changes** to compare saved files with the attempt’s starter revision. Review shows the changed files and opens a read-only diff. With unsaved edits, **Save & review changes** saves them first. In **Results**, expand details for failing tests and use **Rerun** to run an individual test.
+Choose **Diff** to compare the active file with the attempt’s starter revision. With unsaved edits, **Save & diff** saves them first. In **Tests**, expand details for failing tests and use **Rerun** to run an individual test.
 
 Choose **Import problem → Codebase** and describe the exercise. Codex drafts the task and a multi-file Python starter. Select **Generate tests** to include a unittest suite. Review the task and starter files before saving, and choose whether the exercise uses the read-only AI Helper. You can also use an existing starter revision. Use **Export exercise** on a codebase question to download its definition and starter revision together. Select that JSON file under **Codebase bundle** on the import page to make a local copy.
 
@@ -124,7 +131,7 @@ Set `PRACTICE_ROOM_HELPER_MODEL` when starting the app to use a different Codex 
 
 ## Text interviews
 
-Open **Interviewer** in a problem workspace. Start by describing your approach, or use **Include current code** to share an editor snapshot with your next message. Use **New interview** to start a fresh session.
+Open **Interviewer** in a problem workspace. Expand **Model settings** to choose the model for a new interview. Start by describing your approach, or use **Include current code** to share an editor snapshot with your next message. Use **New interview** to start a fresh session.
 
 The host bridge uses your signed-in Codex CLI. Practice Room saves the transcript and Codex session ID in its SQLite database. Codex keeps the resumable thread in its local session storage and uses a stable interview directory under the app's data directory. Keep both when backing up interviews. Problem imports and test generation use ephemeral Codex runs.
 

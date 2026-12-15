@@ -3,6 +3,7 @@ import type { FormEvent, ReactNode } from 'react';
 import { isProjectTestFile, PYTHON_UNITTEST } from '../codebase-domain.ts';
 import { problemDifficulties } from '../domain.ts';
 import type { CodebaseBundle } from '../server/codebase-bundle.ts';
+import { ImportDetails } from './import-details.tsx';
 import { api, errorText } from './api.ts';
 
 interface StarterPreview {
@@ -12,16 +13,18 @@ interface StarterPreview {
 }
 
 const sources = [
-  { id: 'description', label: 'Describe a codebase' },
-  { id: 'starter', label: 'Use a starter project' },
-  { id: 'bundle', label: 'Import a bundle' },
+  { id: 'description', label: 'Describe a codebase', short: 'Describe' },
+  { id: 'starter', label: 'Use a starter project', short: 'Starter' },
+  { id: 'bundle', label: 'Import a bundle', short: 'Bundle' },
 ] as const;
 
-export function CodebaseImport({ openProblem, formatControl }: {
+export function CodebaseImport({ openProblem, formatControl, canGenerate }: {
+  canGenerate?: boolean;
   openProblem: (id: string) => void;
   formatControl: ReactNode;
 }) {
-  const [source, setSource] = useState<(typeof sources)[number]['id']>('description');
+  const [selection, setSource] = useState<(typeof sources)[number]['id']>();
+  const source = selection ?? (canGenerate === false ? 'starter' : 'description');
   const [description, setDescription] = useState('');
   const [generateDifficulty, setGenerateDifficulty] = useState('');
   const [generateAiAssisted, setGenerateAiAssisted] = useState(true);
@@ -161,13 +164,15 @@ export function CodebaseImport({ openProblem, formatControl }: {
       <section className="import-panel" aria-labelledby="codebase-source-heading">
         <h2 id="codebase-source-heading">Source</h2>
         <fieldset className="import-controls" disabled={busy}>
-          <div className="segmented" role="group" aria-label="Codebase import source">
-            {sources.map(({ id, label }) => <button key={id} type="button" aria-pressed={source === id}
-              onClick={() => { setSource(id); setIssue(''); }}>{label}</button>)}
-          </div>
           {formatControl}
+          <div className="segmented" role="group" aria-label="Codebase import source">
+            {sources.map(({ id, label, short }) => <button key={id} aria-label={label} type="button" aria-pressed={source === id}
+              disabled={id === 'description' && !canGenerate}
+              onClick={() => { setSource(id); setIssue(''); }}>{short}</button>)}
+          </div>
+          {canGenerate === false && <p className="quiet">Start with npm run codex:compose to generate a project from a description.</p>}
         </fieldset>
-        {source === 'description' && <form onSubmit={generate}>
+        {source === 'description' && canGenerate && <form onSubmit={generate}>
           <fieldset className="import-controls" disabled={busy}>
             <label>Exercise description
               <textarea value={description} onChange={(event) => setDescription(event.target.value)} required rows={6} maxLength={16000}
@@ -207,11 +212,12 @@ export function CodebaseImport({ openProblem, formatControl }: {
         {source === 'bundle' && <form onSubmit={importBundle}>
           <fieldset className="import-controls" disabled={busy}>
             <label>Codebase bundle<input name="bundle" type="file" accept=".json,application/json" required /></label>
-            <div className="import-actions"><button type="submit" className="primary">Import bundle</button></div>
+            <div className="import-actions"><button type="submit" className="primary">Import &amp; practice</button></div>
           </fieldset>
         </form>}
       </section>
-      <section className="import-panel" aria-labelledby="codebase-draft-heading">
+      <section className="import-panel" aria-labelledby="codebase-draft-heading"
+        hidden={!activeStarter && !activeBundle && operation !== 'generate'}>
         <h2 id="codebase-draft-heading">Review exercise</h2>
         {operation === 'generate' && <p className="import-status quiet" role="status">
           <span className="import-spinner" aria-hidden="true" />Generating the problem and starter files…
@@ -222,9 +228,6 @@ export function CodebaseImport({ openProblem, formatControl }: {
             <label>Task and acceptance criteria
               <textarea name="statement" defaultValue={draft?.statement} required rows={7} maxLength={16000} />
             </label>
-            <label>Constraints, one per line
-              <textarea name="constraints" defaultValue={draft?.constraints.join('\n') ?? ''} rows={3} maxLength={16000} />
-            </label>
             <div className="import-fields">
               <label>Difficulty<select name="difficulty" defaultValue={draft?.difficulty}>
                 {problemDifficulties.map((level) => <option key={level}>{level}</option>)}
@@ -233,9 +236,14 @@ export function CodebaseImport({ openProblem, formatControl }: {
                 <option value="">First file in project</option>
                 {files.map((path) => <option key={path}>{path}</option>)}
               </select></label>
+            </div>
+            <ImportDetails issue={issue}>
+              <label>Constraints, one per line
+                <textarea name="constraints" defaultValue={draft?.constraints.join('\n') ?? ''} rows={3} maxLength={16000} />
+              </label>
               <label>Topics, separated by commas<input name="topics" defaultValue={draft?.topics.join(', ')} maxLength={500} /></label>
               <label>Companies, separated by commas<input name="companies" /></label>
-            </div>
+            </ImportDetails>
             <details>
               <summary>{files.length} starter files</summary>
               <ul className="codebase-test-files">{activeBundle
@@ -246,11 +254,9 @@ export function CodebaseImport({ openProblem, formatControl }: {
             </details>
             <label className="import-inline"><input name="runTests" type="checkbox" defaultChecked={hasTests} disabled={!hasTests} /> Enable Python unittest suite</label>
             <label className="import-inline"><input name="aiAssisted" type="checkbox" defaultChecked={draft?.starterProject.aiAssisted === true} /> Enable AI Helper</label>
-            <div className="import-actions"><button className="primary" type="submit">Save exercise</button></div>
+            <div className="import-actions"><button className="primary" type="submit">Save &amp; practice</button></div>
           </fieldset>
-        </form> : !operation && source !== 'bundle' && <p className="quiet">
-          {source === 'description' ? 'Generate an exercise to review its task and starter files.' : 'Preview the starter to configure the exercise.'}
-        </p>}
+        </form> : null}
       </section>
     </div>
   </>;

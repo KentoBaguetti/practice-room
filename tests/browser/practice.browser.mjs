@@ -1,0 +1,440 @@
+import assert from 'node:assert/strict';
+import { mkdtempSync, rmSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { after, before, test } from 'node:test';
+import { chromium } from 'playwright-core';
+import { createApp } from '../../src/server/app.ts';
+
+let browser;
+before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
+after(async () => { await browser?.close(); });
+
+async function setup(t, { phone = false, ready = true, importAgent = null } = {}) {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-browser-'));
+  const port = Number(process.env.PRACTICE_BROWSER_PORT ?? 4397);
+  const fixture = { ready, correct: false, runs: 0 };
+  const { app } = createApp({
+    databasePath: join(directory, 'practice.sqlite'), port, staticRoot: resolve('dist'), provider: null, importAgent,
+    availability: async () => ({ ready: fixture.ready, message: fixture.ready ? 'Ready' : 'Start Docker' }),
+    run: async (_language, _source, input) => {
+      fixture.runs++;
+      const answer = fixture.solve ? fixture.solve(input) : input.includes('11') ? [0, 1] : [1, 2];
+      return { status: 'completed', returnValue: fixture.correct ? answer : [], stdout: '', stderr: '', durationMs: 1 };
+    },
+    runProject: async () => {
+      fixture.runs++;
+      return { status: 'runtime_error', stdout: '', stderr: 'FAILED', durationMs: 1 };
+    },
+  });
+  const page = await browser.newPage({
+    viewport: phone ? { width: 390, height: 844 } : { width: 1280, height: 800 },
+    colorScheme: phone ? 'light' : 'dark',
+  });
+  page.setDefaultTimeout(6000);
+  const errors = [];
+  page.on('pageerror', (error) => errors.push(error.message));
+  t.after(async () => {
+    if (!t.passed) t.diagnostic(await page.locator('body').innerText());
+    await page.close();
+    await app.close();
+    rmSync(directory, { recursive: true, force: true });
+    assert.deepEqual(errors, []);
+  });
+  const url = await app.listen({ port, host: '127.0.0.1' });
+  const capture = async (name) => {
+    if (process.env.PRACTICE_SCREENSHOTS) await page.screenshot({ path: join(process.env.PRACTICE_SCREENSHOTS, name + '.png') });
+  };
+  const button = (name) => page.getByRole('button', { name, exact: true });
+  return { page, url, fixture, button, capture };
+}
+
+test('quick practice, keyboard search and the row menu preserve the library on return', async (t) => {
+  const { page, url, button, capture } = await setup(t, { phone: true });
+  await page.goto(url);
+  await page.waitForSelector('#problem-two-sum');
+  await capture('library-phone');
+  assert.equal(await page.locator('.progress-badge:visible').count(), 0);
+  assert.equal(await page.locator('#problem-two-sum').getAttribute('aria-describedby'), 'progress-two-sum');
+  assert.equal(await page.locator('#progress-two-sum').textContent(), 'Unattempted');
+  assert.equal(await page.locator('#continue-practice').count(), 0);
+  await button('Quick practice').click();
+  await page.waitForSelector('.monaco-editor');
+  await button('Library').click();
+  await page.waitForSelector('#library-search');
+  await page.keyboard.press('/');
+  await page.keyboard.type('no matches here');
+  await button('Show all problems').click();
+  await page.click('#library-filters');
+  await page.selectOption('#library-topic', { label: 'Arrays' });
+  await page.selectOption('#library-sort', 'easier');
+  await page.setViewportSize({ width: 390, height: 480 });
+  await page.click('summary[aria-label="Actions for Two Sum"]');
+  await button('Delete problem').waitFor();
+  await page.keyboard.press('Escape');
+  const row = page.locator('#problem-two-sum');
+  await row.evaluate((link) => link.scrollIntoView({ block: 'center' }));
+  const offset = await page.evaluate(() => scrollY);
+  assert.ok(offset > 0);
+  await row.click();
+  await page.waitForSelector('.monaco-editor');
+  await page.goBack();
+  await page.waitForSelector('#problem-two-sum:focus');
+  assert.equal(await page.evaluate(() => scrollY), offset);
+  await page.goForward();
+  await button('Run').waitFor();
+  await button('Library').click();
+  await page.waitForSelector('#problem-two-sum:focus');
+  assert.equal(await page.evaluate(() => scrollY), offset);
+  assert.equal(await page.inputValue('#library-sort'), 'easier');
+  assert.equal(await page.locator('#library-topic option:checked').innerText(), 'Arrays');
+  await page.keyboard.press('/');
+  await page.keyboard.type('two sum');
+  await page.keyboard.press('Enter');
+  await page.waitForSelector('.monaco-editor');
+  assert.match(page.url(), /#two-sum/);
+});
+
+test('run, run all and custom input give distinct feedback without submitting', async (t) => {
+  const { page, url, fixture, button, capture } = await setup(t);
+  await page.goto(url + '/#two-sum/python');
+  await page.waitForSelector('.monaco-editor');
+  await capture('workspace');
+  assert.match(await page.locator('.editor-language').innerText(), /solution.py/);
+  assert.ok(await page.locator('.editor-language .save-state').isVisible());
+  const output = page.locator('.io-grid pre').nth(1);
+  assert.equal(await output.innerText(), '[0, 1]');
+  assert.ok(await output.evaluate((el) => el.getBoundingClientRect().bottom <= el.closest('.results').getBoundingClientRect().bottom));
+  await button('Run').click();
+  await page.locator('.case-status strong').filter({ hasText: 'Wrong answer' }).waitFor();
+  assert.equal(await page.locator('.expected-value mark').innerText(), '0,1');
+  assert.equal(await page.locator('.actual-value mark').innerText(), '[]');
+  await capture('mismatch');
+  await button('More run options').click();
+  await button('Run all').click();
+  await page.getByText('0/2 passed').waitFor();
+  assert.equal(await button('Run all').isVisible(), false);
+  fixture.correct = true;
+  await page.locator('.monaco-editor .view-lines').first().click();
+  await page.keyboard.press('ControlOrMeta+Enter');
+  await page.locator('.case-status strong').filter({ hasText: 'Passed' }).waitFor();
+  await page.keyboard.press('ControlOrMeta+Shift+Enter');
+  await page.getByText('2/2 passed').waitFor();
+  assert.equal(await page.locator('.io-grid mark').count(), 0);
+  await button('Add or manage tests').click();
+  await button('Custom input').click();
+  await page.waitForSelector('#custom-input:focus');
+  await page.fill('#custom-input', '[[2,7,11,15],9]');
+  await button('Run').click();
+  await page.locator('.case-status strong').filter({ hasText: 'Completed' }).waitFor();
+  assert.equal(await page.locator('.expected-value, .io-grid mark').count(), 0);
+  await button('Interviewer').click();
+  await page.waitForSelector('#interviewer-pane');
+  await capture('interviewer');
+  const pane = page.locator('#interviewer-pane');
+  const width = (await pane.boundingBox()).width;
+  await page.locator('[role=separator][aria-controls=interviewer-pane]').press('ArrowLeft');
+  assert.ok((await pane.boundingBox()).width > width);
+  await button('Close interviewer pane').click();
+  await button('Testcase').click();
+  assert.equal(await page.inputValue('#custom-input'), '[[2,7,11,15],9]');
+});
+
+test('a phone can recover the runner and resume a saved JavaScript draft after Back', async (t) => {
+  const { page, url, fixture, button, capture } = await setup(t, { phone: true, ready: false });
+  await page.goto(url);
+  await page.click('#problem-two-sum');
+  await page.getByLabel('Language', { exact: true }).selectOption('javascript');
+  await button('Check runner').waitFor();
+  await page.waitForSelector('.monaco-editor');
+  assert.ok(await button('Run').isDisabled());
+  fixture.ready = true;
+  await page.evaluate(() => window.dispatchEvent(new Event('focus')));
+  await page.waitForSelector('.action-run:enabled');
+  assert.equal(fixture.runs, 0);
+  await capture('workspace-phone');
+  assert.ok(await button('Run').evaluate((el) => el.getBoundingClientRect().bottom < innerHeight));
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  await page.locator('.monaco-editor .view-lines').first().click();
+  await page.keyboard.insertText('resume_marker');
+  await page.goBack();
+  await page.waitForSelector('#progress-two-sum:visible');
+  await page.click('#continue-practice');
+  await page.locator('.view-lines').getByText(/resume_marker/).first().waitFor();
+  assert.equal(await page.getByLabel('Language', { exact: true }).inputValue(), 'javascript');
+  await button('Library').click();
+  await page.reload();
+  await page.click('#problem-pair-sum');
+  await page.waitForSelector('.monaco-editor');
+  assert.equal(await page.getByLabel('Language', { exact: true }).inputValue(), 'javascript');
+});
+
+test('browsing a project does not count and a failed test resumes the worked attempt', async (t) => {
+  const { page, url, fixture, button } = await setup(t, { ready: false });
+  await page.goto(url);
+  await page.click('#problem-duplicate-notifications');
+  await button('Check runner').waitFor();
+  assert.ok(await button('Run tests').isDisabled());
+  await button('Library').click();
+  await page.waitForSelector('#problem-duplicate-notifications');
+  assert.equal(await page.locator('#continue-practice').count(), 0);
+  await page.click('#problem-duplicate-notifications');
+  await button('Check runner').waitFor();
+  fixture.ready = true;
+  await button('Check runner').click();
+  await button('Run tests').click();
+  await page.locator('summary').filter({ hasText: 'Attempt 1' }).click();
+  await button('New attempt').click();
+  await page.locator('summary').filter({ hasText: 'Attempt 2' }).waitFor();
+  await button('Library').click();
+  await page.click('#continue-practice');
+  await page.locator('summary').filter({ hasText: 'Attempt 1' }).waitFor();
+  assert.equal(fixture.runs, 1);
+  await page.locator('summary').filter({ hasText: 'Attempt 1' }).click();
+  await page.getByRole('button', { name: /^Attempt 2/ }).click();
+  await page.waitForSelector('.monaco-editor');
+  await page.reload();
+  await page.locator('summary').filter({ hasText: 'Attempt 2' }).waitFor();
+  await page.locator('.view-lines').first().click();
+  await page.keyboard.insertText('unsaved_marker');
+  await page.waitForSelector('.dirty-dot');
+  page.once('dialog', (dialog) => dialog.dismiss());
+  await page.goBack();
+  await page.waitForURL(/#duplicate-notifications\/attempt\//);
+  await page.locator('.view-lines').getByText(/unsaved_marker/).first().waitFor();
+});
+
+test('manual import retains pasted text across formats and opens with zero approved cases', async (t) => {
+  const { page, url, button, capture } = await setup(t, { phone: true });
+  await page.goto(url);
+  await page.click('#library-import');
+  const statement = page.getByRole('textbox', { name: 'Problem statement' });
+  const format = page.locator('#import-problem-format');
+  assert.equal(await format.inputValue(), 'auto');
+  assert.ok(await button('Describe a problem').isDisabled());
+  assert.equal(await page.locator('#draft-heading').isVisible(), false);
+  const prompt = 'Return the number `seven`.\n\n```python\n  return 7\n```';
+  await statement.fill(prompt);
+  await format.selectOption('codebase');
+  await format.selectOption('function');
+  assert.equal(await statement.inputValue(), prompt);
+  await capture('import-phone');
+  await button('Start manual draft').click();
+  await page.getByLabel('Title', { exact: true }).fill('Lucky seven');
+  assert.ok(await page.locator('#draft-heading').isVisible());
+  assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth));
+  const details = page.locator('.import-details');
+  await details.locator('summary').click();
+  const topics = details.getByLabel(/Topics/);
+  await topics.fill('x'.repeat(60));
+  await details.locator('summary').click();
+  await button('Save & practice').click();
+  await topics.waitFor();
+  await topics.fill('Numbers');
+  await button('Save & practice').click();
+  await page.waitForSelector('.monaco-editor');
+  assert.equal(await page.locator('h1').innerText(), 'Lucky seven');
+  assert.ok(await button('Submit').isDisabled());
+  assert.ok(await page.locator('#custom-input').isVisible());
+  await button('Problem').click();
+  assert.equal(await page.locator('.problem-statement p code').innerText(), 'seven');
+  assert.equal(await page.locator('.problem-statement pre code').textContent(), '  return 7');
+});
+
+test('the page background is plain in both themes', async (t) => {
+  const { page, url } = await setup(t);
+  await page.goto(url);
+  await page.waitForSelector('#library-search');
+  const colors = new Set();
+  for (const colorScheme of ['light', 'dark']) {
+    await page.emulateMedia({ colorScheme });
+    const [root, body] = await page.evaluate(() =>
+      [document.documentElement, document.body].map((element) => {
+        const style = getComputedStyle(element);
+        return { image: style.backgroundImage, color: style.backgroundColor };
+      }));
+    assert.equal(root.image, 'none');
+    assert.equal(body.image, 'none');
+    colors.add(root.color);
+  }
+  assert.equal(colors.size, 2);
+});
+
+test('a file preview and generated cases require explicit approval before submitting', async (t) => {
+  const { page, url, button } = await setup(t, { importAgent: {
+    provider: 'Codex CLI',
+    async complete(instructions) {
+      if (instructions.startsWith('# Generate test cases')) return { cases: [{ input: '[4]', output: '8' }] };
+      return {
+        title: 'Double', statement: 'Double an integer.', inputFormat: 'One number.', outputFormat: 'Twice the number.',
+        difficulty: 'Easy', format: 'function', topics: [], constraints: [], examples: [{ input: '[2]', output: '4' }],
+        signature: { name: 'doubleIt', parameters: [{ name: 'x', type: 'int' }], returnType: 'int' },
+      };
+    },
+  } });
+  await page.goto(url + '/#import');
+  await button('Upload a file').click();
+  await page.getByLabel('Problem file').setInputFiles({
+    name: 'double.md', mimeType: 'text/markdown', buffer: Buffer.from('Double an integer.'),
+  });
+  await button('Preview draft').click();
+  await button('Save & practice').click();
+  await button('Add or manage tests').click();
+  await page.fill('#generate-count', '1');
+  await button('Generate test cases').click();
+  await page.getByRole('tab', { name: 'Case 2' }).waitFor();
+  await button('Dismiss generation status').click();
+  assert.ok(await button('Submit').isDisabled());
+  await button('Add or manage tests').click();
+  await button('Use examples for Submit').click();
+  await page.waitForSelector('.action-submit:enabled');
+  assert.equal(await page.locator('#case-options').isVisible(), false);
+});
+
+test('importing a project bundle opens the new local copy', async (t) => {
+  const { page, url, button } = await setup(t);
+  const bundle = await page.request.get(url + '/api/problems/duplicate-notifications/codebase/bundle');
+  assert.ok(bundle.ok());
+  await page.goto(url + '/#import');
+  await page.selectOption('#import-problem-format', 'codebase');
+  await button('Import a bundle').click();
+  await page.locator('input[name=bundle]').setInputFiles({
+    name: 'starter.json', mimeType: 'application/json', buffer: await bundle.body(),
+  });
+  await button('Import & practice').click();
+  await page.waitForSelector('.monaco-editor');
+  assert.match(page.url(), /#imported-.*\/attempt\//);
+});
+
+test('a failed save keeps the editor open on Back until the draft can be retried', async (t) => {
+  const { page, url, button } = await setup(t);
+  const draft = '**/api/problems/two-sum/draft?*';
+  await page.route(draft, (route) => route.fulfill({ status: 503, json: { message: 'Save failed' } }));
+  await page.goto(url);
+  await page.click('#problem-two-sum');
+  await page.locator('.view-lines').first().click();
+  await page.keyboard.insertText('keep_this_edit');
+  await page.goBack();
+  await button('Retry save').waitFor();
+  assert.match(page.url(), /#two-sum/);
+  await page.unroute(draft);
+  await button('Retry save').click();
+  await page.getByText('Draft saved').waitFor();
+  await page.goBack();
+  await page.click('#continue-practice');
+  await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
+});
+
+test('a Python-only question preserves a C++ preference and keeps long case lists navigable', async (t) => {
+  const { page, url, button } = await setup(t);
+  await page.goto(url);
+  const language = page.getByRole('combobox', { name: 'Language' });
+  await page.click('#problem-pair-sum');
+  await language.selectOption('cpp');
+  await page.waitForURL(/#pair-sum\/cpp$/);
+  await button('Library').click();
+  await page.reload();
+
+  // Simulate a legacy question whose workspace falls back to Python.
+  await page.route('**/api/problems/two-sum?*', async (route) => {
+    const response = await route.fetch({ url: url + '/api/problems/two-sum?language=python' });
+    const data = await response.json();
+    data.language = 'python';
+    data.problem.supportedLanguages = ['python'];
+    data.problem.examples = Array(100).fill(data.problem.examples[0]);
+    data.problem.caseCount = 100;
+    await route.fulfill({ json: data });
+  });
+  await page.click('#problem-two-sum');
+  await page.waitForURL(/#two-sum\/python$/);
+  assert.equal(await language.inputValue(), 'python');
+  await page.getByRole('tab', { name: 'Case 1', exact: true }).press('End');
+  await page.waitForSelector('#test-tab-99:focus');
+  await page.waitForFunction(() => {
+    const tab = document.querySelector('#test-tab-99');
+    return tab.getBoundingClientRect().right <= tab.parentElement.getBoundingClientRect().right + 1;
+  });
+  await button('Library').click();
+  await page.click('#problem-pair-sum');
+  assert.equal(await language.inputValue(), 'cpp');
+});
+
+test('interviewer settings stay compact and changing the model preserves the draft', async (t) => {
+  const { page, url, button, capture } = await setup(t);
+  await page.route('**/api/problems/two-sum/interview', (route) => route.fulfill({
+    json: { available: true, models: [{ id: 'sample', name: 'Sample' }], interview: null },
+  }));
+  await page.goto(url + '/#two-sum');
+  await button('Interviewer').click();
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.waitFor();
+  await capture('interviewer-ready');
+  await message.fill('Use a hash map');
+  const settings = page.getByText('Model settings', { exact: true });
+  const select = page.locator('.interview-model select');
+  assert.equal(await select.isVisible(), false);
+  await settings.click();
+  await select.selectOption(':custom');
+  assert.ok(await button('Send').isDisabled());
+  await page.getByLabel('Model ID', { exact: true }).fill('sample');
+  await settings.click();
+  await button('Close interviewer pane').click();
+  await button('Interviewer').click();
+  assert.equal(await message.inputValue(), 'Use a hash map');
+  assert.ok(await button('Send').isEnabled());
+  await settings.click();
+  assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'sample');
+});
+
+test('Test Result follows Run and Submit opens separate feedback alongside the editor', async (t) => {
+  const { page, url, button, fixture, capture } = await setup(t);
+  await page.goto(url + '/#two-sum');
+  await page.waitForSelector('.monaco-editor');
+  await button('Run').click();
+  await page.waitForSelector('.actual-value mark');
+  assert.equal(await button('Test Result').getAttribute('aria-pressed'), 'true');
+  await button('Testcase').click();
+  assert.equal(await page.locator('.actual-value').count(), 0);
+  await button('Test Result').click();
+  assert.equal(await page.locator('.actual-value pre').innerText(), '[]');
+  await button('Submit').click();
+  await page.waitForSelector('.submission-history .actual-value');
+  assert.equal(await button('Submissions').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.submission-verdict h2').innerText(), 'Wrong answer');
+  await capture('submission');
+  await button('Description').click();
+  await page.waitForSelector('.problem-statement');
+  fixture.correct = true;
+  await button('Submit').click();
+  await page.getByText('2 / 5 test cases passed').waitFor();
+  assert.equal(await page.locator('.submission-history .io-grid').count(), 0);
+  assert.ok(await page.locator('.monaco-editor').isVisible());
+});
+
+test('phone shows the selected output and opens the accepted submission from a collapsed brief', async (t) => {
+  const { page, url, button, fixture, capture } = await setup(t, { phone: true });
+  await page.goto(url + '/#two-sum');
+  await page.waitForSelector('.monaco-editor');
+  await button('Run').click();
+  await page.waitForSelector('.actual-value mark');
+  await capture('result-phone');
+  assert.ok(await page.locator('.actual-value pre').evaluate((el) =>
+    el.getBoundingClientRect().bottom <= el.closest('.results').getBoundingClientRect().bottom));
+  fixture.correct = true;
+  fixture.solve = (input) => {
+    const [nums, target] = JSON.parse(input);
+    for (const [i, value] of nums.entries()) {
+      const j = nums.indexOf(target - value, i + 1);
+      if (j >= 0) return [i, j];
+    }
+    return [];
+  };
+  await button('Submit').click();
+  await page.getByText('5 / 5 test cases passed').waitFor();
+  assert.equal(await page.locator('.submission-verdict h2').innerText(), 'Accepted');
+  assert.equal(await page.locator('.submission-history .io-grid').count(), 0);
+  await button('Close problem pane').click();
+  await button('Library').click();
+  await page.waitForSelector('#progress-two-sum:visible');
+  assert.equal(await page.locator('#progress-two-sum').innerText(), 'Solved');
+});

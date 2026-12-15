@@ -119,6 +119,7 @@ export interface ProblemSummary {
   companies: string[];
   topics: string[];
   progress: ProblemProgress;
+  resume?: { updatedAt: string; language?: Language; attemptId?: string; attemptNumber?: number };
   format: 'stdio' | 'function' | 'class' | 'codebase';
   aiAssisted?: boolean;
   supportedLanguages?: Language[];
@@ -161,6 +162,8 @@ export interface CodebaseTestRun {
 }
 
 export interface RunResult {
+  /** Set for a selected visible example. Custom input has no expected value. */
+  passed?: boolean;
   tests?: ProjectTestCaseResult[];
   status: RunStatus;
   stdout: string;
@@ -190,6 +193,8 @@ export interface Submission {
   createdAt: string;
   durationMs: number | null;
   diagnostics?: string;
+  /** Only the immediate submit response can include a failed public example. */
+  failedExample?: { example: Example; result: RunResult };
 }
 
 export interface ProblemWorkspace {
