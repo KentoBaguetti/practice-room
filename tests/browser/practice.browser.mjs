@@ -236,6 +236,54 @@ test('the collapsed Tests bar restores only the selected attempt’s last run or
   assert.equal(fixture.runs, 2);
 });
 
+test('project files protect the starter, unsaved tabs and existing paths', async (t) => {
+  const { page, url, button, capture } = await setup(t);
+  await page.goto(url);
+  await page.click('#problem-duplicate-notifications');
+  await page.waitForSelector('.monaco-editor .view-lines');
+  await button('Run tests').click();
+  await page.getByText('1/2 passed').waitFor();
+  await button('Collapse tests').click();
+  await page.locator('.view-lines').first().click();
+  await page.keyboard.insertText('keep_this_edit');
+  await page.waitForSelector('.dirty-dot');
+  await button('New file').click();
+  const path = page.getByLabel('File path');
+  await page.waitForSelector('.file-dialog input:focus');
+  await path.fill('../worker.py');
+  await path.press('Enter');
+  await page.getByRole('alert').filter({ hasText: 'relative path' }).waitFor();
+  await path.fill('notifications/worker.py');
+  await button('Create file').click();
+  await page.getByRole('alert').filter({ hasText: 'already exists' }).waitFor();
+  await path.fill('utils/helpers.py');
+  await path.press('Enter');
+  const remove = button('Delete utils/helpers.py');
+  await remove.waitFor();
+  await page.locator('.codebase-test-summary').filter({ hasText: 'edited' }).waitFor();
+  assert.equal(await button('Delete notifications/worker.py').count(), 0);
+  assert.equal(await button('Open utils/helpers.py').getAttribute('aria-current'), 'true');
+  await page.waitForSelector('.monaco-editor:focus-within');
+  assert.ok(await remove.evaluate((el) =>
+    el.getBoundingClientRect().bottom <= el.closest('nav').getBoundingClientRect().bottom));
+  await page.keyboard.insertText('temporary');
+  await remove.click();
+  await page.getByText(/Unsaved changes will be lost/).waitFor();
+  await capture('project-delete');
+  await button('Cancel').click();
+  await page.locator('.view-lines').getByText('temporary').waitFor();
+  await remove.click();
+  await button('Delete file').click();
+  await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
+  assert.equal(await button('Reopen file').count(), 0);
+  assert.equal(await button('Open utils/helpers.py').count(), 0);
+  await button('Save files').click();
+  await page.waitForSelector('.dirty-dot', { state: 'detached' });
+  await page.reload();
+  await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
+  assert.equal(await button('Open utils/helpers.py').count(), 0);
+});
+
 test('manual import retains pasted text across formats and opens with zero approved cases', async (t) => {
   const { page, url, button, capture } = await setup(t, { phone: true });
   await page.goto(url);

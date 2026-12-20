@@ -204,15 +204,15 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .problem-link:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 2px; }
 .empty { display: grid; justify-items: start; gap: .65rem; padding: 1.2rem 1rem; background: var(--surface); }
 .library-status { margin-bottom: .65rem; }
-:is(.delete-dialog, .company-dialog) {
+:is(.delete-dialog, .company-dialog, .file-dialog) {
   width: min(27rem, calc(100% - 2rem)); padding: 1.25rem; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-surface);
 }
-:is(.delete-dialog, .company-dialog)::backdrop { background: light-dark(rgb(24 32 57 / .55), rgb(4 8 16 / .72)); }
-:is(.delete-dialog, .company-dialog) h2 { overflow-wrap: anywhere; }
-:is(.delete-dialog, .company-dialog) p { margin-top: .45rem; }
-:is(.delete-dialog, .company-dialog) .actions { justify-content: flex-end; margin-top: 1rem; }
-.company-dialog label { display: grid; gap: .3rem; margin-top: .7rem; font-size: .9rem; }
+:is(.delete-dialog, .company-dialog, .file-dialog)::backdrop { background: light-dark(rgb(24 32 57 / .55), rgb(4 8 16 / .72)); }
+:is(.delete-dialog, .company-dialog, .file-dialog) h2 { overflow-wrap: anywhere; }
+:is(.delete-dialog, .company-dialog, .file-dialog) p { margin-top: .45rem; }
+:is(.delete-dialog, .company-dialog, .file-dialog) .actions { justify-content: flex-end; margin-top: 1rem; }
+:is(.company-dialog, .file-dialog) label { display: grid; gap: .3rem; margin-top: .7rem; font-size: .9rem; }
 .company-dialog textarea { width: 100%; }
 button.danger { background: #a42650; border-color: #a42650; color: #fff; }
 button.danger:hover:not(:disabled) { background: #81203e; }
@@ -590,12 +590,21 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 }
 .project-files {
   flex: 0 1 38%; min-height: 8.5rem; max-height: 40%; overflow: auto;
-  border-block-start: 1px solid var(--line); padding: .7rem .7rem .85rem;
+  border-block-start: 1px solid var(--line); padding: 0 .7rem .85rem; scroll-padding-top: 2.5rem;
   background: var(--paper); scrollbar-width: thin; scrollbar-color: var(--line) transparent;
 }
 .project-files-heading {
-  display: flex; align-items: baseline; justify-content: space-between; gap: .5rem; margin: 0 .4rem .35rem;
+  position: sticky; top: 0; z-index: 1; background: var(--paper);
+  display: flex; align-items: center; gap: .5rem; padding: .45rem 0 .2rem .4rem;
 }
+.project-file-row { display: flex; align-items: center; }
+.project-file-row .project-tree-row { min-width: 0; }
+button.project-file-action {
+  display: grid; place-items: center; flex: none; width: 1.8rem; height: 1.8rem; padding: 0;
+  margin-inline-start: auto; color: var(--quiet); font-size: 1.2rem; line-height: 1;
+}
+.project-file-row .project-file-action:is(:hover, :focus-visible) { color: var(--bad); }
+.file-dialog input { width: 100%; }
 .project-files h3 { margin: 0; font-size: .8rem; color: var(--quiet); }
 .project-file-count { font-size: .76rem; font-variant-numeric: tabular-nums; }
 .project-files .project-tree { list-style: none; margin: 0; padding: 0; }

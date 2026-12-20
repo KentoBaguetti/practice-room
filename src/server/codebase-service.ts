@@ -243,7 +243,10 @@ export function createCodebaseService(
 
   function saveFile(id: string, attemptId: string, path: unknown, source: unknown, createOnly = false) {
     const { root, project } = requireAttempt(id, attemptId);
-    if (typeof path !== 'string' || !isPortableStarterPath(path)) throw new NotFoundError('Project file not found.');
+    if (typeof path !== 'string' || !isPortableStarterPath(path)) {
+      if (createOnly) throw new ValidationError('Enter a relative path such as utils/helpers.py without hidden folders or parent directories.');
+      throw new NotFoundError('Project file not found.');
+    }
     if (!fitsText(source, MAX_CODEBASE_FILE_BYTES) || !isStarterText(source)) {
       throw new ValidationError('Save a UTF-8 text file up to 64 KiB without NUL bytes.');
     }
