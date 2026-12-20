@@ -182,7 +182,12 @@ test('edits an attempt file tree and persists project test history across restar
     for (let i = 0; i < 15; i++) {
       assert.equal((await app.inject({ method: 'DELETE', url: file('bulk/' + i + '.txt'), headers })).statusCode, 200);
     }
-    assert.equal((await save('new/helpers.py', 'pass\n')).statusCode, 200);
+    const createFile = (source: string) => app.inject({
+      method: 'PUT', url: file('new/helpers.py'), headers: { ...headers, 'if-none-match': '*' }, payload: { source },
+    });
+    assert.equal((await createFile('pass\n')).statusCode, 200);
+    assert.equal((await createFile('')).statusCode, 412);
+    assert.equal((await app.inject({ url: file('new/helpers.py'), headers })).json().source, 'pass\n');
     assert.deepEqual((await app.inject({ url: url + '/changes', headers })).json().changes,
       [{ path: 'new/helpers.py', status: 'added' }]);
     assert.equal((await save('NEW/other.py', 'pass')).statusCode, 409);

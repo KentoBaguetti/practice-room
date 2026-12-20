@@ -26,8 +26,8 @@ export function registerCodebaseRoutes(
     codebase.diff(id, attempt, query.path));
   app.get<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query }) =>
     codebase.readFile(id, attempt, query.path));
-  app.put<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query, body }) =>
-    codebase.saveFile(id, attempt, query.path, body?.source));
+  app.put<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query, body, headers }) =>
+    codebase.saveFile(id, attempt, query.path, body?.source, headers['if-none-match'] === '*'));
 
   app.delete<AttemptRoute>(endpoint + '/:attempt/file', async ({ params: { id, attempt }, query }) =>
     codebase.deleteFile(id, attempt, query.path));
