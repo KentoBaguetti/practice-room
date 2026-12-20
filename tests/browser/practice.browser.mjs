@@ -22,9 +22,11 @@ async function setup(t, { phone = false, ready = true, importAgent = null } = {}
       const answer = fixture.solve ? fixture.solve(input) : input.includes('11') ? [0, 1] : [1, 2];
       return { status: 'completed', returnValue: fixture.correct ? answer : [], stdout: '', stderr: '', durationMs: 1 };
     },
-    runProject: async () => {
+    runProject: async (_files, testId) => {
       fixture.runs++;
-      return { status: 'runtime_error', stdout: '', stderr: 'FAILED', durationMs: 1 };
+      const tests = testId ? [{ id: testId, status: 'passed' }]
+        : [{ id: 'test_one', status: 'passed' }, { id: 'test_two', status: 'failed' }];
+      return { status: testId ? 'completed' : 'runtime_error', tests, stdout: '', stderr: '', durationMs: 1 };
     },
   });
   const page = await browser.newPage({
@@ -207,6 +209,31 @@ test('browsing a project does not count and a failed test resumes the worked att
   await page.goBack();
   await page.waitForURL(/#duplicate-notifications\/attempt\//);
   await page.locator('.view-lines').getByText(/unsaved_marker/).first().waitFor();
+});
+
+test('the collapsed Tests bar restores only the selected attempt’s last run or rerun', async (t) => {
+  const { page, url, button, fixture, capture } = await setup(t);
+  await page.goto(url);
+  await page.click('#problem-duplicate-notifications');
+  await button('Run tests').click();
+  const summary = page.locator('.codebase-test-summary');
+  await summary.filter({ hasText: '1/2 passed' }).waitFor();
+  await page.reload();
+  await summary.filter({ hasText: 'Last run · 1/2 passed' }).waitFor();
+  await button('Expand tests').waitFor();
+  await page.waitForSelector('.monaco-editor .view-lines');
+  await capture('project-resumed');
+  await button('Expand tests').click();
+  await button('Rerun test_two').click();
+  await summary.filter({ hasText: 'Rerun · 1/1 passed' }).waitFor();
+  await page.reload();
+  await summary.filter({ hasText: 'Last rerun · 1/1 passed' }).waitFor();
+  await page.locator('.codebase-attempt-menu summary').click();
+  await button('New attempt').click();
+  await page.locator('.codebase-attempt-menu summary').filter({ hasText: 'Attempt 2' }).waitFor();
+  await page.waitForSelector('.monaco-editor');
+  assert.equal(await summary.count(), 0);
+  assert.equal(fixture.runs, 2);
 });
 
 test('manual import retains pasted text across formats and opens with zero approved cases', async (t) => {

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
+import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseTestRun, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
 import { useBeforeNavigate } from './navigation.ts';
 import { useRunner } from './use-runner.ts';
 import { api, errorText } from './api.ts';
@@ -112,11 +112,13 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   const [exporting, setExporting] = useState(false);
   const [savedRevision, setSavedRevision] = useState(0);
   const [helperActivity, setHelperActivity] = useState(0);
-  const [testResult, setTestResult] = useState<RunResult | null>(null);
+  const [liveResult, setLiveResult] = useState<RunResult | null>(null);
+  const [rerun, setRerun] = useState(false);
+  const [lastRun, setLastRun] = useState<CodebaseTestRun>();
   const [celebration, setCelebration] = useState<CelebrationCue | null>(null);
   const [testResultStale, setTestResultStale] = useState(false);
   const [showTests, setShowTests] = useState(false);
-  const [testCases, setTestCases] = useState<ProjectTestCaseResult[]>([]);
+  const [liveCases, setLiveCases] = useState<ProjectTestCaseResult[]>([]);
   const [changedPaths, setChangedPaths] = useState(new Set<string>());
   const attemptMenu = useRef<HTMLDetailsElement>(null);
   const autoStarted = useRef(false);
@@ -138,6 +140,10 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   const openPaths = [...docs.keys()];
   const active = selected ? docs.get(selected) : undefined;
   const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
+  // A saved run may predate changes on disk. Keep it separate from live reruns and assistant context.
+  const history = !liveResult && action !== 'run' ? lastRun : undefined;
+  const testResult = liveResult ?? history?.result;
+  const testCases = history ? history.result.tests ?? [] : liveCases;
   const passedTests = testCases.filter((item) => item.status === 'passed').length;
   const totalTests = testCases.length;
   const activeSideTab: 'helper' | 'interviewer' = problem.aiAssisted ? sideTab : 'interviewer';
@@ -145,7 +151,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   const sidePaneOnRight = sideBySide;
   const editorGroupHeight = showTests ? 310 : 200;
   const workbenchMinimum = editorMinimum + (sidePaneOpen && sidePaneOnRight ? helperMinimum + dividerSize : 0);
-  const formattedTestOutput = testResult ? formatProjectTestOutput(testResult, testResultStale) : undefined;
+  const formattedTestOutput = liveResult ? formatProjectTestOutput(liveResult, testResultStale) : undefined;
   const layoutStyle = {
     '--codebase-problem-min': problemMinimum + 'px',
     '--codebase-workbench-min': workbenchMinimum + 'px',
@@ -216,9 +222,16 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
     setFiles([]);
     setDocs(new Map());
     setClosedFiles([]);
-    setTestResult(null);
-    setTestCases([]);
+    setLiveResult(null);
+    setLiveCases([]);
+    setLastRun(undefined);
+    setRerun(false);
     setTestResultStale(false);
+    if (problem.canRunTests) {
+      api<{ runs: CodebaseTestRun[] }>(url + '/test-runs').then(({ runs }) => {
+        if (current) setLastRun(runs[0]);
+      }, () => { /* History is optional. The editor and new runs remain available. */ });
+    }
     setRevealLine(null);
     setSelected(null);
     setShowReview(false);
@@ -243,7 +256,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
     }
     void load();
     return () => { current = false; };
-  }, [attempt, attemptUrl]);
+  }, [attempt, attemptUrl, problem.canRunTests]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -337,9 +350,8 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
     setIssue('');
     if (next === 'run') {
       setShowTests(true);
-      setTestResult(null);
-      if (!testId || dirty || testResultStale) setTestCases([]);
-      setTestResultStale(false);
+      setLiveResult(null);
+      if (!testId || dirty || testResultStale) setLiveCases([]);
     }
     try {
       for (const [path, document] of docs) {
@@ -355,9 +367,11 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
           method: 'POST', ...(testId && { body: JSON.stringify({ testId }) }),
         });
         if (result.status === 'runner_error') void checkRunner();
-        setTestResult(result);
+        setTestResultStale(false);
+        setRerun(Boolean(testId));
+        setLiveResult(result);
         if (!testId) {
-          setTestCases(result.tests ?? []);
+          setLiveCases(result.tests ?? []);
           if (projectTestsCleared(result)) {
             const total = result.tests?.length ?? 0;
             setCelebration({ key: Date.now(), passed: total, total });
@@ -365,7 +379,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
         }
         else {
           const rerun = result.tests ?? [];
-          if (rerun.length) setTestCases((current) =>
+          if (rerun.length) setLiveCases((current) =>
             [...new Map([...current, ...rerun].map((item) => [item.id, item])).values()]);
         }
       }
@@ -379,7 +393,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   }
 
   function editFile(path: string, source: string) {
-    if (testResult) setTestResultStale(true);
+    setTestResultStale(true);
     setDocs((current) => {
       const document = current.get(path);
       return document ? new Map(current).set(path, { ...document, source }) : current;
@@ -536,7 +550,9 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
               <div className="codebase-test-toolbar">
                 <div className="codebase-test-toolbar-left">
                   <strong>Tests</strong>
-                  {testResult && (testResult.status !== 'runner_error' || runner?.ready) && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
+                  {testResult && (history || testResult.status !== 'runner_error' || runner?.ready) && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
+                    {history && <span className="quiet">{history.testId ? 'Last rerun' : 'Last run'} · </span>}
+                    {liveResult && rerun && <span className="quiet">Rerun · </span>}
                     {totalTests > 0 ? `${passedTests}/${totalTests} passed` : testLabels[testResult.status]}
                     {testResultStale && <span className="quiet"> · edited</span>}
                   </span>}
@@ -551,11 +567,11 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
                   </li>)}
                 </ul>}
                 {testResult ? <>
-                  {testResult.status !== 'runner_error' && <div className="result-bar">
+                  {(history || testResult.status !== 'runner_error') && <div className="result-bar">
                     <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
                     <span className="quiet">{testResult.durationMs} ms{testResultStale ? ' · Edited since run' : ''}</span>
                   </div>}
-                  {testResult.message && (testResult.status !== 'runner_error' || runner?.ready) && <p>{testResult.message}</p>}
+                  {testResult.message && (history || testResult.status !== 'runner_error' || runner?.ready) && <p>{testResult.message}</p>}
                   {testCases.length > 0 && <ul className="codebase-case-results">
                     {testCases.map((item) => <li key={item.id}>
                       <div className="codebase-case-heading">
