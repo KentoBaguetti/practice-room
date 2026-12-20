@@ -10,6 +10,7 @@ import { projectTestsCleared } from './celebration.ts';
 import { CodebaseReview } from './codebase-review.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { ProblemStatement } from './problem-statement.tsx';
+import { ChevronDown, RunIcon } from './workspace-icons.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { formatProjectTestOutput } from './test-output.ts';
 
@@ -420,7 +421,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
               event.currentTarget.open = false;
               event.currentTarget.querySelector('summary')?.focus();
             }}>
-            <summary>Attempt {attempts.length - attempts.findIndex(({ id }) => id === attempt.id)}</summary>
+            <summary>Attempt {attempts.length - attempts.findIndex(({ id }) => id === attempt.id)} <ChevronDown /></summary>
             <div className="codebase-attempt-options">
               {attempts.map((item, index) => <button key={item.id} type="button" className="plain"
                 aria-current={item.id === attempt.id || undefined} disabled={loading || action !== null || item.id === attempt.id}
@@ -511,9 +512,9 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
                     else if (dirty) void saveOrRun('review');
                     else setShowReview(true);
                   }}>{showReview ? 'Code' : dirty ? 'Save & diff' : 'Diff'}</button>
-                  {problem.canRunTests && <button className="primary" title="Run tests (⌘/Ctrl + Enter)"
+                  {problem.canRunTests && <button className="code-action action-run" title="Run tests (⌘/Ctrl + Enter)"
                     disabled={!runner?.ready || loading || action !== null || !files.length}
-                    onClick={() => saveOrRun('run')}>Run tests</button>}
+                    onClick={() => saveOrRun('run')}><RunIcon />Run tests</button>}
                 </div>
               </div>
               {showReview && attemptUrl && selected ? <CodebaseReview key={JSON.stringify([attemptUrl, selected, savedRevision])}

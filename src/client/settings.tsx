@@ -16,6 +16,7 @@ function formatBytes(bytes: number) {
 }
 
 export function SettingsScreen() {
+  const [theme, setTheme] = useState(() => document.documentElement.dataset.theme ?? 'system');
   const [settings, setSettings] = useState<LibrarySettings>();
   const [issue, setIssue] = useState('');
   const [attempt, setAttempt] = useState(0);
@@ -33,22 +34,23 @@ export function SettingsScreen() {
   return (
     <main className="settings page-width">
       <div className="page-heading"><h1>Settings</h1></div>
-      <label className="theme-control">Theme
-        <select defaultValue={document.documentElement.dataset.theme ?? 'system'} onChange={(event) => {
-          const theme = event.target.value;
-          if (theme === 'system' || theme === 'light' || theme === 'dark') saveTheme(theme);
-        }}>
-          <option value="system">System</option>
-          <option value="light">Light</option>
-          <option value="dark">Dark</option>
-        </select>
-      </label>
-      {issue ? (
-        <p className="notice" role="alert">{issue}
-          <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button>
-        </p>
-      ) : !settings || !problems ? <p role="status">Loading settings…</p> : (
-        <div className="settings-grid">
+      <div className="settings-grid">
+        <section className="settings-card theme-control" aria-labelledby="appearance-heading">
+          <h2 id="appearance-heading">Appearance</h2>
+          <div className="segmented" role="group" aria-label="Theme">
+            {(['system', 'light', 'dark'] as const).map((value) => (
+              <button type="button" key={value} aria-pressed={theme === value} onClick={() => {
+                saveTheme(value);
+                setTheme(value);
+              }}>{value[0].toUpperCase() + value.slice(1)}</button>
+            ))}
+          </div>
+        </section>
+        {issue ? (
+          <p className="notice" role="alert">{issue}
+            <button onClick={() => { setIssue(''); setAttempt(attempt + 1); }}>Try again</button>
+          </p>
+        ) : !settings || !problems ? <p className="settings-card" role="status">Loading settings…</p> : <>
           <section className="settings-card" aria-labelledby="library-count-heading">
             <h2 id="library-count-heading">Problem library</h2>
             <dl>
@@ -72,8 +74,8 @@ export function SettingsScreen() {
               <p className="quiet">File sizes in the Practice Room data folder.</p>
             </> : <p className="quiet">Storage usage is unavailable.</p>}
           </section>
-        </div>
-      )}
+        </>}
+      </div>
     </main>
   );
 }

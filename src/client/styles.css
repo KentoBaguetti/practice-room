@@ -95,8 +95,7 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .app-nav button.plain:hover { color: var(--chrome-ink); background: var(--chrome-control); }
 .app-nav button[aria-current="page"] { color: var(--chrome-accent); background: var(--chrome-selected); }
 .app-bar-tools { display: flex; align-items: center; gap: .5rem; margin-inline-start: auto; }
-.theme-control { display: flex; align-items: center; gap: .65rem; font-weight: 600; margin-bottom: 1rem; }
-.theme-control select { font-weight: 450; }
+.theme-control { display: flex; align-items: center; justify-content: space-between; gap: .65rem; }
 .practice-timer { position: relative; }
 .practice-timer-trigger {
   display: inline-flex; align-items: center; gap: .35rem; color: var(--chrome-quiet);
@@ -197,7 +196,7 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .difficulty-badge[data-level="easy"] { color: var(--good); }
 .difficulty-badge[data-level="medium"] { color: light-dark(#594181, #c9b8f2); }
 .difficulty-badge[data-level="hard"] { color: var(--bad); }
-.progress-badge { color: var(--quiet); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .14rem .36rem; }
+.progress-badge { color: var(--quiet); background: var(--paper); border: 1px solid var(--line); border-radius: 6px; padding: .14rem var(--progress-padding); }
 .progress-badge[data-state="draft"] { color: var(--accent); background: var(--tint); }
 .progress-badge[data-state="attempted"] { color: light-dark(#594181, #c9b8f2); background: light-dark(#eeebf6, #352d49); }
 .progress-badge[data-state="solved"] { color: var(--good); background: light-dark(#e7f5ee, #183a31); }
@@ -231,8 +230,9 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .prompt, .results { background: var(--surface); min-width: 0; scrollbar-width: thin; scrollbar-color: var(--line) transparent; }
 .prompt { min-height: 0; padding: 1.1rem; overflow: auto; }
 .prompt h2 { margin-bottom: .42rem; }
-.prompt h3 { margin: 1.15rem 0 .35rem; font-size: .87rem; letter-spacing: -.01em; }
+.prompt h3, .description > h2 { margin: 1.15rem 0 .35rem; font-size: .87rem; letter-spacing: -.01em; }
 .prompt :is(p, ul) { font-size: .93rem; line-height: 1.65; overflow-wrap: anywhere; }
+.description :is(p, li), .codebase-problem-brief :is(p, li) { text-wrap: pretty; }
 .prompt ul { padding-left: 1.15rem; }
 .prompt li + li { margin-top: .3rem; }
 .prompt li::marker { color: var(--quiet); }
@@ -457,7 +457,6 @@ button.danger:hover:not(:disabled) { background: #81203e; }
 .import-controls .import-format select { width: auto; max-width: 100%; margin: 0; }
 .import-controls > .segmented { display: grid; grid-template-columns: repeat(3, 1fr); background: var(--recessed); padding: .22rem; }
 .import-controls > .segmented button { padding-inline: .25rem; }
-.import-controls > .segmented button[aria-pressed="true"] { background: var(--surface); border-color: var(--line); color: var(--ink); }
 .import-panel:first-child .import-controls textarea {
   background: var(--surface); padding: .85rem; min-height: 12rem; line-height: 1.65; font-size: .95rem;
 }
@@ -541,6 +540,8 @@ button.danger:hover:not(:disabled) { background: #81203e; }
   cursor: pointer; border: 1px solid var(--line); border-radius: var(--radius-control);
   padding: .3rem .58rem; background: var(--paper); color: var(--ink);
 }
+.codebase-attempt-menu > summary { display: flex; align-items: center; gap: .45rem; list-style: none; }
+.codebase-attempt-menu > summary::-webkit-details-marker { display: none; }
 .codebase-attempt-options {
   position: absolute; z-index: 5; inset-inline-end: 0; inset-block-start: calc(100% + .3rem);
   min-width: max-content; display: grid; max-height: min(50vh, 18rem); overflow-y: auto;

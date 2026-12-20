@@ -38,6 +38,8 @@
 .library-continue:hover strong { text-decoration: underline; text-underline-offset: 2px; }
 .library-exhausted { flex-wrap: wrap; color: var(--quiet); }
 .library-exhausted .plain { padding: 0; }
+.library-index { --progress-padding: .36rem; }
+.progress-heading { padding-inline-start: calc(var(--progress-padding) + 1px); }
 .library .problem-link { text-decoration: none; }
 .library .problem-link::after { position: absolute; inset: 0; content: ""; }
 .library .record-menu[open] { z-index: 1; }

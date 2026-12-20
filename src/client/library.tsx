@@ -373,7 +373,7 @@ export function Library({ open, startImport, onSettings, view }: {
                   <span>{hasFilters ? 'All matching problems are solved.' : 'All problems solved. Pick one to practice again.'}</span>
                   {hasFilters && <button className="plain" onClick={reset}>Show all problems</button>}
                 </div>}
-                <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span>{showProgress && <span>Progress</span>}</div>
+                <div className="record record-heading" aria-hidden="true"><span>Problem</span><span>Topics</span>{showProgress && <span className="progress-heading">Progress</span>}</div>
                 {filtered.map((problem) => (
                   <div className="record" key={problem.id}>
                     <div className="record-name">

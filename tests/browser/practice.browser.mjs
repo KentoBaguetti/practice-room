@@ -100,6 +100,10 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await page.goto(url + '/#two-sum/python');
   await page.waitForSelector('.monaco-editor');
   await capture('workspace');
+  assert.deepEqual(await page.locator('.description > h2').allTextContents(), ['Function', 'Returns', 'Constraints']);
+  const drawerHeight = () => page.locator('#workspace-results').evaluate((pane) =>
+    pane.clientHeight / pane.parentElement.clientHeight);
+  assert.ok(await drawerHeight() <= 0.31);
   assert.match(await page.locator('.editor-language').innerText(), /solution.py/);
   assert.ok(await page.locator('.editor-language .save-state').isVisible());
   const output = page.locator('.io-grid pre').nth(1);
@@ -109,6 +113,7 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await page.locator('.case-status strong').filter({ hasText: 'Wrong answer' }).waitFor();
   assert.equal(await page.locator('.expected-value mark').innerText(), '0,1');
   assert.equal(await page.locator('.actual-value mark').innerText(), '[]');
+  assert.ok(await drawerHeight() > 0.4);
   await capture('mismatch');
   await button('More run options').click();
   await button('Run all').click();
@@ -239,6 +244,24 @@ test('manual import retains pasted text across formats and opens with zero appro
   await button('Problem').click();
   assert.equal(await page.locator('.problem-statement p code').innerText(), 'seven');
   assert.equal(await page.locator('.problem-statement pre code').textContent(), '  return 7');
+});
+
+test('Appearance applies the selected theme immediately and remembers it across reloads', async (t) => {
+  const { page, url, button, capture } = await setup(t);
+  await page.goto(url);
+  await button('Settings').click();
+  await page.getByRole('heading', { name: 'Appearance' }).waitFor();
+  assert.equal(await button('System').getAttribute('aria-pressed'), 'true');
+  for (const name of ['Light', 'Dark', 'System']) {
+    await button(name).click();
+    const expected = name === 'System' ? null : name.toLowerCase();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), expected);
+    await page.reload();
+    await page.getByRole('heading', { name: 'Problem library' }).waitFor();
+    assert.equal(await button(name).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('html').getAttribute('data-theme'), expected);
+    await capture('appearance-' + name);
+  }
 });
 
 test('the page background is plain in both themes', async (t) => {
