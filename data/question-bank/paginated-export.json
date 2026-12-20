@@ -1,0 +1,28 @@
+{
+  "version": 1,
+  "id": "paginated-export",
+  "companies": [],
+  "problem": {
+    "id": "paginated-export",
+    "title": "Fix Missing Records in a Paginated Export",
+    "difficulty": "Medium",
+    "topics": ["Python", "Debugging", "Pagination", "Testing"],
+    "statement": "A filtered activity export sometimes drops records after an empty page. A stale cursor can also make the export fetch the same page forever. Fix collect_records in exports/collector.py so it follows the cursor through empty pages and stops before requesting any cursor twice.",
+    "inputFormat": "Call fetch_page(None) for the first Page. Each Page contains records and a next_cursor, which is either an opaque string or None.",
+    "outputFormat": "Return a flat list of all records in page order, preserving duplicates. On a repeated cursor, return the records collected so far, including those on the page that reported the repeat.",
+    "constraints": [
+      "Only None marks the end of the feed. An empty string is a valid cursor.",
+      "Do not modify pages or suppress errors from fetch_page.",
+      "Use the injected fetch_page callable. No network access is needed."
+    ],
+    "examples": [],
+    "hidden": [],
+    "starters": {},
+    "starterProject": {
+      "directory": "paginated-export",
+      "revision": "v1",
+      "entryFile": "exports/collector.py",
+      "testFramework": "python-unittest"
+    }
+  }
+}
