@@ -1,0 +1,29 @@
+{
+  "version": 1,
+  "id": "retry-backoff",
+  "companies": [],
+  "problem": {
+    "id": "retry-backoff",
+    "title": "Add Retry Backoff",
+    "difficulty": "Medium",
+    "topics": ["Python", "Feature development", "Testing", "Retries"],
+    "statement": "The upload client gives up after one temporary failure. Extend upload in uploads/client.py to retry TemporaryError with capped exponential backoff. Return immediately on success and propagate all other exceptions without retrying.",
+    "inputFormat": "upload(send, *, sleep, max_attempts=3, base_delay=1, max_delay=8) takes a zero-argument send function and a sleep function that accepts seconds.",
+    "outputFormat": "Return the first successful result, even if it is falsy. If all attempts fail, re-raise the last exception without sleeping again.",
+    "constraints": [
+      "max_attempts includes the initial call and is at least 1. Both delays are nonnegative integers.",
+      "Before retry number r, starting at 1, call sleep once with min(max_delay, base_delay * 2 ** (r - 1)).",
+      "Only retry TemporaryError raised by send. Use the supplied sleep function and never wait in real time."
+    ],
+    "examples": [],
+    "hidden": [],
+    "starters": {},
+    "starterProject": {
+      "directory": "retry-backoff",
+      "revision": "v1",
+      "entryFile": "uploads/client.py",
+      "aiAssisted": true,
+      "testFramework": "python-unittest"
+    }
+  }
+}

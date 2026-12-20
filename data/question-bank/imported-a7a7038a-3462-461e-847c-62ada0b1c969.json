@@ -18,9 +18,34 @@
       "The stock of any book never exceeds 1000000000.",
       "At most 100000 method calls are made."
     ],
-    "examples": [],
-    "testCases": [],
-    "hidden": [],
+    "examples": [
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addStock\",\"args\":[42,3]},{\"method\":\"sell\",\"args\":[42,2]},{\"method\":\"getStock\",\"args\":[42]}]}",
+        "output": "[null,1,1]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"getStock\",\"args\":[7]},{\"method\":\"addStock\",\"args\":[7,2]},{\"method\":\"sell\",\"args\":[7,3]},{\"method\":\"getStock\",\"args\":[7]}]}",
+        "output": "[0,null,0,2]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addStock\",\"args\":[1,2]},{\"method\":\"addStock\",\"args\":[1,1]},{\"method\":\"sell\",\"args\":[1,3]},{\"method\":\"getStock\",\"args\":[1]}]}",
+        "output": "[null,null,1,0]"
+      }
+    ],
+    "hidden": [
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addStock\",\"args\":[9,2]},{\"method\":\"addStock\",\"args\":[1,3]},{\"method\":\"sell\",\"args\":[1,1]},{\"method\":\"getStock\",\"args\":[9]},{\"method\":\"getStock\",\"args\":[1]}]}",
+        "output": "[null,null,1,2,2]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"sell\",\"args\":[8,1]},{\"method\":\"addStock\",\"args\":[8,4]},{\"method\":\"sell\",\"args\":[8,5]},{\"method\":\"sell\",\"args\":[8,4]},{\"method\":\"getStock\",\"args\":[8]},{\"method\":\"sell\",\"args\":[8,1]}]}",
+        "output": "[0,null,0,1,0,0]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addStock\",\"args\":[1000000000,1000000]},{\"method\":\"addStock\",\"args\":[1000000000,1]},{\"method\":\"getStock\",\"args\":[1000000000]}]}",
+        "output": "[null,null,1000001]"
+      }
+    ],
     "classSignature": {
       "name": "Bookstore",
       "constructorParameters": [],

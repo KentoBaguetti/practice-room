@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "id": "kth-largest",
+  "companies": [],
+  "problem": {
+    "id": "kth-largest",
+    "title": "Kth Largest Element in an Array",
+    "statement": "Return the value at position k if the array were sorted from largest to smallest. Count repeated values separately. In [4, 4, 1], the second largest value is 4. Try to avoid sorting the entire input.",
+    "inputFormat": "An integer array nums and a one-based rank k.",
+    "outputFormat": "Return the value at that rank.",
+    "difficulty": "Medium",
+    "topics": [
+      "Arrays",
+      "Heap",
+      "Selection"
+    ],
+    "constraints": [
+      "1 <= k <= nums.length <= 100000",
+      "-1000000000 <= nums[i] <= 1000000000"
+    ],
+    "examples": [
+      {
+        "input": "[[3,2,1,5,6,4],2]",
+        "output": "5"
+      },
+      {
+        "input": "[[4,4,1],2]",
+        "output": "4"
+      },
+      {
+        "input": "[[-5,-2,-3],1]",
+        "output": "-2"
+      }
+    ],
+    "hidden": [
+      {
+        "input": "[[9],1]",
+        "output": "9"
+      },
+      {
+        "input": "[[2,2,2,2],4]",
+        "output": "2"
+      },
+      {
+        "input": "[[1,-2,0,8],4]",
+        "output": "-2"
+      },
+      {
+        "input": "[[0,1,0,2,1,-1],4]",
+        "output": "0"
+      },
+      {
+        "input": "[[-1000000000,1000000000],1]",
+        "output": "1000000000"
+      }
+    ],
+    "signature": {
+      "names": {
+        "python": "findKthLargest",
+        "javascript": "findKthLargest",
+        "cpp": "findKthLargest"
+      },
+      "parameters": [
+        {
+          "name": "nums",
+          "type": "int[]"
+        },
+        {
+          "name": "k",
+          "type": "int"
+        }
+      ],
+      "returnType": "int",
+      "style": "solution"
+    },
+    "starters": {
+      "python": "class Solution:\n    def findKthLargest(self, nums: list[int], k: int) -> int:\n        return 0\n",
+      "javascript": "class Solution {\n  /**\n   * @param {number[]} nums\n   * @param {number} k\n   * @returns {number}\n   */\n  findKthLargest(nums, k) {\n    return 0;\n  }\n}\n",
+      "cpp": "#include <vector>\n\nclass Solution {\npublic:\n    int findKthLargest(const std::vector<int>& nums, int k) {\n        return {};\n    }\n};\n"
+    }
+  }
+}

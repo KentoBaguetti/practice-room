@@ -1,0 +1,74 @@
+{
+  "version": 1,
+  "id": "subsets",
+  "companies": [],
+  "problem": {
+    "id": "subsets",
+    "title": "Subsets",
+    "statement": "Generate every subset of a set of distinct integers, including the empty set and the full set. Use each number at most once. The input order should not affect the result.",
+    "inputFormat": "An array nums of distinct integers.",
+    "outputFormat": "Sort each subset in increasing order. Return all subsets in numeric lexicographic order. A prefix comes first, so [] precedes [1], and [1] precedes [1, 2].",
+    "difficulty": "Medium",
+    "topics": [
+      "Backtracking",
+      "Arrays",
+      "Bit manipulation"
+    ],
+    "constraints": [
+      "0 <= nums.length <= 8",
+      "-100 <= nums[i] <= 100"
+    ],
+    "examples": [
+      {
+        "input": "[[2,1]]",
+        "output": "[[],[1],[1,2],[2]]"
+      },
+      {
+        "input": "[[]]",
+        "output": "[[]]"
+      },
+      {
+        "input": "[[-1]]",
+        "output": "[[],[-1]]"
+      }
+    ],
+    "hidden": [
+      {
+        "input": "[[3,1,2]]",
+        "output": "[[],[1],[1,2],[1,2,3],[1,3],[2],[2,3],[3]]"
+      },
+      {
+        "input": "[[10,2]]",
+        "output": "[[],[2],[2,10],[10]]"
+      },
+      {
+        "input": "[[0,-2,1]]",
+        "output": "[[],[-2],[-2,0],[-2,0,1],[-2,1],[0],[0,1],[1]]"
+      },
+      {
+        "input": "[[-2,-10]]",
+        "output": "[[],[-10],[-10,-2],[-2]]"
+      }
+    ],
+    "signature": {
+      "names": {
+        "python": "subsets",
+        "javascript": "subsets",
+        "cpp": "subsets"
+      },
+      "parameters": [
+        {
+          "name": "nums",
+          "type": "int[]"
+        }
+      ],
+      "returnType": "int[][]",
+      "style": "solution"
+    },
+    "starters": {
+      "python": "class Solution:\n    def subsets(self, nums: list[int]) -> list[list[int]]:\n        return []\n",
+      "javascript": "class Solution {\n  /**\n   * @param {number[]} nums\n   * @returns {number[][]}\n   */\n  subsets(nums) {\n    return [];\n  }\n}\n",
+      "cpp": "#include <vector>\n\nclass Solution {\npublic:\n    std::vector<std::vector<int>> subsets(const std::vector<int>& nums) {\n        return {};\n    }\n};\n"
+    }
+  }
+}

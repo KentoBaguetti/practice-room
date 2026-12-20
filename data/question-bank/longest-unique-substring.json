@@ -1,0 +1,82 @@
+{
+  "version": 1,
+  "id": "longest-unique-substring",
+  "companies": [],
+  "problem": {
+    "id": "longest-unique-substring",
+    "title": "Longest Substring Without Repeating Characters",
+    "statement": "Find the length of the longest contiguous substring in which every character occurs at most once. In \"abba\", both \"ab\" and \"ba\" qualify, but \"abb\" repeats b.",
+    "inputFormat": "A string s of printable ASCII characters. Spaces and punctuation count, and case matters.",
+    "outputFormat": "Return the maximum length, or 0 for an empty string.",
+    "difficulty": "Medium",
+    "topics": [
+      "Strings",
+      "Sliding window",
+      "Hash maps"
+    ],
+    "constraints": [
+      "0 <= s.length <= 100000",
+      "Aim for O(n) time."
+    ],
+    "examples": [
+      {
+        "input": "[\"abcabcbb\"]",
+        "output": "3"
+      },
+      {
+        "input": "[\"abba\"]",
+        "output": "2"
+      },
+      {
+        "input": "[\"\"]",
+        "output": "0"
+      }
+    ],
+    "hidden": [
+      {
+        "input": "[\"bbbbb\"]",
+        "output": "1"
+      },
+      {
+        "input": "[\"dvdf\"]",
+        "output": "3"
+      },
+      {
+        "input": "[\"pwwkew\"]",
+        "output": "3"
+      },
+      {
+        "input": "[\"a A!a\"]",
+        "output": "4"
+      },
+      {
+        "input": "[\"tmmzuxt\"]",
+        "output": "5"
+      },
+      {
+        "input": "[\"12345\"]",
+        "output": "5"
+      }
+    ],
+    "signature": {
+      "names": {
+        "python": "lengthOfLongestSubstring",
+        "javascript": "lengthOfLongestSubstring",
+        "cpp": "lengthOfLongestSubstring"
+      },
+      "parameters": [
+        {
+          "name": "s",
+          "type": "string"
+        }
+      ],
+      "returnType": "int",
+      "style": "solution"
+    },
+    "starters": {
+      "python": "class Solution:\n    def lengthOfLongestSubstring(self, s: str) -> int:\n        return 0\n",
+      "javascript": "class Solution {\n  /**\n   * @param {string} s\n   * @returns {number}\n   */\n  lengthOfLongestSubstring(s) {\n    return 0;\n  }\n}\n",
+      "cpp": "#include <string>\n\nclass Solution {\npublic:\n    int lengthOfLongestSubstring(const std::string& s) {\n        return {};\n    }\n};\n"
+    }
+  }
+}

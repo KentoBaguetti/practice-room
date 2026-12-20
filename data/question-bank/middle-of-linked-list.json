@@ -1,0 +1,73 @@
+{
+  "version": 1,
+  "id": "middle-of-linked-list",
+  "companies": [],
+  "problem": {
+    "id": "middle-of-linked-list",
+    "title": "Middle of a Linked List",
+    "statement": "Find the middle of a singly linked list in one pass using O(1) extra space. If the list has two middle nodes, choose the second. For 4 → 7 → 9 → 1, return 9.",
+    "inputFormat": "The head of a nonempty, acyclic list. Each node has val and next. Examples show node values in list order.",
+    "outputFormat": "Return the integer value stored in the middle node.",
+    "difficulty": "Easy",
+    "topics": [
+      "Linked lists",
+      "Two pointers"
+    ],
+    "constraints": [
+      "1 <= number of nodes <= 100000",
+      "-1000000000 <= node.val <= 1000000000"
+    ],
+    "examples": [
+      {
+        "input": "[[1,2,3,4,5]]",
+        "output": "3"
+      },
+      {
+        "input": "[[4,7,9,1]]",
+        "output": "9"
+      },
+      {
+        "input": "[[12]]",
+        "output": "12"
+      }
+    ],
+    "hidden": [
+      {
+        "input": "[[1,-1]]",
+        "output": "-1"
+      },
+      {
+        "input": "[[7,0,7]]",
+        "output": "0"
+      },
+      {
+        "input": "[[1,2,2,3,4,5]]",
+        "output": "3"
+      },
+      {
+        "input": "[[-8,4,1,-9,2,0,3]]",
+        "output": "-9"
+      }
+    ],
+    "signature": {
+      "names": {
+        "python": "middleValue",
+        "javascript": "middleValue",
+        "cpp": "middleValue"
+      },
+      "parameters": [
+        {
+          "name": "head",
+          "type": "ListNode"
+        }
+      ],
+      "returnType": "int",
+      "style": "solution"
+    },
+    "starters": {
+      "python": "# Practice Room provides this type.\n# class ListNode:\n#     def __init__(self, val=0, next=None):\n#         self.val = val\n#         self.next = next\n\nclass Solution:\n    def middleValue(self, head: ListNode | None) -> int:\n        return 0\n",
+      "javascript": "/**\n * Practice Room provides this type.\n * class ListNode {\n *   constructor(val = 0, next = null) {\n *     this.val = val;\n *     this.next = next;\n *   }\n * }\n */\n\nclass Solution {\n  /**\n   * @param {ListNode | null} head\n   * @returns {number}\n   */\n  middleValue(head) {\n    return 0;\n  }\n}\n",
+      "cpp": "/**\n * Practice Room provides this type.\n * struct ListNode {\n *     int val;\n *     ListNode* next;\n *     ListNode(int val = 0, ListNode* next = nullptr) : val(val), next(next) {}\n * };\n */\n\nclass Solution {\npublic:\n    int middleValue(ListNode* head) {\n        return {};\n    }\n};\n"
+    }
+  }
+}
