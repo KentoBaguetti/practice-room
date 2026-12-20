@@ -41,8 +41,16 @@
         "output": "[null,null,1,1000001,1,1]"
       }
     ],
-    "testCases": [],
-    "hidden": [],
+    "hidden": [
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addItem\",\"args\":[\"tea\",3]},{\"method\":\"sellItem\",\"args\":[\"tea\",4]},{\"method\":\"sellItem\",\"args\":[\"tea\",3]},{\"method\":\"getQuantity\",\"args\":[\"tea\"]}]}",
+        "output": "[null,0,1,0]"
+      },
+      {
+        "input": "{\"constructorArgs\":[],\"calls\":[{\"method\":\"addItem\",\"args\":[\"a\",1]},{\"method\":\"addItem\",\"args\":[\"A\",2]},{\"method\":\"sellItem\",\"args\":[\"a\",1]},{\"method\":\"getQuantity\",\"args\":[\"A\"]},{\"method\":\"getQuantity\",\"args\":[\"a\"]}]}",
+        "output": "[null,null,1,2,0]"
+      }
+    ],
     "classSignature": {
       "name": "GroceryStore",
       "constructorParameters": [],

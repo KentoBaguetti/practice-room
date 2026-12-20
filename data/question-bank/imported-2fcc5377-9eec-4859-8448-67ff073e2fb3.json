@@ -40,8 +40,20 @@
         "output": "true"
       }
     ],
-    "testCases": [],
-    "hidden": [],
+    "hidden": [
+      {
+        "input": "[\"a,ba\"]",
+        "output": "false"
+      },
+      {
+        "input": "[\"A! !A\"]",
+        "output": "true"
+      },
+      {
+        "input": "[\"abca\"]",
+        "output": "false"
+      }
+    ],
     "signature": {
       "names": {
         "python": "isPalindrome",
