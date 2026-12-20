@@ -117,13 +117,17 @@ San Francisco through the platform stack carries headings, navigation, controls,
 
 ## Layout
 
+Design and verify the workspace for laptop and desktop browsers. Check Light and Dark at 1280×800 and 1440×900.
+
 The library keeps search, Filters, Sort and Quick practice together. Active filters appear as removable chips. One Continue row can sit above the results. Open a question from its row and keep company editing and deletion in the row menu.
 
-In a single-file workspace, Description and Submissions share the left pane. Keep Testcase and Test Result below the editor. Show the first example and expected value on opening. Run opens the verdict and runtime. Underline the changed range on a wrong answer and leave custom input ungraded. Submit opens the verdict and pass count beside the code, with diagnostics for a failed public example only. Keep additional inputs, generation and approval in + Add.
+In a single-file workspace, Description and Submissions share the left pane. Keep Testcase and Test Result below the editor. Show the first example and expected value on opening. Give examples 30% of the workbench height and results or custom input 41%. Preserve a manual resize when switching views. Run opens the verdict and runtime. Underline the changed range on a wrong answer and leave custom input ungraded. Submit opens the verdict and pass count beside the code, with diagnostics for a failed public example only. Keep additional inputs, generation and approval in + Add.
 
 The Interviewer keeps model settings collapsed until requested. The Interviewer or project helper can open beside the editor from 960 px and below it on narrower screens. At 760 px and below, start with the problem collapsed. Opening it stacks the brief and any project files above the workbench. Diff shows the active project file against its starter. Keep test reruns beside failure details.
 
-Import starts with a single source form and defaults to pasted text. Place format above the source choices. Open the review alongside the source once a draft is ready and stack them on narrow displays. Offer manual drafts when Codex is unavailable. Keep optional metadata collapsed until needed. Theme selection lives in Settings.
+In projects, place a trailing chevron on the attempt menu. Keep the new file action in the Project files header and show delete only beside added files. Confirm deletion by path. Use the same play icon and neutral treatment for Run tests and Run. Show the last saved run or rerun in the collapsed Tests bar without executing code.
+
+Import starts with a single source form and defaults to pasted text. Place format above the source choices. Open the review alongside the source once a draft is ready and stack them on narrow displays. Offer manual drafts when Codex is unavailable. Keep optional metadata collapsed until needed. Use the same selection color for Import sources and the System, Light and Dark choices in the Appearance row of Settings.
 
 The optional practice timer opens from an icon in the question header. Its popover groups the Stopwatch and Countdown controls. The header shows elapsed or remaining time after the timer starts.
 
