@@ -1,0 +1,89 @@
+{
+  "version": 1,
+  "id": "lru-cache",
+  "companies": [],
+  "problem": {
+    "id": "lru-cache",
+    "title": "LRU Cache",
+    "statement": "Build a least recently used cache. A successful get or a put makes that key the most recently used. When inserting a new key into a full cache, evict the least recently used key. Updating an existing key never evicts another key. A miss does not change the order.",
+    "inputFormat": "LRUCache(capacity) starts empty. get(key) reads a key. put(key, value) inserts or updates it.",
+    "outputFormat": "get returns the stored value or -1 on a miss. put returns nothing, shown as null in the results.",
+    "difficulty": "Medium",
+    "topics": [
+      "Class design",
+      "Hash maps",
+      "Linked lists"
+    ],
+    "constraints": [
+      "1 <= capacity <= 10000",
+      "Keys and values are integers from 0 to 1000000000.",
+      "Support up to 100000 calls with O(1) average time per operation."
+    ],
+    "examples": [
+      {
+        "input": "{\"constructorArgs\":[2],\"calls\":[{\"method\":\"put\",\"args\":[1,10]},{\"method\":\"put\",\"args\":[2,20]},{\"method\":\"get\",\"args\":[1]},{\"method\":\"put\",\"args\":[3,30]},{\"method\":\"get\",\"args\":[2]},{\"method\":\"get\",\"args\":[3]}]}",
+        "output": "[null,null,10,null,-1,30]"
+      },
+      {
+        "input": "{\"constructorArgs\":[1],\"calls\":[{\"method\":\"get\",\"args\":[7]},{\"method\":\"put\",\"args\":[7,4]},{\"method\":\"put\",\"args\":[7,5]},{\"method\":\"get\",\"args\":[7]}]}",
+        "output": "[-1,null,null,5]"
+      }
+    ],
+    "hidden": [
+      {
+        "input": "{\"constructorArgs\":[2],\"calls\":[{\"method\":\"put\",\"args\":[1,1]},{\"method\":\"put\",\"args\":[2,2]},{\"method\":\"put\",\"args\":[1,9]},{\"method\":\"put\",\"args\":[3,3]},{\"method\":\"get\",\"args\":[2]},{\"method\":\"get\",\"args\":[1]}]}",
+        "output": "[null,null,null,null,-1,9]"
+      },
+      {
+        "input": "{\"constructorArgs\":[1],\"calls\":[{\"method\":\"put\",\"args\":[0,0]},{\"method\":\"get\",\"args\":[0]},{\"method\":\"put\",\"args\":[1,7]},{\"method\":\"get\",\"args\":[0]},{\"method\":\"get\",\"args\":[1]}]}",
+        "output": "[null,0,null,-1,7]"
+      },
+      {
+        "input": "{\"constructorArgs\":[2],\"calls\":[{\"method\":\"put\",\"args\":[4,4]},{\"method\":\"put\",\"args\":[5,5]},{\"method\":\"get\",\"args\":[3]},{\"method\":\"put\",\"args\":[6,6]},{\"method\":\"get\",\"args\":[4]},{\"method\":\"get\",\"args\":[5]}]}",
+        "output": "[null,null,-1,null,-1,5]"
+      },
+      {
+        "input": "{\"constructorArgs\":[3],\"calls\":[{\"method\":\"put\",\"args\":[1,1]},{\"method\":\"put\",\"args\":[2,2]},{\"method\":\"put\",\"args\":[3,3]},{\"method\":\"get\",\"args\":[1]},{\"method\":\"get\",\"args\":[1]},{\"method\":\"put\",\"args\":[4,4]},{\"method\":\"put\",\"args\":[2,8]},{\"method\":\"get\",\"args\":[3]},{\"method\":\"get\",\"args\":[1]},{\"method\":\"get\",\"args\":[2]}]}",
+        "output": "[null,null,null,1,1,null,null,-1,1,8]"
+      }
+    ],
+    "classSignature": {
+      "name": "LRUCache",
+      "constructorParameters": [
+        {
+          "name": "capacity",
+          "type": "int"
+        }
+      ],
+      "methods": [
+        {
+          "name": "get",
+          "parameters": [
+            {
+              "name": "key",
+              "type": "int"
+            }
+          ],
+          "returnType": "int"
+        },
+        {
+          "name": "put",
+          "parameters": [
+            {
+              "name": "key",
+              "type": "int"
+            },
+            {
+              "name": "value",
+              "type": "int"
+            }
+          ],
+          "returnType": "void"
+        }
+      ]
+    },
+    "starters": {
+      "python": "class LRUCache:\n    def __init__(self, capacity: int) -> None:\n        pass\n\n    def get(self, key: int) -> int:\n        raise NotImplementedError\n\n    def put(self, key: int, value: int) -> None:\n        raise NotImplementedError\n"
+    }
+  }
+}
