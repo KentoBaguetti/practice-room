@@ -226,6 +226,12 @@ test('the collapsed Tests bar restores only the selected attempt’s last run or
   await button('Expand tests').click();
   await button('Rerun test_two').click();
   await summary.filter({ hasText: 'Rerun · 1/1 passed' }).waitFor();
+  await page.route('**/run-tests', (route) => route.fulfill({
+    status: 503, json: { message: 'Test service unavailable' },
+  }), { times: 1 });
+  await button('Run tests').click();
+  await page.getByText('Test service unavailable').waitFor();
+  assert.equal(await summary.innerText(), 'Rerun · 1/1 passed');
   await page.reload();
   await summary.filter({ hasText: 'Last rerun · 1/1 passed' }).waitFor();
   await page.locator('.codebase-attempt-menu summary').click();

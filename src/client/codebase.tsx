@@ -96,7 +96,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
   // A saved run may predate changes on disk. Keep it separate from live reruns and assistant context.
   const history = !liveResult && action !== 'run' ? lastRun : undefined;
-  const testResult = liveResult ?? history?.result;
+  const testResult = action === 'run' ? undefined : liveResult ?? history?.result;
   const testCases = history ? history.result.tests ?? [] : liveCases;
   const passedTests = testCases.filter((item) => item.status === 'passed').length;
   const totalTests = testCases.length;
@@ -335,11 +335,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
     if (!attemptUrl || loading || action || (next === 'run' && !runner?.ready)) return;
     setAction(next);
     setIssue('');
-    if (next === 'run') {
-      setShowTests(true);
-      setLiveResult(null);
-      if (!testId || dirty || testResultStale) setLiveCases([]);
-    }
+    if (next === 'run') setShowTests(true);
     try {
       for (const [path, document] of docs) {
         if (document.source === document.saved) continue;
@@ -363,11 +359,10 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
             const total = result.tests?.length ?? 0;
             setCelebration({ key: Date.now(), passed: total, total });
           }
-        }
-        else {
-          const rerun = result.tests ?? [];
-          if (rerun.length) setLiveCases((current) =>
-            [...new Map([...current, ...rerun].map((item) => [item.id, item])).values()]);
+        } else {
+          const cases = result.tests ?? [];
+          const previous = dirty || testResultStale || !cases.length ? [] : liveCases;
+          setLiveCases([...new Map([...previous, ...cases].map((item) => [item.id, item])).values()]);
         }
       }
       if (next === 'review') setShowReview(true);
