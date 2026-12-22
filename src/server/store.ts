@@ -100,6 +100,8 @@ export function openStore(path: string) {
     interviews,
     codebaseAttempts: codebases.list,
     codebaseRuns: codebases.runs,
+    codebaseSubmissions: codebases.submissions,
+    recordCodebaseSubmission: codebases.recordSubmission,
     recordCodebaseRun: codebases.recordRun,
     recordCodebaseActivity(id: string, attemptId: string) {
       recordActivity.run(id, null, attemptId, now());
@@ -236,8 +238,8 @@ export function openStore(path: string) {
         throw error;
       }
     },
-    practiceState(id: string, project: boolean, supported: Language[]): Pick<ProblemSummary, 'progress' | 'resume'> {
-      const projectProgress = project ? codebases.progress(id) : 0;
+    practiceState(id: string, project: boolean, supported: Language[], graded: boolean): Pick<ProblemSummary, 'progress' | 'resume'> {
+      const projectProgress = project ? codebases.progress(id, graded) : 0;
       if (projectProgress === 2 || accepted.get(id)) return { progress: 'Solved' };
       const target = resume(id, project, supported);
       const progress = projectProgress === 1 || attempted.get(id) ? 'Attempted' : target ? 'In progress' : 'Unattempted';

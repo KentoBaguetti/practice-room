@@ -127,6 +127,10 @@ Use **+** beside **Project files** to create a file in the current attempt. Ente
 
 When you reopen an attempt, the collapsed **Tests** bar shows the last saved result. **Last rerun** refers to an individual test. Expand the bar to inspect the output. Run the full suite again to check the current files.
 
+The five shipped Python projects also have **Submit**. It saves your changes and replaces the editable `tests/` directory with private author checks for one isolated run. Open **Submissions** beside **Tests** to see the most recent 25 verdicts for the current attempt. Only passing Submit marks these projects solved, including projects where you previously passed the editable suite. Imported copies keep their practice tests and do not inherit author checks.
+
+**Fix the Attendance CSV Import** also asks you to write a regression test. After the author checks pass, Submit runs your suite separately. Your tests must pass on your parser. At least one test must fail when a temporary copy of the parser removes quotes from team names. Submit leaves your files unchanged.
+
 Choose **Diff** to compare the active file with the attempt’s starter revision. With unsaved edits, **Save & diff** saves them first. In **Tests**, expand details for failing tests and use **Rerun** to run an individual test.
 
 Choose **Import problem → Codebase** and describe the exercise. Codex drafts the task and a multi-file Python starter. Select **Generate tests** to include a unittest suite. Review the task and starter files before saving, and choose whether the exercise uses the read-only AI Helper. You can also use an existing starter revision. Use **Export exercise** on a codebase question to download its definition and starter revision together. Select that JSON file under **Codebase bundle** on the import page to make a local copy.

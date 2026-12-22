@@ -136,6 +136,7 @@ test('migrates v12 activity from drafts and failed submissions without reviving 
   await createApp({ databasePath }).app.close();
   const db = new DatabaseSync(databasePath);
   db.exec(`
+    DROP TABLE codebase_submissions;
     DROP TABLE practice_activity;
     PRAGMA user_version = 12;
     INSERT INTO drafts VALUES

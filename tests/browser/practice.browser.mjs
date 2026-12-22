@@ -22,8 +22,9 @@ async function setup(t, { phone = false, ready = true, importAgent = null, inter
       const answer = fixture.solve ? fixture.solve(input) : input.includes('11') ? [0, 1] : [1, 2];
       return { status: 'completed', returnValue: fixture.correct ? answer : [], stdout: '', stderr: '', durationMs: 1 };
     },
-    runProject: async (_files, testId) => {
+    runProject: async (files, testId) => {
       fixture.runs++;
+      if (fixture.projectRunner) return fixture.projectRunner(files);
       const tests = testId ? [{ id: testId, status: 'passed' }]
         : [{ id: 'test_one', status: 'passed' }, { id: 'test_two', status: 'failed' }];
       return { status: testId ? 'completed' : 'runtime_error', tests, stdout: '', stderr: '', durationMs: 1 };
@@ -277,6 +278,7 @@ test('browsing a project does not count and a failed test resumes the worked att
   await page.click('#problem-duplicate-notifications');
   await button('Check runner').waitFor();
   assert.ok(await button('Run tests').isDisabled());
+  assert.ok(await button('Submit').isDisabled());
   await button('Library').click();
   await page.waitForSelector('#problem-duplicate-notifications');
   assert.equal(await page.locator('#continue-practice').count(), 0);
@@ -383,6 +385,52 @@ test('project files protect the starter, unsaved tabs and existing paths', async
   await page.reload();
   await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
   assert.equal(await button('Open utils/helpers.py').count(), 0);
+});
+
+test('Codebase Submit saves files and keeps private verdicts separate by attempt', async (t) => {
+  const { page, url, fixture, button, capture } = await setup(t);
+  let submitted;
+  fixture.projectRunner = (files) => {
+    const grade = files.some(({ path }) => path === 'tests/test_author.py');
+    if (grade && submitted) return {
+      status: 'completed', stdout: 'private log', stderr: '', durationMs: 1,
+      tests: ['test_contract', 'test_edges'].map((name) => ({ id: 'test_author.AuthorChecks.' + name, status: 'passed' })),
+    };
+    if (grade) submitted = files;
+    return { status: 'runtime_error', stdout: '', stderr: grade ? 'private log' : 'practice log', durationMs: 1 };
+  };
+  await page.goto(url + '/#duplicate-notifications');
+  await page.locator('.view-lines').first().click();
+  await page.keyboard.insertText('save_before_submit');
+  await page.waitForSelector('.dirty-dot');
+  await button('Submit').click();
+  const history = page.getByRole('region', { name: 'Attempt submission history' });
+  await history.getByText('Author checks failed').waitFor();
+  assert.ok(submitted.some(({ source }) => source.includes('save_before_submit')));
+  assert.ok(!submitted.some(({ path }) => path === 'tests/test_worker.py'));
+  assert.equal(await page.locator('.dirty-dot').count(), 0);
+  await capture('codebase-submit');
+  await button('Run tests').click();
+  await page.getByText('practice log').waitFor();
+  await button('Submissions').click();
+  assert.equal(await history.locator('li').count(), 1);
+  assert.doesNotMatch(await page.locator('body').innerText(), /private log|practice log/);
+  await button('Tests').click();
+  await page.getByText('practice log').waitFor();
+  await button('Submit').click();
+  await history.getByText('Author checks passed').waitFor();
+  assert.doesNotMatch(await page.locator('body').innerText(), /private log|test_author/);
+  await page.reload();
+  await button('Submissions').click();
+  await history.getByText('Author checks failed').waitFor();
+  assert.deepEqual(await history.locator('strong').allTextContents(), ['Author checks passed', 'Author checks failed']);
+  await page.locator('summary').filter({ hasText: 'Attempt 1' }).click();
+  await button('New attempt').click();
+  await page.locator('summary').filter({ hasText: 'Attempt 2' }).waitFor();
+  await button('Submissions').click();
+  await history.getByText(/Submit to check/).waitFor();
+  assert.equal(await history.locator('li').count(), 0);
+  assert.equal(fixture.runs, 3);
 });
 
 test('manual import retains pasted text across formats and opens with zero approved cases', async (t) => {
@@ -514,6 +562,9 @@ test('importing a project bundle opens the new local copy', async (t) => {
   await button('Import & practice').click();
   await page.waitForSelector('.monaco-editor');
   assert.match(page.url(), /#imported-.*\/attempt\//);
+  await button('Run tests').waitFor();
+  assert.equal(await button('Submit').count(), 0);
+  assert.equal(await button('Submissions').count(), 0);
 });
 
 test('a failed save keeps the editor open on Back until the draft can be retried', async (t) => {

@@ -20,6 +20,8 @@ export function registerCodebaseRoutes(
     endpoint + '/:attempt/run-tests', async ({ params: { id, attempt }, body }) =>
       withRunner(codebase.prepareTestRun(id, attempt, body?.testId)),
   );
+  app.post<AttemptRoute>(endpoint + '/:attempt/submit', async ({ params: { id, attempt } }) =>
+    withRunner(codebase.prepareSubmission(id, attempt)));
   app.get<AttemptRoute>(endpoint + '/:attempt/changes', async ({ params: { id, attempt } }) =>
     codebase.changes(id, attempt));
   app.get<AttemptRoute>(endpoint + '/:attempt/changes/file', async ({ params: { id, attempt }, query }) =>

@@ -1,5 +1,6 @@
 import { isLanguage, languages } from '../domain.ts';
 import type { ProblemCaseState, ProblemSummary } from '../domain.ts';
+import { authorChecks } from './project-checks.ts';
 import { normalizeTopics } from '../problem-topics.ts';
 import { fitsCppClassCase } from './class-values.ts';
 import { judgingCases, problemCaseCount } from './problem-cases.ts';
@@ -48,7 +49,7 @@ export function createProblemCatalog(store: ReturnType<typeof openStore>) {
     return {
       id, title, difficulty, topics: normalizeTopics(topics), companies: store.companies(id), format,
       redo: store.redoTarget(id),
-      ...store.practiceState(id, Boolean(problem.starterProject), supported),
+      ...store.practiceState(id, Boolean(problem.starterProject), supported, Boolean(authorChecks(problem))),
       ...(problem.starterProject?.aiAssisted === true && { aiAssisted: true }),
       ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),
     };

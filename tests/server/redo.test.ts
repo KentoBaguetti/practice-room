@@ -18,6 +18,7 @@ test('redo preserves unfinished drafts, other languages and solved history acros
   await createApp({ databasePath }).app.close();
   const db = new DatabaseSync(databasePath);
   db.exec(`
+    DROP TABLE codebase_submissions;
     DROP TABLE redo_queue;
     DROP TABLE previous_drafts;
     PRAGMA user_version = 13;

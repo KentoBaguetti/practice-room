@@ -1,4 +1,7 @@
 import { isProjectTestFramework, projectJob } from './project-runners.ts';
+import type { ProjectTestFramework } from './project-runners.ts';
+import type { ProjectTestFile } from './docker-runner.ts';
+import { authorChecks, checkRosterTests, submissionVerdict } from './project-checks.ts';
 import { fitsText } from './validation.ts';
 import { recoverDeletion, writeTextAtomically } from './fs-utils.ts';
 import { randomUUID } from 'node:crypto';
@@ -7,7 +10,7 @@ import {
 } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES, PYTHON_UNITTEST } from '../codebase-domain.ts';
-import type { CodebaseAttempt, CodebaseChange } from '../domain.ts';
+import type { CodebaseAttempt, CodebaseChange, CodebaseSubmission } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
 import type { runProject as executeProject } from './runner.ts';
 import { isRelativeProjectPath } from './question-bank.ts';
@@ -137,7 +140,52 @@ export function createCodebaseService(
   }
 
   function listFiles(id: string, attemptId: string) {
-    return { files: projectFiles(requireAttempt(id, attemptId).root).sort() };
+    const { root, problem, attempt } = requireAttempt(id, attemptId);
+    return {
+      files: projectFiles(root).sort(),
+      ...(authorChecks(problem, attempt.revision) && { submissions: store.codebaseSubmissions(attemptId) }),
+    };
+  }
+
+  function projectSnapshot(root: string, testFramework: ProjectTestFramework, testId?: string, checks?: ProjectTestFile) {
+    const files = checks ? [checks] : [];
+    let bytes = Buffer.byteLength(JSON.stringify(projectJob(testFramework, files, testId)));
+    for (const path of projectFiles(root).sort()) {
+      // Replace the entire discovery directory, including package hooks and nested suites.
+      if (checks && (path === 'tests' || path.startsWith('tests/'))) continue;
+      const file = visibleFile(root, path);
+      if (!file) throw new ConflictError('A project file changed. Try running tests again.');
+      const size = lstatSync(file).size;
+      if (size > MAX_CODEBASE_FILE_BYTES || bytes + size > MAX_CODEBASE_PROJECT_BYTES) {
+        throw new RouteError(413, 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.');
+      }
+      const entry = { path, source: readFileSync(file, 'utf8') };
+      bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
+      if (bytes > MAX_CODEBASE_PROJECT_BYTES) throw new RouteError(413, 'The project test snapshot exceeds 1 MiB.');
+      files.push(entry);
+    }
+    return files;
+  }
+
+  function prepareSubmission(id: string, attemptId: string) {
+    const { root, problem, attempt } = requireAttempt(id, attemptId);
+    const checks = authorChecks(problem, attempt.revision);
+    if (!checks) throw new RouteError(422, 'This attempt has no author checks.');
+    return async () => {
+      const files = projectSnapshot(root, PYTHON_UNITTEST, undefined, checks);
+      // Capture both snapshots before awaiting the runner so later edits cannot affect grading.
+      const rosterTests = id === 'attendance-csv' ? projectSnapshot(root, PYTHON_UNITTEST) : undefined;
+      let verdict: CodebaseSubmission['verdict'];
+      try {
+        verdict = submissionVerdict(await runProject(files, undefined, PYTHON_UNITTEST));
+        if (verdict === 'passed' && rosterTests) verdict = await checkRosterTests(rosterTests, runProject);
+      } catch {
+        verdict = 'incomplete';
+      }
+      const submission = store.recordCodebaseSubmission(attemptId, verdict);
+      if (verdict !== 'incomplete') store.recordCodebaseActivity(id, attemptId);
+      return submission;
+    };
   }
 
   function prepareTestRun(id: string, attemptId: string, testId: unknown) {
@@ -151,20 +199,7 @@ export function createCodebaseService(
       throw new ValidationError('Choose a valid test from the last run.');
     }
     return async () => {
-      const files: Parameters<typeof runProject>[0] = [];
-      let bytes = Buffer.byteLength(JSON.stringify(projectJob(testFramework, [], testId)));
-      for (const path of projectFiles(root).sort()) {
-        const file = visibleFile(root, path);
-        if (!file) throw new ConflictError('A project file changed. Try running tests again.');
-        const size = lstatSync(file).size;
-        if (size > MAX_CODEBASE_FILE_BYTES || bytes + size > MAX_CODEBASE_PROJECT_BYTES) {
-          throw new RouteError(413, 'Keep each project file under 64 KiB and the test snapshot under 1 MiB.');
-        }
-        const entry = { path, source: readFileSync(file, 'utf8') };
-        bytes += Buffer.byteLength(JSON.stringify(entry)) + Number(files.length > 0);
-        if (bytes > MAX_CODEBASE_PROJECT_BYTES) throw new RouteError(413, 'The project test snapshot exceeds 1 MiB.');
-        files.push(entry);
-      }
+      const files = projectSnapshot(root, testFramework, testId);
       const result = await runProject(files, testId, testFramework);
       const verdict = store.recordCodebaseRun(attemptId, testId, result);
       if (verdict !== 'incomplete') store.recordCodebaseActivity(id, attemptId);
@@ -327,7 +362,7 @@ export function createCodebaseService(
   }
 
   return {
-    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, changes, diff, readFile, saveFile, deleteFile, testRuns,
+    ...authoring, ...bundles, startAttempt, listFiles, prepareTestRun, prepareSubmission, changes, diff, readFile, saveFile, deleteFile, testRuns,
     helper({ id, attempt: attemptId }: { id: string; attempt?: string }) {
       const found = attemptId && findAttempt(id, attemptId);
       if (!found || found.project.aiAssisted !== true) return;

@@ -70,6 +70,9 @@ test('previews and imports a versioned codebase exercise with optional AI and te
   const started = await post(url + '/codebase/attempts', {});
   assert.equal(started.statusCode, 201, started.body);
   assert.equal(started.json().entryFile, draft.entryFile);
+  const attempt = url + '/codebase/attempts/' + started.json().id;
+  assert.equal((await app.inject({ url: attempt, headers })).json().submissions, undefined);
+  assert.equal((await post(attempt + '/submit', {})).statusCode, 422);
 
   const manual = await post('/api/import/codebase', { ...draft, aiAssisted: false, runTests: false });
   assert.equal(manual.statusCode, 201, manual.body);

@@ -189,6 +189,18 @@ function createRedos(db: DatabaseSync) {
   `);
 }
 
+function createCodebaseSubmissions(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE codebase_submissions (
+      id INTEGER PRIMARY KEY,
+      attempt_id TEXT NOT NULL REFERENCES codebase_attempts(id) ON DELETE CASCADE,
+      verdict TEXT NOT NULL CHECK (verdict IN ('passed', 'failed', 'timeout', 'output_limit', 'incomplete')),
+      created_at TEXT NOT NULL
+    );
+    CREATE INDEX codebase_submissions_by_attempt ON codebase_submissions(attempt_id, id DESC);
+  `);
+}
+
 const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [1, createPracticeTables],
   [2, createImportedProblems],
@@ -203,6 +215,7 @@ const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [12, createCodebaseTestRuns],
   [13, trackPracticeActivity],
   [14, createRedos],
+  [15, createCodebaseSubmissions],
 ];
 
 export function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQuestionBank>) {
