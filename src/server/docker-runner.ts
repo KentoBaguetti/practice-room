@@ -17,7 +17,7 @@ export interface ProjectTestFile {
 
 export type RunnerJob = (
   | { phase: 'project'; language: Language; framework: ProjectTestFramework; discovery: { directory: string; pattern: string }; files: ProjectTestFile[]; testId?: string }
-  | { phase: 'compile'; language: 'cpp'; source: string }
+  | { phase: 'compile'; language: 'cpp'; imageId: string; source: string }
   | { phase: 'run'; language: 'cpp'; executable: string; input: string }
   | { phase: 'run'; language: Exclude<Language, 'cpp'>; source: string; input: string }
 ) & { signature?: FunctionSignature; classSignature?: ClassSignature };

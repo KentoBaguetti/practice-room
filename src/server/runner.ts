@@ -34,7 +34,7 @@ export function createRunner(pool = createSandboxPool()) {
     }
     if (result.status === 'runner_error') {
       pool.invalidate();
-      compileCpp.clear();
+      compile.clear();
     }
     if (!batch || result.status === 'runner_error') sandbox.close();
     return result;
@@ -43,14 +43,31 @@ export function createRunner(pool = createSandboxPool()) {
   const runProject: RunProject = (files, testId, framework = PYTHON_UNITTEST) =>
     execute(projectJob(framework, files, testId));
 
-  const compileCpp = cachedCompiler(async (source, signature, classSignature) => {
-    const { executable, ...result } = await execute({ phase: 'compile', language: 'cpp', source, signature, classSignature });
+  const compile = cachedCompiler(async (imageId, source, signature, classSignature) => {
+    const { executable, ...result } = await execute({ phase: 'compile', language: 'cpp', imageId, source, signature, classSignature });
     if (result.status !== 'completed') return { ok: false, result: { ...result, status: result.status } };
     if (!executable) {
       return { ok: false, result: { ...result, status: 'runner_error', message: 'The compiler did not produce an executable.' } };
     }
     return { ok: true, executable, stderr: result.stderr, durationMs: result.durationMs };
   });
+
+  const compileCpp: CompileCpp = async (...args) => {
+    // A tag can be rebuilt between health checks. Pin the actual compilation
+    // to the immutable image used for this lookup, even if the tag moves again.
+    let imageId: string;
+    try {
+      imageId = await pool.imageId('cpp');
+    } catch {
+      pool.invalidate();
+      compile.clear();
+      return { ok: false, result: {
+        status: 'runner_error', stdout: '', stderr: '', durationMs: 0,
+        message: 'Could not inspect the C++ compiler image. Check Docker and the runner image.',
+      } };
+    }
+    return compile(imageId, ...args);
+  };
 
   function solution(batch?: Sandbox): RunSolution {
     return async (language, source, input, options = {}) => {

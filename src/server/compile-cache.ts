@@ -11,14 +11,16 @@ interface Artifact {
   bytes: number;
 }
 
-export function cachedCompiler(compile: CompileCpp) {
+type ImageCompiler = (imageId: string, ...args: Parameters<CompileCpp>) => ReturnType<CompileCpp>;
+
+export function cachedCompiler(compile: ImageCompiler) {
   const entries = new Map<string, Artifact>();
   let totalBytes = 0;
   let generation = 0;
 
-  const cached: CompileCpp = async (source, signature, classSignature) => {
+  const cached: ImageCompiler = async (imageId, source, signature, classSignature) => {
     const binding = classSignature && cppClassBinding(classSignature);
-    const key = createHash('sha256').update(JSON.stringify([source, signature, classSignature, binding])).digest('hex');
+    const key = createHash('sha256').update(JSON.stringify([imageId, source, signature, classSignature, binding])).digest('hex');
     const hit = entries.get(key);
     if (hit) {
       entries.delete(key);
@@ -27,7 +29,7 @@ export function cachedCompiler(compile: CompileCpp) {
     }
 
     const started = generation;
-    const result = await compile(source, signature, classSignature);
+    const result = await compile(imageId, source, signature, classSignature);
     if (!result.ok || started !== generation || entries.has(key)) return result;
     const { executable, stderr } = result;
     const bytes = Buffer.byteLength(executable) + Buffer.byteLength(stderr);

@@ -63,7 +63,9 @@ Choose **Redo later** beside the timer to queue a question or remove it from the
 
 The build files live under `docker/`. `app.Dockerfile` builds the web app and API, and `python.Dockerfile`, `javascript.Dockerfile`, and `cpp.Dockerfile` build the runner images. Run the build commands from the repository root so each image can copy its source files.
 
-For single-file **Run all** and **Submit**, the API restarts a stopped container within one request. Each case gets a fresh process and empty temporary filesystem. The host judges the result before sending the next input. Timeouts, output limits and memory exhaustion retire the container. The API removes exited containers in the background and waits for cleanup on shutdown. Successful C++ builds can be reused across requests in the same API process, up to 16 builds or 8 MiB.
+For single-file **Run all** and **Submit**, the API restarts a stopped container within one request. Each case gets a fresh process and empty temporary filesystem. The host judges the result before sending the next input. Timeouts, output limits and memory exhaustion retire the container. The API removes exited containers in the background. On shutdown it interrupts active runs and waits for cleanup, even if the browser disconnected. If Docker cannot confirm that a container stopped, the runner blocks new jobs. Use **Check runner** to retry cleanup after Docker recovers.
+
+The API checks the C++ image ID before reusing a compiled program. A rebuilt image triggers a new compilation even if the source is unchanged. Each API process caches up to 16 successful builds or 8 MiB.
 
 Runner containers have no networking or host mounts. They use a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
 

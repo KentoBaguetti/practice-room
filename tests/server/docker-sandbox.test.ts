@@ -16,7 +16,7 @@ function fixture() {
   let clock = 10;
   const state = {
     deleteError: 0, running: true,
-    missing: false, offline: false, lostCreate: false, oom: false, closed: false,
+    imageId: 'test-image', missing: false, offline: false, lostCreate: false, oom: false, closed: false,
     failure: undefined as 'timeout' | 'output_limit' | undefined,
     creating: Promise.resolve(), exchanging: Promise.resolve(), removing: Promise.resolve(),
   };
@@ -26,7 +26,7 @@ function fixture() {
       if (state.offline && method !== 'DELETE') throw new Error('daemon stopped');
       if (path.includes('/images/')) {
         if (state.missing) throw new DockerHttpError(404);
-        return { Id: 'test-image' } as T;
+        return { Id: state.imageId } as T;
       }
       if (path.includes('/create?')) {
         configs.push(body);
@@ -242,4 +242,31 @@ test('shutdown makes a final removal attempt and reports any still-running sandb
   await assert.rejects(runner.close(), /previous sandbox stopped/);
   assert.equal(calls.filter(c => c.startsWith('DELETE')).length, 4);
   assert.equal(state.closed, true);
+});
+
+test('C++ builds follow the compiler image ID across health checks and rapid rebuilds', async (t) => {
+  const { runner, state, configs, advance } = fixture();
+  t.after(runner.close);
+  const compile = () => runner.compileCpp('same source');
+  assert.equal((await runner.runnerAvailability('cpp')).ready, true);
+  await compile();
+  await compile();
+  assert.equal(configs.length, 1);
+  state.imageId = 'rebuilt';
+  advance(5001);
+  assert.equal((await runner.runnerAvailability('cpp')).ready, true);
+  await compile();
+  await compile();
+  assert.equal(configs.length, 2);
+  state.imageId = 'rebuilt-again';
+  await compile();
+  assert.deepEqual(configs.map(config => (config as { Image: string }).Image), ['test-image', 'rebuilt', 'rebuilt-again']);
+  state.missing = true;
+  const failed = await compile();
+  assert.ok(!failed.ok);
+  assert.equal(failed.result.status, 'runner_error');
+  assert.equal(configs.length, 3);
+  state.missing = false;
+  assert.ok((await compile()).ok);
+  assert.equal(configs.length, 4);
 });

@@ -28,7 +28,7 @@ function containerConfig(job: RunnerJob) {
   const memory = (project?.memoryMiB ?? (job.phase === 'compile' ? 512 : 256)) * 1024 * 1024;
   const scratch = job.language === 'cpp' ? 'exec' : 'noexec';
   return {
-    Image: project?.image ?? images[job.language],
+    Image: job.phase === 'compile' ? job.imageId : project?.image ?? images[job.language],
     User: '65534:65534',
     OpenStdin: true, StdinOnce: true, AttachStdin: true, AttachStdout: true, AttachStderr: true,
     HostConfig: {
@@ -54,6 +54,13 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
     readyUntil.clear();
   }
 
+  async function imageId(language: Language) {
+    if (closing) throw new Error('Runner closing');
+    const image = await engine().request<{ Id: string }>('GET', API + '/images/' + images[language] + '/json', 2500);
+    if (!image.Id) throw new Error('Missing image ID');
+    return image.Id;
+  }
+
   async function runnerAvailability(language: Language): Promise<RunnerAvailability> {
     if (closing) return { ready: false, message: 'Runner closing.' };
     const ready = { ready: true, message: languages[language].label + ' runner ready' };
@@ -62,8 +69,7 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
     try {
       if (unconfirmed.size) await retryCleanup();
       // Image inspection also checks daemon reachability. A 404 distinguishes a missing image.
-      const image = await engine().request<{ Id: string }>('GET', API + '/images/' + images[language] + '/json', 2500);
-      if (!image.Id) throw new Error('Missing image ID');
+      await imageId(language);
       if (version === revision) readyUntil.set(language, now() + HEALTH_TTL);
       return ready;
     } catch (error) {
@@ -230,7 +236,7 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
       client?.close();
     }
   }
-  return { runnerAvailability, sandbox, invalidate, close };
+  return { runnerAvailability, imageId, sandbox, invalidate, close };
 }
 
 export type Sandbox = ReturnType<ReturnType<typeof createSandboxPool>['sandbox']>;
