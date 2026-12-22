@@ -19,6 +19,8 @@ type InterviewRoute = { Params: InterviewParams; Body: {
   model?: unknown;
   mode?: unknown;
   message?: unknown;
+  recapOf?: unknown;
+  elapsed?: unknown;
   code?: { language?: unknown; source?: unknown };
   project?: { activeFile?: unknown; testOutput?: unknown; previewToken?: unknown };
 } };
@@ -102,6 +104,24 @@ function promptFor(kind: InterviewContext['kind'], mode: HelperMode) {
   if (kind === 'helper') return mode === 'hints' ? agentPrompts.codebaseHints : agentPrompts.codebaseAssistant;
   if (kind === 'codebase-interviewer') return agentPrompts.codebaseInterviewer;
   return agentPrompts.interviewer;
+}
+
+function formatRecap(text: string, elapsed?: string) {
+  const invalid = new ProviderError('The interviewer returned an incomplete recap. Try ending the interview again.');
+  let recap;
+  try {
+    recap = JSON.parse(text);
+  } catch {
+    throw invalid;
+  }
+  const { strength, missedEdgeCase, practice } = recap ?? {};
+  if (![strength, missedEdgeCase, practice].every((item) => typeof item === 'string' && item.trim())) throw invalid;
+  return [
+    '**Interview recap**' + (elapsed ? ' · ' + elapsed + ' elapsed' : ''),
+    '**Strength** ' + strength.trim(),
+    '**Missed edge case** ' + missedEdgeCase.trim(),
+    '**Practice next** ' + practice.trim(),
+  ].join('\n\n');
 }
 
 const unavailable = 'Start Practice Room with Codex enabled to send interview messages.';
@@ -197,7 +217,20 @@ export function registerInterviewRoutes(
     const active = store.active(id, scope);
     if ((active?.id ?? null) !== body?.interviewId) throw new ConflictError(changed);
 
-    const { message, model, mode, code, project } = body;
+    const { model, mode, code, project, recapOf, elapsed } = body;
+    const ending = recapOf !== undefined;
+    if (ending) {
+      if (kind !== 'single' || code !== undefined || project !== undefined || body.message !== undefined) {
+        throw new ValidationError('End a single-file interview using only the existing conversation.');
+      }
+      if (!active?.sessionId || typeof recapOf !== 'number' || store.view(active).messages.at(-1)?.id !== recapOf) {
+        throw new ConflictError(changed);
+      }
+    }
+    if (elapsed !== undefined && (!ending || typeof elapsed !== 'string' || !/^(?:[1-9]\d{0,9}:)?[0-5]\d:[0-5]\d$/.test(elapsed))) {
+      throw new ValidationError('Choose a valid elapsed time.');
+    }
+    const message = ending ? 'End interview' : body.message;
     if (typeof message !== 'string' || !message.trim() || Buffer.byteLength(message) > MAX_INTERVIEW_MESSAGE_BYTES) {
       throw new ValidationError('Enter a message up to 8 KiB.');
     }
@@ -222,7 +255,7 @@ export function registerInterviewRoutes(
     }
 
     const helperMode: HelperMode = isHelper && isHelperMode(mode) ? mode : 'assistant';
-    const instructions = promptFor(kind, helperMode);
+    const instructions = ending ? agentPrompts.interviewRecap : promptFor(kind, helperMode);
     const problemInfo = snapshot ? {
       title: problem.title,
       difficulty: problem.difficulty,
@@ -258,7 +291,7 @@ export function registerInterviewRoutes(
       const selectedModel = isHelper ? helperModel.id : session.model;
       if (projectContext) sentProjectContextSessionId = session.id;
       const result = await agent.turn({
-        ...((!session.sessionId || snapshot) && { instructions }),
+        ...((ending || !session.sessionId || snapshot) && { instructions }),
         ...(!session.sessionId && { problem: problemInfo }),
         sessionId: session.sessionId ?? undefined, model: selectedModel ?? undefined, message: message.trim(),
         ...(code && { code: { language: String(code.language), source: String(code.source) } }),
@@ -273,7 +306,7 @@ export function registerInterviewRoutes(
         throw new ProviderError(result.error || 'Codex CLI did not return a reply.');
       }
       return store.finish(
-        session, sessionId, message.trim(), result.text.trim(),
+        session, sessionId, message.trim(), ending ? formatRecap(result.text, elapsed) : result.text.trim(),
         Boolean(code || projectContext), selectedModel, nextSharedFiles,
       );
     } catch (error) {

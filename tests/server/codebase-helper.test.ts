@@ -283,6 +283,15 @@ test('supports a separate codebase interviewer on all attempts with isolated sta
   assert.equal(turns[2].projectContext?.helperTranscript?.length, 2);
   assert.equal(turns[2].projectContext?.helperTranscript?.[0].text, 'Where are deliveries recorded?');
 
+  for (const url of [helperUrl, interviewerUrl]) {
+    const { interview } = (await app.inject({ url, headers })).json();
+    const recap = await app.inject({
+      method: 'POST', url, headers, payload: { interviewId: interview.id, recapOf: interview.messages.at(-1).id },
+    });
+    assert.equal(recap.statusCode, 400);
+  }
+  assert.equal(turns.length, 3);
+
   // Helper conversation remains unaffected by interviewer turns.
   const helperState = (await app.inject({ url: helperUrl, headers })).json();
   assert.equal(helperState.interview.messages.length, 2);
