@@ -36,7 +36,7 @@ function WorkspaceLoader({ id, language, attemptId, navigate }: {
   if (workspace && 'attempts' in workspace) {
     return <CodebaseScreen data={workspace} attemptId={attemptId}
       selectAttempt={(next) => navigate(id, language, next, true)}
-      header={(canLeave) => <Header wide timerProblemId={id} onLibrary={() => {
+      header={(canLeave) => <Header wide practice={{ problem: workspace.problem, target: 'codebase' }} onLibrary={() => {
         if (canLeave()) leave();
       }} />} />;
   }

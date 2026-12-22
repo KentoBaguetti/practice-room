@@ -112,6 +112,8 @@ export interface LibrarySettings {
   storage: { databaseBytes: number; questionBytes: number; interviewBytes: number; codebaseAttemptBytes: number } | null;
 }
 
+export type RedoTarget = Language | 'codebase';
+
 export interface ProblemSummary {
   id: string;
   title: string;
@@ -119,6 +121,7 @@ export interface ProblemSummary {
   companies: string[];
   topics: string[];
   progress: ProblemProgress;
+  redo?: RedoTarget;
   resume?: { updatedAt: string; language?: Language; attemptId?: string; attemptNumber?: number };
   format: 'stdio' | 'function' | 'class' | 'codebase';
   aiAssisted?: boolean;
@@ -201,6 +204,7 @@ export interface ProblemWorkspace {
   language?: Language;
   problem: Problem;
   draft: string | null;
+  previousDrafts: { source: string; savedAt: string }[];
   legacyDraft?: string;
   submissions: Submission[];
 }

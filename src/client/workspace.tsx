@@ -361,7 +361,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
 
   return (
     <>
-      <Header wide timerProblemId={problem.id} onLibrary={() => void afterSave(leave)} />
+      <Header wide practice={{ problem, target: language }} onLibrary={() => void afterSave(leave)} />
       <CelebrationBurst cue={celebration} />
       <main className="workspace-page single-file">
         <div className="workspace-heading codebase-heading">
@@ -422,6 +422,13 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                 <h2>Constraints</h2>
                 <ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
               </>}
+              {data.previousDrafts.length > 0 && <details className="legacy-draft">
+                <summary>Previous {languageName} drafts ({data.previousDrafts.length})</summary>
+                {data.previousDrafts.map(({ source, savedAt }, index) => <div key={index}>
+                  <h3>{new Date(savedAt).toLocaleString()}</h3>
+                  <pre>{source}</pre>
+                </div>)}
+              </details>}
               {data.legacyDraft !== undefined && <details className="legacy-draft">
                 <summary>Previous standard-input draft</summary>
                 <pre>{data.legacyDraft}</pre>

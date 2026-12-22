@@ -41,6 +41,7 @@
 .library-index { --progress-padding: .36rem; }
 .progress-heading { padding-inline-start: calc(var(--progress-padding) + 1px); }
 .library .problem-link { text-decoration: none; }
+.library .record-redo { position: relative; margin-left: .65rem; padding: .12rem .48rem; font-size: .8rem; color: var(--accent); }
 .library .problem-link::after { position: absolute; inset: 0; content: ""; }
 .library .record-menu[open] { z-index: 1; }
 .library .problem-link:focus-visible::after, .library-continue:focus-visible {

@@ -37,6 +37,8 @@ Choose **Quick practice** to open an unsolved question from the current results.
 
 Press `/` to search titles, topics and companies, then Enter to open the first match. **Filters** narrows the list by family, topic, difficulty and progress. Use **Library** or browser Back to return to the same results and scroll position.
 
+Choose **Redo later** beside the timer to queue a question or remove it from the queue. In the library, **Redo later** filters the list to queued questions. Open a title to resume, or choose **Redo → Start redo** to take it off the queue and start fresh. Single-file questions reopen in the language you queued. Find earlier drafts under **Description** and previous submissions under **Submissions**. Projects open a new attempt and keep prior work in the **Attempt** menu.
+
 - Choose System, Light, or Dark in **Settings → Appearance**. Your browser remembers the theme and the last language you selected. A saved practice target or explicit language link takes precedence.
 
 - Open **Settings** to see built-in and imported problem counts and storage used by the question bank, private practice database, interview working files, and codebase attempts.
@@ -142,7 +144,7 @@ The host bridge uses your signed-in Codex CLI. Practice Room saves the transcrip
 ## Planned milestones
 
 - More function-signature exercises. TypeScript is on hold.
-- Save an input as a test, queue a redo, and add a timer and debrief to text interviews.
+- Save an input as a test and add a timer and debrief to text interviews.
 
 ## Design documents
 
