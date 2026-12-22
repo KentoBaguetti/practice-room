@@ -14,7 +14,12 @@ import { prepareCodebaseDeletion } from './codebase-artifacts.ts';
 import { recoverDeletion } from './fs-utils.ts';
 import { judgingCases, problemCaseCount } from './problem-cases.ts';
 import type { SeedProblem } from './problems.ts';
-import type { Language, ProblemSummary, Submission, Verdict } from '../domain.ts';
+import type { Language, ProblemSummary, ProblemWorkspace, RedoTarget, Submission, Verdict } from '../domain.ts';
+import { ConflictError } from './errors.ts';
+
+function draftKey(language: Language, converted = false) {
+  return converted ? 'function:' + language : language;
+}
 
 export function openStore(path: string) {
   const bank = openQuestionBank(path === ':memory:' ? undefined : questionDirectory(path));
@@ -35,6 +40,19 @@ export function openStore(path: string) {
   const deletedSeed = db.prepare('SELECT 1 FROM deleted_seed_problems WHERE id = ?');
   const removeSeed = db.prepare('INSERT OR IGNORE INTO deleted_seed_problems (id) VALUES (?)');
   const removeDrafts = db.prepare('DELETE FROM drafts WHERE problem_id = ?');
+  const queued = db.prepare('SELECT target FROM redo_queue WHERE problem_id = ?');
+  const enqueue = db.prepare('INSERT OR REPLACE INTO redo_queue (problem_id, target) VALUES (?, ?)');
+  const unqueue = db.prepare('DELETE FROM redo_queue WHERE problem_id = ?');
+  const consume = db.prepare('DELETE FROM redo_queue WHERE problem_id = ? AND target = ?');
+  const archiveDraft = db.prepare(`
+    INSERT INTO previous_drafts (problem_id, language, source, saved_at)
+      SELECT problem_id, language, source, updated_at FROM drafts WHERE problem_id = ? AND language = ?
+  `);
+  const clearDraft = db.prepare('DELETE FROM drafts WHERE problem_id = ? AND language = ?');
+  const removePrevious = db.prepare('DELETE FROM previous_drafts WHERE problem_id = ?');
+  const previous = db.prepare(`
+    SELECT source, saved_at AS savedAt FROM previous_drafts WHERE problem_id = ? AND language = ? ORDER BY id DESC
+  `);
   const removeSubmissions = db.prepare('DELETE FROM submissions WHERE problem_id = ?');
   const findDraft = db.prepare('SELECT source FROM drafts WHERE problem_id = ? AND language = ?');
   const removeActivity = db.prepare('DELETE FROM practice_activity WHERE problem_id = ?');
@@ -155,6 +173,8 @@ export function openStore(path: string) {
         if (seeded) removeSeed.run(id);
         interviews.remove(id);
         removeDrafts.run(id);
+        removePrevious.run(id);
+        unqueue.run(id);
         removeSubmissions.run(id);
         removeActivity.run(id);
         codebases.remove(id);
@@ -175,13 +195,46 @@ export function openStore(path: string) {
       return bank.all().flatMap(({ problem }) => problem ? [problem] : []);
     },
     getDraft(id: string, language: Language, converted = false): string | null {
-      const row = findDraft.get(id, converted ? 'function:' + language : language);
+      const row = findDraft.get(id, draftKey(language, converted));
       return row ? String(row.source) : null;
     },
     saveDraft(id: string, language: Language, source: string, converted = false) {
       const time = now();
-      const saved = saveDraft.run(id, converted ? 'function:' + language : language, source, time);
+      const saved = saveDraft.run(id, draftKey(language, converted), source, time);
       if (saved.changes) recordActivity.run(id, language, null, time);
+    },
+    redoTarget(id: string) {
+      return queued.get(id)?.target as RedoTarget | undefined;
+    },
+    setRedo(id: string, target?: RedoTarget) {
+      if (target) enqueue.run(id, target);
+      else unqueue.run(id);
+    },
+    previousDrafts(id: string, language: Language, converted = false) {
+      return previous.all(id, draftKey(language, converted)) as unknown as ProblemWorkspace['previousDrafts'];
+    },
+    startRedo(problem: SeedProblem, target: RedoTarget, startAttempt: (id: string) => { id: string }) {
+      const { id } = problem;
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        // A stale library tab must not restart a different language or consume a redo twice.
+        if (!consume.run(id, target).changes) throw new ConflictError('Redo queue changed. Refresh the library.');
+        let attemptId: string | undefined;
+        if (target === 'codebase') {
+          attemptId = startAttempt(id).id;
+          recordActivity.run(id, null, attemptId, now());
+        } else {
+          const key = draftKey(target, problem.convertedFromStdio);
+          archiveDraft.run(id, key);
+          clearDraft.run(id, key);
+          recordActivity.run(id, target, null, now());
+        }
+        db.exec('COMMIT');
+        return { attemptId };
+      } catch (error) {
+        if (db.isTransaction) db.exec('ROLLBACK');
+        throw error;
+      }
     },
     practiceState(id: string, project: boolean, supported: Language[]): Pick<ProblemSummary, 'progress' | 'resume'> {
       const projectProgress = project ? codebases.progress(id) : 0;

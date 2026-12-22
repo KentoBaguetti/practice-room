@@ -47,6 +47,7 @@ export function createProblemCatalog(store: ReturnType<typeof openStore>) {
       : problem.classSignature ? 'class' : problem.signature ? 'function' : 'stdio';
     return {
       id, title, difficulty, topics: normalizeTopics(topics), companies: store.companies(id), format,
+      redo: store.redoTarget(id),
       ...store.practiceState(id, Boolean(problem.starterProject), supported),
       ...(problem.starterProject?.aiAssisted === true && { aiAssisted: true }),
       ...(supported.length < Object.keys(languages).length && { supportedLanguages: supported }),

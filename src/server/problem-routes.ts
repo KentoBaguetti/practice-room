@@ -81,6 +81,7 @@ export function registerProblemRoutes(
     return {
       problem: details(problem, selected, starter),
       draft: store.getDraft(problem.id, selected, problem.convertedFromStdio),
+      previousDrafts: store.previousDrafts(problem.id, selected, problem.convertedFromStdio),
       ...(problem.convertedFromStdio && { legacyDraft: store.getDraft(problem.id, selected) ?? undefined }),
       submissions: store.submissions(problem.id, selected),
       ...(selected !== language && { language: selected }),

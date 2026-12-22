@@ -172,6 +172,23 @@ function trackPracticeActivity(db: DatabaseSync) {
   `);
 }
 
+function createRedos(db: DatabaseSync) {
+  db.exec(`
+    CREATE TABLE IF NOT EXISTS redo_queue (
+      problem_id TEXT PRIMARY KEY,
+      target TEXT NOT NULL
+    );
+    CREATE TABLE IF NOT EXISTS previous_drafts (
+      id INTEGER PRIMARY KEY,
+      problem_id TEXT NOT NULL,
+      language TEXT NOT NULL,
+      source TEXT NOT NULL,
+      saved_at TEXT NOT NULL
+    );
+    CREATE INDEX IF NOT EXISTS previous_drafts_by_language ON previous_drafts(problem_id, language, id DESC);
+  `);
+}
+
 const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [1, createPracticeTables],
   [2, createImportedProblems],
@@ -185,6 +202,7 @@ const migrations: ReadonlyArray<readonly [number, Migration]> = [
   [11, removeOrphanedMessages],
   [12, createCodebaseTestRuns],
   [13, trackPracticeActivity],
+  [14, createRedos],
 ];
 
 export function migrate(db: DatabaseSync, path: string, bank: ReturnType<typeof openQuestionBank>) {

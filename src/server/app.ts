@@ -100,7 +100,7 @@ export function createApp(options: Options) {
   const codebaseInterviewerPending = registerInterviewRoutes(
     app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/interviewer', codebaseContext.interviewer,
   );
-  registerLibraryRoutes(app, store, catalog, options.databasePath, {
+  registerLibraryRoutes(app, store, catalog, options.databasePath, codebaseContext.startAttempt, {
     runnerPending: () => busy,
     interviewPending: (id) => interviewPending(id) || helperPending(id) || codebaseInterviewerPending(id),
     testGenerationPending,
