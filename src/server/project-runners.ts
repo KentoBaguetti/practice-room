@@ -5,7 +5,7 @@ interface ProjectRunner {
   language: Language;
   image: string;
   timeoutMs: number;
-  memory: string;
+  memoryMiB: number;
   discovery: { directory: string; pattern: string };
   isTestFile: (path: string) => boolean;
 }
@@ -15,7 +15,7 @@ export const projectRunnerRegistry = {
     language: 'python',
     image: 'practice-room-python:0.9',
     timeoutMs: 8000,
-    memory: '256m',
+    memoryMiB: 256,
     discovery: { directory: 'tests', pattern: 'test_*.py' },
     isTestFile: isProjectTestFile,
   },

@@ -31,6 +31,7 @@ services:
       cpp-image:
         condition: service_completed_successfully
     environment:
+      PRACTICE_ROOM_DOCKER_SOCKET: "/var/run/docker.sock"
       PRACTICE_ROOM_BIND_HOST: "0.0.0.0"
       PRACTICE_ROOM_PORT: "${PRACTICE_ROOM_PORT:-4174}"
       PRACTICE_ROOM_HELPER_MODEL: "${PRACTICE_ROOM_HELPER_MODEL:-}"

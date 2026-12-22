@@ -3,7 +3,7 @@ import fastify from 'fastify';
 import serveStatic from '@fastify/static';
 import type { FastifyReply, FastifyRequest } from 'fastify';
 import type { Language, RunnerAvailability } from '../domain.ts';
-import { compileCpp, runProject, runnerAvailability, runSolution } from './runner.ts';
+import { createRunner, type CompileCpp, type RunProject, type RunSolution } from './runner.ts';
 import { openStore } from './store.ts';
 import { createCodexProvider } from './codex-connection.ts';
 import type { AiProvider } from './codex-connection.ts';
@@ -29,9 +29,9 @@ interface Options {
   importAgent?: ImportAgent | null;
   interviewAgent?: InterviewAgent | null;
   helperModel?: string;
-  run?: typeof runSolution;
-  runProject?: typeof runProject;
-  compile?: typeof compileCpp;
+  run?: RunSolution;
+  runProject?: RunProject;
+  compile?: CompileCpp;
   availability?: (language: Language) => Promise<RunnerAvailability>;
 }
 
@@ -49,8 +49,10 @@ export function createApp(options: Options) {
   }
   const helperModel = override && override !== AI_HELPER_MODEL.id ? { id: override, name: override } : AI_HELPER_MODEL;
   const store = openStore(options.databasePath);
-  const judge = createJudge(options.run ?? runSolution, options.compile ?? compileCpp);
-  const availability = options.availability ?? runnerAvailability;
+  const runner = createRunner();
+  const judge = createJudge(options.run ?? runner.runSolution, options.compile ?? runner.compileCpp,
+    options.run ? undefined : runner.openBatch);
+  const availability = options.availability ?? runner.runnerAvailability;
   let busy = false;
 
   const catalog = createProblemCatalog(store);
@@ -74,7 +76,10 @@ export function createApp(options: Options) {
   }
 
   app.addHook('onRequest', protect);
-  app.addHook('onClose', async () => store.close());
+  app.addHook('onClose', async () => {
+    await runner.close();
+    store.close();
+  });
 
   app.setErrorHandler(sendRouteError);
   registerProblemRoutes(app, store, catalog, judge, availability, withRunner);
@@ -84,7 +89,7 @@ export function createApp(options: Options) {
   registerImportRoutes(app, store, importAgent);
   const testGenerationPending = registerEditorTestGeneration(app, store, importAgent, findProblem, caseState);
   const codebaseContext = createCodebaseService(
-    store, findProblem, options.databasePath, options.runProject ?? runProject, importAgent,
+    store, findProblem, options.databasePath, options.runProject ?? runner.runProject, importAgent,
   );
   registerCodebaseRoutes(app, codebaseContext, withRunner);
   const interviewAgent = options.interviewAgent === undefined ? provider : options.interviewAgent;

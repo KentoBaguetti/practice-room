@@ -2,7 +2,7 @@ import { isDeepStrictEqual } from 'node:util';
 import type { ClassSequence, ClassSignature, Example, FunctionSignature, Language, RunResult, Verdict } from '../domain.ts';
 import { invalidClassReturn } from './class-values.ts';
 import { matchesType } from './function-values.ts';
-import type { RunOptions, compileCpp, runSolution } from './runner.ts';
+import type { RunOptions, CompileCpp, RunSolution } from './runner.ts';
 
 type JudgedVerdict = Exclude<Verdict, 'running' | 'interrupted'>;
 
@@ -54,7 +54,7 @@ function checkClassReturns(result: RunResult, input: string, signature: ClassSig
   };
 }
 
-export function createJudge(run: typeof runSolution, compile: typeof compileCpp) {
+function caseJudge(run: RunSolution) {
   async function runCase(language: Language, source: string, input: string, options: RunOptions) {
     try {
       const { signature, classSignature } = options;
@@ -75,6 +75,14 @@ export function createJudge(run: typeof runSolution, compile: typeof compileCpp)
     return { result, verdict: verdict(result, example, Boolean(options.signature || options.classSignature)) };
   }
 
+  return { runCase, runExample };
+}
+
+type BatchRunner = { run: RunSolution; close: () => void };
+
+export function createJudge(run: RunSolution, compile: CompileCpp, openBatch?: (language: Language) => BatchRunner) {
+  const single = caseJudge(run);
+
   async function evaluateCases({
     language, source, signature, classSignature, examples, stopOnFailure,
   }: {
@@ -94,14 +102,23 @@ export function createJudge(run: typeof runSolution, compile: typeof compileCpp)
     }
 
     let durationMs = compilation?.durationMs ?? 0;
-    for (const example of examples) {
-      const item = await runExample(language, source, example, { signature, classSignature, executable: compilation?.executable });
-      cases.push(item);
-      durationMs += item.result.durationMs;
-      if (stopOnFailure && item.verdict !== 'accepted') break;
+    let batch: BatchRunner | undefined;
+    const judge = examples.length > 1 && openBatch
+      ? caseJudge((...args) => (batch ??= openBatch(language)).run(...args))
+      : single;
+    try {
+      // Judge each answer on the host before exposing another input to the sandbox.
+      for (const example of examples) {
+        const item = await judge.runExample(language, source, example, { signature, classSignature, executable: compilation?.executable });
+        cases.push(item);
+        durationMs += item.result.durationMs;
+        if (stopOnFailure && item.verdict !== 'accepted') break;
+      }
+      return { cases, durationMs };
+    } finally {
+      batch?.close();
     }
-    return { cases, durationMs };
   }
 
-  return { runCase, runExample, evaluateCases };
+  return { ...single, evaluateCases };
 }

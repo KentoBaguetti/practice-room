@@ -3,7 +3,7 @@ import { MAX_CODEBASE_PROJECT_BYTES, PYTHON_UNITTEST } from '../codebase-domain.
 import type { CodebaseSubmission, RunResult } from '../domain.ts';
 import type { ProjectTestFile } from './docker-runner.ts';
 import { projectJob } from './project-runners.ts';
-import type { runProject } from './runner.ts';
+import type { RunProject } from './runner.ts';
 import type { SeedProblem } from './problems.ts';
 
 // Pin checks to shipped problem IDs and revisions. Imports can reuse a starter directory.
@@ -39,7 +39,7 @@ def parse_roster(text):
     return [(key, team.replace('"', '')) for key, team in _parse_original(text)]
 `;
 
-export async function checkRosterTests(files: ProjectTestFile[], run: typeof runProject): Promise<CodebaseSubmission['verdict']> {
+export async function checkRosterTests(files: ProjectTestFile[], run: RunProject): Promise<CodebaseSubmission['verdict']> {
   const baseline = await run(files, undefined, PYTHON_UNITTEST);
   if (baseline.status !== 'completed') return runnerIssue(baseline) ?? 'failed';
   const passed = new Set(baseline.tests?.filter((test) => test.status === 'passed').map((test) => test.id));

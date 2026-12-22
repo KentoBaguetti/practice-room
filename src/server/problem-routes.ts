@@ -1,13 +1,12 @@
 import { isProjectTestFramework } from './project-runners.ts';
 import type { FastifyInstance } from 'fastify';
 import { isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
-import type { FunctionSignature, Language, Problem, RunBatchResult } from '../domain.ts';
+import type { FunctionSignature, Language, Problem, RunBatchResult, RunnerAvailability } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
 import type { openStore } from './store.ts';
 import { availableLanguages } from './problem-catalog.ts';
 import type { createProblemCatalog } from './problem-catalog.ts';
 import type { createJudge } from './judge.ts';
-import type { runnerAvailability } from './runner.ts';
 import { judgingCases } from './problem-cases.ts';
 import { validArguments } from './function-values.ts';
 import { classSequence } from './class-values.ts';
@@ -40,7 +39,7 @@ export function registerProblemRoutes(
   store: ReturnType<typeof openStore>,
   { findProblem, caseState, summary }: ReturnType<typeof createProblemCatalog>,
   judge: ReturnType<typeof createJudge>,
-  availability: typeof runnerAvailability,
+  availability: (language: Language) => Promise<RunnerAvailability>,
   withRunner: <T>(task: () => Promise<T>) => Promise<T>,
 ) {
   app.get<{ Querystring: LanguageQuery }>('/api/health', async (request) => {
