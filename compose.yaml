@@ -53,14 +53,14 @@ services:
 
   python-image:
     <<: *runner-image
-    image: practice-room-python:0.9
+    image: practice-room-python:0.10
     build:
       context: .
       dockerfile: docker/python.Dockerfile
 
   javascript-image:
     <<: *runner-image
-    image: practice-room-javascript:0.6
+    image: practice-room-javascript:0.7
     build:
       context: .
       dockerfile: docker/javascript.Dockerfile

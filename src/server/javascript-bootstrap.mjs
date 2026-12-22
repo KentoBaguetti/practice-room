@@ -1,11 +1,9 @@
-import { spawnSync } from 'node:child_process';
 import { once } from 'node:events';
-import { closeSync, mkdtempSync, openSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { createInterface } from 'node:readline';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { fileURLToPath } from 'node:url';
 
 class TreeNode {
   constructor(val = 0, left = null, right = null) {
@@ -80,10 +78,10 @@ function convertArguments(values, parameters) {
   return values.map((value, index) => convertArgument(value, parameters[index].type));
 }
 
-function invoke(solutionFile, signature) {
+function invoke(solutionFile, signature, input) {
   const { name, parameters, style } = signature;
   provideTypes(parameters);
-  const args = convertArguments(JSON.parse(readFileSync(0, 'utf8')), parameters);
+  const args = convertArguments(JSON.parse(input), parameters);
   const exported = createRequire(import.meta.url)(solutionFile);
   const methodStyle = style === 'solution';
   if (typeof exported !== 'function') {
@@ -109,8 +107,8 @@ function snapshot(value, { name, returnType }) {
     : name + '() must return a value of type ' + returnType + '.');
 }
 
-function invokeClass(solutionFile, { name, constructorParameters, methods }) {
-  const { constructorArgs, calls } = JSON.parse(readFileSync(0, 'utf8'));
+function invokeClass(solutionFile, { name, constructorParameters, methods }, input) {
+  const { constructorArgs, calls } = JSON.parse(input);
   provideTypes([...constructorParameters, ...methods.flatMap(({ parameters }) => parameters)]);
   const declaredMethods = new Map(methods.map((method) => [method.name, method]));
   const outputs = [];
@@ -145,35 +143,16 @@ async function run() {
 
   const { source, input, entrypoint, signature, classSignature, classBinding } = JSON.parse(line);
   const exportName = classBinding ?? classSignature?.name ?? (signature?.style === 'solution' ? 'Solution' : entrypoint);
-  const exportSolution = exportName
-    ? '\n;module.exports = typeof ' + exportName + ' === "function" ? ' + exportName + ' : undefined;\n'
-    : '';
+  const exportSolution = '\n;module.exports = typeof ' + exportName + ' === "function" ? ' + exportName + ' : undefined;\n';
   const directory = mkdtempSync(join(tmpdir(), 'practice-room-js-'));
   try {
     const solutionFile = join(directory, 'solution.cjs');
-    const inputFile = join(directory, 'input');
     writeFileSync(solutionFile, source + exportSolution);
-    writeFileSync(inputFile, input);
-
-    const stdin = openSync(inputFile, 'r');
-    try {
-      // Structured runs use fd 3 for return values and send console output to stderr.
-      const child = exportName
-        ? spawnSync(process.execPath, [
-          fileURLToPath(import.meta.url), classSignature ? '--invoke-class' : '--invoke',
-          solutionFile, JSON.stringify(classSignature ?? signature),
-        ], { stdio: [stdin, 2, 2, 1] })
-        : spawnSync(process.execPath, [solutionFile], { stdio: [stdin, 'inherit', 'inherit'] });
-      if (child.error) throw child.error;
-      process.exitCode = child.status ?? 1;
-    } finally {
-      closeSync(stdin);
-    }
+    if (classSignature) invokeClass(solutionFile, classSignature, input);
+    else invoke(solutionFile, signature, input);
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
 
-if (process.argv[2] === '--invoke-class') invokeClass(process.argv[3], JSON.parse(process.argv[4]));
-else if (process.argv[2] === '--invoke') invoke(process.argv[3], JSON.parse(process.argv[4]));
-else await run();
+await run();

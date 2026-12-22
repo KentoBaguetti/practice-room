@@ -14,7 +14,7 @@ Open http://127.0.0.1:4174. Compose builds the frontend, starts the API, and bui
 
 Stop it with Ctrl+C or `docker compose down`. The data directory stays on your Mac. If the port is busy, run `PRACTICE_ROOM_PORT=4184 docker compose up --build` and open port 4184. Set `PRACTICE_ROOM_DATA_DIR` to use a separate local data folder, such as for testing a branch.
 
-The API uses the Docker socket to launch disposable runner containers. Keep this setup on your own machine. Compose publishes the app on loopback and only the API container receives the socket. If your engine uses a different socket path, set `PRACTICE_ROOM_DOCKER_SOCKET`.
+The API connects directly to Docker Engine API v1.44 over a local Unix socket. The app image needs no Docker CLI. Keep this setup on your own machine. Compose publishes the app on loopback and only the API container receives the socket. If your engine uses a different socket path, set `PRACTICE_ROOM_DOCKER_SOCKET` to its absolute path on the host.
 
 ## Run directly on your Mac
 
@@ -28,6 +28,10 @@ npm start
 ```
 
 Open http://127.0.0.1:4174. The library and editor can still open while Docker is stopped. Inside a problem, use **Check runner** after starting OrbStack or building the runner images. Use `npm run setup:runner` to build all runner images. If your Python and JavaScript images are current, use `npm run setup:runner:cpp` to build just the C++ image.
+
+When upgrading, rebuild the runner images with `npm run setup:runner` for local Node development or `docker compose up --build` for Compose. The API expects Python 0.10, JavaScript 0.7 and C++ 0.6.
+
+When Node runs on the host, the API uses `PRACTICE_ROOM_DOCKER_SOCKET`, then `DOCKER_HOST`, then the selected Docker context. The default socket is `/var/run/docker.sock`. Remote TCP and SSH endpoints are unsupported. Restart the API after changing contexts. Successful readiness checks are cached for five seconds per language. A runner error clears the cache and failed checks are retried on the next request.
 
 For live reload, use `npm run dev` and open http://127.0.0.1:5173. The API listens on 127.0.0.1:4174 and the development server proxies its requests.
 
@@ -57,7 +61,11 @@ Choose **Redo later** beside the timer to queue a question or remove it from the
 - In the editor, press Cmd+Enter (Ctrl+Enter on Windows or Linux) to run the selected case or project tests. Add Shift to run every problem example in single-file practice. Only **Submit** creates a submission.
 - **Submit** checks approved cases until the first failure. The **Submissions** pane beside **Description** shows your verdict, pass count and runtime. When a visible example fails, the immediate result includes its output. Hidden cases stay private and saved history keeps the summary. Data structure and algorithm exercises compare returned values. If you previously saved a standard-input draft for a converted problem, open **Previous standard-input draft** in its description to view that code. Submission history stays linked to the original problem.
 
-The build files live under `docker/`. `app.Dockerfile` builds the web app and API, and `python.Dockerfile`, `javascript.Dockerfile`, and `cpp.Dockerfile` build the runner images. Run the build commands from the repository root so each image can copy its source files. The runner starts a fresh container per case with no networking or host mounts, a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
+The build files live under `docker/`. `app.Dockerfile` builds the web app and API, and `python.Dockerfile`, `javascript.Dockerfile`, and `cpp.Dockerfile` build the runner images. Run the build commands from the repository root so each image can copy its source files.
+
+For single-file **Run all** and **Submit**, the API restarts a stopped container within one request. Each case gets a fresh process and empty temporary filesystem. The host judges the result before sending the next input. Timeouts, output limits and memory exhaustion retire the container. The API removes exited containers in the background and waits for cleanup on shutdown. Successful C++ builds can be reused across requests in the same API process, up to 16 builds or 8 MiB.
+
+Runner containers have no networking or host mounts. They use a non-root user, a read-only root filesystem, and time, memory, process, and output limits. Keep the app accessible only over loopback for personal practice. Treat hosting a shared runner as a separate deployment design.
 
 C++ uses GCC in C++20 mode. Run compiles once for the selected input. Run all and Submit compile once per batch and run the executable in a fresh sandbox for each case. Class exercises use the constructor and public methods shown in the starter. The workspace shows compiler errors before any case runs.
 
@@ -100,6 +108,8 @@ npm run build
 With Google Chrome installed, run `npm run test:browser` to build and test the practice flow in headless Chrome. The suite uses temporary databases, a local server on port 4397 (override with `PRACTICE_BROWSER_PORT`) and simulated runner and AI responses. Set `PRACTICE_SCREENSHOTS` to a directory to capture the tested layouts.
 
 The API tests in `tests/server/` cover draft persistence and migration, runtime selection, function arguments, judging, origin validation, and concurrent runs using an injected runner. They run without Docker.
+
+After building the runner images, run `node --test tests/docker/runner.mjs` to exercise all three languages and Python project tests against the local Docker engine. This suite also checks case isolation and recovery after timeout, output and memory limits.
 
 ## Share the question bank
 

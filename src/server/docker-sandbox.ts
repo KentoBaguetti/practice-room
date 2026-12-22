@@ -9,7 +9,7 @@ import type { RunnerJob } from './docker-runner.ts';
 
 const images: Record<Language, string> = {
   python: projectRunnerRegistry[PYTHON_UNITTEST].image,
-  javascript: 'practice-room-javascript:0.6',
+  javascript: 'practice-room-javascript:0.7',
   cpp: 'practice-room-cpp:0.6',
 };
 const API = '/v1.44';

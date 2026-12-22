@@ -83,7 +83,7 @@ test('batches reuse a hardened container only after exit, and shutdown drains ba
   batch.close();
   assert.equal(configs.length, 1);
   assert.deepEqual(configs[0], {
-    Image: 'practice-room-python:0.9', User: '65534:65534',
+    Image: 'practice-room-python:0.10', User: '65534:65534',
     OpenStdin: true, StdinOnce: true, AttachStdin: true, AttachStdout: true, AttachStderr: true,
     HostConfig: {
       NetworkMode: 'none', ReadonlyRootfs: true, CapDrop: ['ALL'], SecurityOpt: ['no-new-privileges:true'],

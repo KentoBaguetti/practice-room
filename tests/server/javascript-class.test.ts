@@ -9,7 +9,7 @@ import { javascriptClassBinding } from '../../src/domain.ts';
 import { javascriptClassStarter } from '../../src/server/solution-starters.ts';
 import type { ClassSequence, ClassSignature } from '../../src/domain.ts';
 
-const bootstrap = fileURLToPath(new URL('../../src/server/javascript-bootstrap.mjs', import.meta.url));
+const entrypoint = fileURLToPath(new URL('../../src/server/javascript-entry.sh', import.meta.url));
 const classSignature: ClassSignature = {
   name: 'Buffer',
   constructorParameters: [{ name: 'root', type: 'TreeNode' }],
@@ -38,22 +38,51 @@ const source = `class Buffer {
   values() { return this.items; }
 }`;
 
-function execute(code: string, input = sequence, signature = classSignature) {
+function runPacket(input: string) {
   const directory = mkdtempSync(join(tmpdir(), 'practice-js-test-'));
   try {
-    const result = spawnSync(process.execPath, [bootstrap], {
-      input: JSON.stringify({ source: code, input: JSON.stringify(input), classSignature: signature, classBinding: javascriptClassBinding(signature.name) }) + '\n',
+    const result = spawnSync('sh', [entrypoint], {
+      input,
       env: { ...process.env, TMPDIR: directory },
       encoding: 'utf8',
       timeout: 5000,
     });
     assert.ifError(result.error);
     assert.equal(result.status, 0, result.stderr);
-    return { outcome: JSON.parse(result.stdout), console: result.stderr };
+    return result;
   } finally {
     rmSync(directory, { recursive: true, force: true });
   }
 }
+
+function execute(code: string, input = sequence, signature = classSignature) {
+  const job = { source: code, input: JSON.stringify(input), classSignature: signature, classBinding: javascriptClassBinding(signature.name) };
+  const result = runPacket('structured\n' + JSON.stringify(job) + '\n');
+  return { outcome: JSON.parse(result.stdout), console: result.stderr };
+}
+
+test('structured JavaScript separates raw writes and logs from the return value', () => {
+  const job = {
+    entrypoint: 'double', signature: { name: 'double', parameters: [{ name: 'x', type: 'int' }], returnType: 'int' },
+    source: 'function double(x) { require("node:fs").writeSync(1, "raw log"); console.log("console log"); return x * 2; }',
+    input: '[4]',
+  };
+  const result = runPacket('structured\n' + JSON.stringify(job) + '\n');
+  assert.equal(result.stdout, '8');
+  assert.equal(result.stderr, 'raw logconsole log\n');
+});
+
+test('standard JavaScript runs the main module with exact stdin bytes and separate stderr', () => {
+  const code = `if (require.main !== module) throw new Error('expected main');
+    console.error('log');
+    process.stdout.write(require('node:fs').readFileSync(0));`;
+  const encode = (value: string) => Buffer.from(value).toString('base64');
+  for (const input of ['', 'a\\b\r\n c\n☕\0\n\n', 'x'.repeat(12 * 1024)]) {
+    const result = runPacket('stdio\n' + encode(code) + '\n' + encode(input) + '\n');
+    assert.equal(result.stdout, input);
+    assert.equal(result.stderr, 'log\n');
+  }
+});
 
 test('JavaScript calls share an instance and snapshot returned arrays at each step', () => {
   const first = execute(source);

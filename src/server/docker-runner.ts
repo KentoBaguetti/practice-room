@@ -57,7 +57,11 @@ export async function runJob(job: RunnerJob, sandbox: Sandbox): Promise<RunnerRe
     : { ...job, entrypoint: signature?.name, classBinding };
   const timeout = compiling ? COMPILE_TIMEOUT : config?.timeoutMs ?? RUN_TIMEOUT;
   const stdoutLimit = compiling ? 4 * Math.ceil(ARTIFACT_LIMIT / 3) : project ? OUTPUT_LIMIT : undefined;
-  const input = JSON.stringify(payload) + '\n';
+  let input = JSON.stringify(payload) + '\n';
+  if (job.phase === 'run' && job.language === 'javascript') {
+    input = signature || classSignature ? 'structured\n' + input
+      : 'stdio\n' + Buffer.from(job.source).toString('base64') + '\n' + Buffer.from(job.input).toString('base64') + '\n';
+  }
   const ran = await sandbox.execute(job, input, timeout, stdoutLimit);
   const stdout = compiling || project ? '' : ran.stdout;
   if (ran.failure === 'timeout') {

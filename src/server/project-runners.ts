@@ -13,7 +13,7 @@ interface ProjectRunner {
 export const projectRunnerRegistry = {
   [PYTHON_UNITTEST]: {
     language: 'python',
-    image: 'practice-room-python:0.9',
+    image: 'practice-room-python:0.10',
     timeoutMs: 8000,
     memoryMiB: 256,
     discovery: { directory: 'tests', pattern: 'test_*.py' },
