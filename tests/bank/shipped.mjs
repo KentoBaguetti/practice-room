@@ -8,7 +8,7 @@ import { test } from 'node:test';
 import { languages } from '../../src/domain.ts';
 import { createApp } from '../../src/server/app.ts';
 
-test('shipped exercises open with runnable examples and Submit cases or a project suite', async (t) => {
+test('shipped exercises open with runnable examples or project tests and independent Submit checks', async (t) => {
   const data = mkdtempSync(join(tmpdir(), 'practice-shipped-'));
   t.after(() => rmSync(data, { recursive: true, force: true }));
   cpSync(new URL('../../data/question-bank/', import.meta.url), join(data, 'question-bank'), { recursive: true });
@@ -30,7 +30,8 @@ test('shipped exercises open with runnable examples and Submit cases or a projec
         assert.equal((await request(url)).problem.canRunTests, true, id);
         const attempts = url + '/codebase/attempts';
         const attempt = await request(attempts, 'POST');
-        const { files } = await request(attempts + '/' + attempt.id);
+        const { files, submissions } = await request(attempts + '/' + attempt.id);
+        assert.deepEqual(submissions, [], id);
         assert.ok(files.includes(attempt.entryFile), id);
         assert.ok(files.some((path) => /^tests\/test_.*\.py$/.test(path)), id);
         continue;

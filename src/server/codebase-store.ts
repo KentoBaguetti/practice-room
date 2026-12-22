@@ -1,5 +1,5 @@
 import type { DatabaseSync } from 'node:sqlite';
-import type { CodebaseAttempt, CodebaseTestRun, RunResult } from '../domain.ts';
+import type { CodebaseAttempt, CodebaseSubmission, CodebaseTestRun, RunResult } from '../domain.ts';
 
 export function prepareCodebaseStore(db: DatabaseSync) {
   const listCodebaseAttempts = db.prepare(`
@@ -15,6 +15,18 @@ export function prepareCodebaseStore(db: DatabaseSync) {
   const listRuns = db.prepare(`
     SELECT id, test_id AS testId, verdict, created_at AS createdAt, result
     FROM codebase_test_runs WHERE attempt_id = ? ORDER BY id DESC LIMIT 25
+  `);
+  const insertSubmission = db.prepare(`
+    INSERT INTO codebase_submissions (attempt_id, verdict, created_at) VALUES (?, ?, ?)
+    RETURNING id, verdict, created_at AS createdAt
+  `);
+  const listSubmissions = db.prepare(`
+    SELECT id, verdict, created_at AS createdAt FROM codebase_submissions WHERE attempt_id = ? ORDER BY id DESC LIMIT 25
+  `);
+  const submissionProgress = db.prepare(`
+    SELECT MAX(CASE WHEN submissions.verdict = 'passed' THEN 2 ELSE 1 END) AS level
+    FROM codebase_submissions submissions JOIN codebase_attempts attempts ON attempts.id = submissions.attempt_id
+    WHERE attempts.problem_id = ? AND submissions.verdict <> 'incomplete'
   `);
   const progress = db.prepare(`
     SELECT MAX(CASE WHEN runs.test_id IS NULL AND runs.verdict = 'passed' THEN 2 ELSE 1 END) AS level
@@ -44,8 +56,16 @@ export function prepareCodebaseStore(db: DatabaseSync) {
       const rows = listRuns.all(attemptId) as unknown as (Omit<CodebaseTestRun, 'result'> & { result: string })[];
       return rows.map(({ result, ...run }) => ({ ...run, result: JSON.parse(result) as RunResult }));
     },
-    progress(problemId: string) {
-      return Number(progress.get(problemId)?.level ?? 0);
+    recordSubmission(attemptId: string, verdict: CodebaseSubmission['verdict']) {
+      return insertSubmission.get(attemptId, verdict, new Date().toISOString()) as unknown as CodebaseSubmission;
+    },
+    submissions(attemptId: string) {
+      return listSubmissions.all(attemptId) as unknown as CodebaseSubmission[];
+    },
+    progress(problemId: string, graded: boolean) {
+      const practice = Number(progress.get(problemId)?.level ?? 0);
+      if (!graded) return practice;
+      return Math.max(Math.min(practice, 1), Number(submissionProgress.get(problemId)?.level ?? 0));
     },
     remove(problemId: string) {
       removeCodebaseAttempts.run(problemId);

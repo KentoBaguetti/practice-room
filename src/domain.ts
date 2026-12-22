@@ -236,7 +236,15 @@ export interface CodebaseDiff {
   modified: string;
 }
 
+export interface CodebaseSubmission {
+  id: number;
+  verdict: 'passed' | 'failed' | 'timeout' | 'output_limit' | 'incomplete';
+  createdAt: string;
+}
+
 export interface CodebaseFiles {
+  /** Present only for attempts with independent author checks. */
+  submissions?: CodebaseSubmission[];
   files: string[];
 }
 

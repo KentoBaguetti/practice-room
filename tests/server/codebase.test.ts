@@ -203,8 +203,8 @@ test('edits an attempt file tree and persists project test history across restar
     assert.equal((await run('test_example')).json().status, 'completed');
     assert.equal(await progress(), 'Attempted');
     assert.equal((await run()).json().status, 'completed');
-    assert.equal(await progress(), 'Solved');
-    assert.equal((await app.inject({ url: problem, headers })).json().problem.resume, undefined);
+    assert.equal(await progress(), 'Attempted');
+    assert.equal((await app.inject({ url: problem, headers })).json().problem.resume?.attemptId, id);
 
     assert.equal((await app.inject({ method: 'DELETE', url: file('new/helpers.py'), headers })).statusCode, 200);
     assert.equal((await app.inject({ url: file('new/helpers.py'), headers })).statusCode, 404);
@@ -216,7 +216,7 @@ test('edits an attempt file tree and persists project test history across restar
 
     await app.close();
     app = createApp(options).app;
-    assert.equal(await progress(), 'Solved');
+    assert.equal(await progress(), 'Attempted');
     const history = (await app.inject({ url: url + '/test-runs', headers })).json().runs;
     assert.deepEqual(history.map(({ testId, verdict }: { testId: string | null; verdict: string }) => [testId, verdict]),
       [[null, 'passed'], ['test_example', 'passed'], [null, 'failed'], [null, 'failed'], [null, 'failed'], [null, 'incomplete']]);
