@@ -1,7 +1,7 @@
 import { isProjectTestFramework, projectJob } from './project-runners.ts';
 import type { ProjectTestFramework } from './project-runners.ts';
 import type { ProjectTestFile } from './docker-runner.ts';
-import { authorChecks, submissionVerdict } from './project-checks.ts';
+import { authorChecks, checkRosterTests, submissionVerdict } from './project-checks.ts';
 import { fitsText } from './validation.ts';
 import { recoverDeletion, writeTextAtomically } from './fs-utils.ts';
 import { randomUUID } from 'node:crypto';
@@ -173,9 +173,12 @@ export function createCodebaseService(
     if (!checks) throw new RouteError(422, 'This attempt has no author checks.');
     return async () => {
       const files = projectSnapshot(root, PYTHON_UNITTEST, undefined, checks);
+      // Capture both snapshots before awaiting the runner so later edits cannot affect grading.
+      const rosterTests = id === 'attendance-csv' ? projectSnapshot(root, PYTHON_UNITTEST) : undefined;
       let verdict: CodebaseSubmission['verdict'];
       try {
         verdict = submissionVerdict(await runProject(files, undefined, PYTHON_UNITTEST));
+        if (verdict === 'passed' && rosterTests) verdict = await checkRosterTests(rosterTests, runProject);
       } catch {
         verdict = 'incomplete';
       }

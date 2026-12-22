@@ -176,3 +176,33 @@ def upload(send, *, sleep, max_attempts=3, base_delay=1, max_delay=8):
   assert.equal(await submit(path, repair.replace('return send()', 'return bool(send())')), 'failed');
   assert.equal(await submit(path, repair), 'passed');
 });
+
+test('Attendance Submit requires a test that catches lost quotes in team names', { skip: missingPython }, async (t) => {
+  const path = 'tests/test_roster.py';
+  const submit = await gradingFixture(t, 'attendance-csv', 'attendance/roster.py', {
+    [path]: '',
+    'attendance/roster.py': `import csv, io
+def parse_roster(text):
+    rows = csv.reader(io.StringIO(text))
+    next(rows)
+    return [(r[0].strip(), r[1].strip()) for r in rows if r and r[0].strip() and r[1].strip()]
+`,
+    'attendance/report.py': `from collections import Counter
+from attendance.roster import parse_roster
+def attendance_summary(text):
+    return dict(Counter(dict(parse_roster(text)).values()))
+`,
+  });
+  const tests = String.raw`import unittest
+from attendance.roster import parse_roster
+class Roster(unittest.TestCase):
+    def test_comma(self):
+        self.assertEqual(parse_roster('id,team\n1,"A,B"'), [('1', 'A,B')])
+`;
+  assert.equal(await submit(path, tests), 'failed');
+  assert.equal(await submit(path, tests + '    def test_broken(self): self.fail()'), 'failed');
+  const regression = String.raw`    def test_quote(self):
+        self.assertEqual(parse_roster('id,team\n2,"Team ""Blue"""'), [('2', 'Team "Blue"')])
+`;
+  assert.equal(await submit(path, tests + regression), 'passed');
+});
