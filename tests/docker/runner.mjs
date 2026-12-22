@@ -1,9 +1,13 @@
 // Opt-in integration suite. Build the runner images with npm run setup:runner first.
 import assert from 'node:assert/strict';
+import { channel } from 'node:diagnostics_channel';
+import { once } from 'node:events';
 import { mkdtempSync, rmSync } from 'node:fs';
 import { request } from 'node:http';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { DatabaseSync } from 'node:sqlite';
+import { json } from 'node:stream/consumers';
 import { test } from 'node:test';
 import { setTimeout as delay } from 'node:timers/promises';
 import { createApp } from '../../src/server/app.ts';
@@ -83,33 +87,75 @@ class Math(unittest.TestCase):
   assert.equal(rerun.tests.length, 1);
 });
 
-test('closing the app after an HTTP disconnect removes the running sandbox', async (t) => {
+async function shutdownDuringRun(t, action, payload, { disconnect = false } = {}) {
   const docker = createDockerEngine(dockerSocketPath());
   t.after(() => docker.close());
   const list = () => docker.request('GET', '/v1.44/containers/json?all=1', 2500);
-  const existing = new Set((await list()).map(container => container.Id));
+  // A single batch can restart the same container ID for multiple cases.
+  const starts = [];
+  const requests = channel('http.client.request.start');
+  const recordStart = ({ request }) => {
+    const match = request.path.match(/\/containers\/([a-f0-9]{64})\/start$/);
+    if (match) starts.push(match[1]);
+  };
+  requests.subscribe(recordStart);
+  t.after(() => requests.unsubscribe(recordStart));
+
   const root = mkdtempSync(join(tmpdir(), 'practice-shutdown-'));
   t.after(() => rmSync(root, { recursive: true, force: true }));
-  const { app } = createApp({ databasePath: join(root, 'practice.sqlite'), provider: null });
+  const databasePath = join(root, 'practice.sqlite');
+  const { app } = createApp({ databasePath, provider: null });
   const address = await app.listen({ host: '127.0.0.1', port: 0 });
-  const req = request(address + '/api/problems/two-sum/run?language=python', {
+  const req = request(address + '/api/problems/two-sum/' + action + '?language=python', {
     method: 'POST',
     headers: { host: '127.0.0.1:4174', origin: 'http://127.0.0.1:4174', 'content-type': 'application/json' },
   });
-  req.on('error', () => {}); // The client deliberately disconnects before the response.
-  let running;
-  try {
-    req.end(JSON.stringify({ source: 'import time\ntime.sleep(4)', input: '[[1,2],3]' }));
-    for (let i = 0; i < 100 && !running; i++) {
-      await delay(20);
-      running = (await list()).find(c => !existing.has(c.Id) && c.State === 'running'
-        && c.Names.some(name => /^\/practice-room-[a-f0-9-]{36}$/.test(name)));
+  if (disconnect) req.on('error', () => {});
+  const response = disconnect ? undefined : once(req, 'response').then(async ([res]) => {
+    assert.equal(res.statusCode, 200);
+    return json(res);
+  });
+  async function shutdown() {
+    try {
+      req.end(JSON.stringify(payload));
+      for (let i = 0; i < 100; i++) {
+        await delay(20);
+        if (starts.length && (await list()).some(c => c.Id === starts[0] && c.State === 'running')) break;
+      }
+      await delay(100); // Allow the interpreter to enter the sleeping solution.
+      assert.equal(starts.length, 1);
+      assert.ok((await list()).some(c => c.Id === starts[0] && c.State === 'running'));
+    } finally {
+      if (disconnect) req.destroy();
+      await app.close();
     }
-    assert.ok(running, 'expected a running practice sandbox before disconnect');
-    await delay(100); // Allow the interpreter to enter the sleeping solution.
-  } finally {
-    req.destroy();
-    await app.close();
   }
-  assert.equal((await list()).some(c => c.Id === running.Id), false);
+  const [result] = await Promise.all([response, shutdown()]);
+  assert.equal(starts.length, 1, 'no later case should start during shutdown');
+  assert.equal((await list()).some(c => c.Id === starts[0]), false);
+  return { result, databasePath };
+}
+
+test('closing the app after an HTTP disconnect removes the running sandbox', async (t) => {
+  await shutdownDuringRun(t, 'run', { source: 'import time\ntime.sleep(4)', input: '[[1,2],3]' }, { disconnect: true });
+});
+
+test('shutdown interrupts a connected submission before the second case and saves the result', async (t) => {
+  const source = `import time
+def two_sum(nums, target):
+    time.sleep(2.1)
+    for i, x in enumerate(nums):
+        for j in range(i + 1, len(nums)):
+            if x + nums[j] == target:
+                return [i, j]`;
+  const { result, databasePath } = await shutdownDuringRun(t, 'submit', { source });
+  assert.equal(result.status, 'runner_error');
+  assert.equal(result.passed, 0);
+  assert.ok(result.total > 1);
+  const db = new DatabaseSync(databasePath, { readOnly: true });
+  try {
+    assert.equal(db.prepare('SELECT status FROM submissions WHERE id = ?').get(result.id).status, result.status);
+  } finally {
+    db.close();
+  }
 });

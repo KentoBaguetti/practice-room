@@ -77,9 +77,16 @@ export function createApp(options: Options) {
   }
 
   app.addHook('onRequest', protect);
+  // Fastify waits for connected requests before onClose. Cancel their work
+  // first, then observe the same cleanup result in onClose to propagate errors.
+  let runnerShutdown: Promise<void> | undefined;
+  app.addHook('preClose', async () => {
+    runnerShutdown = runner.close();
+    await runnerShutdown.catch(() => {});
+  });
   app.addHook('onClose', async () => {
     try {
-      await runner.close();
+      await (runnerShutdown ?? runner.close());
     } finally {
       // A disconnected client can leave its handler finishing a submission.
       // Fastify handles the request error, but its database must stay open.
