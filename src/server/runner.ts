@@ -1,7 +1,7 @@
 import { PYTHON_UNITTEST } from '../codebase-domain.ts';
 import { cachedCompiler } from './compile-cache.ts';
 import { runJob } from './docker-runner.ts';
-import { createSandboxPool } from './docker-sandbox.ts';
+import { createSandboxPool, SandboxCleanupError } from './docker-sandbox.ts';
 import { projectJob } from './project-runners.ts';
 import type { ProjectTestFramework } from './project-runners.ts';
 import type { ClassSignature, FunctionSignature, Language, RunResult, RunStatus } from '../domain.ts';
@@ -28,8 +28,9 @@ export function createRunner(pool = createSandboxPool()) {
     let result: RunnerResult;
     try {
       result = await runJob(job, sandbox);
-    } catch {
-      result = { status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message: 'The solution runner failed. Check Docker and the runner image.' };
+    } catch (error) {
+      const message = error instanceof SandboxCleanupError ? error.message : 'The solution runner failed. Check Docker and the runner image.';
+      result = { status: 'runner_error', stdout: '', stderr: '', durationMs: 0, message };
     }
     if (result.status === 'runner_error') {
       pool.invalidate();

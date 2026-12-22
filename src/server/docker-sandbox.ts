@@ -17,6 +17,12 @@ const HEALTH_TTL = 5000;
 const containers = API + '/containers/';
 type Engine = ReturnType<typeof createDockerEngine>;
 
+export class SandboxCleanupError extends Error {
+  constructor() {
+    super('Docker could not confirm the previous sandbox stopped. Check Docker and retry.');
+  }
+}
+
 function containerConfig(job: RunnerJob) {
   const project = job.phase === 'project' ? projectRunnerRegistry[job.framework] : undefined;
   const memory = (project?.memoryMiB ?? (job.phase === 'compile' ? 512 : 256)) * 1024 * 1024;
@@ -36,7 +42,8 @@ function containerConfig(job: RunnerJob) {
 export function createSandboxPool(connect = () => createDockerEngine(dockerSocketPath()), now = Date.now) {
   let client: Engine | undefined;
   const engine = () => client ??= connect();
-  const pending = new Set<Promise<void>>();
+  const pending = new Set<Promise<boolean>>();
+  const unconfirmed = new Set<string>();
   const sessions = new Set<() => Promise<void>>();
   let closing = false;
   const readyUntil = new Map<Language, number>();
@@ -48,10 +55,12 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
   }
 
   async function runnerAvailability(language: Language): Promise<RunnerAvailability> {
+    if (closing) return { ready: false, message: 'Runner closing.' };
     const ready = { ready: true, message: languages[language].label + ' runner ready' };
-    if ((readyUntil.get(language) ?? 0) > now()) return ready;
+    if (!unconfirmed.size && (readyUntil.get(language) ?? 0) > now()) return ready;
     const version = revision;
     try {
+      if (unconfirmed.size) await retryCleanup();
       // Image inspection also checks daemon reachability. A 404 distinguishes a missing image.
       const image = await engine().request<{ Id: string }>('GET', API + '/images/' + images[language] + '/json', 2500);
       if (!image.Id) throw new Error('Missing image ID');
@@ -59,6 +68,7 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
       return ready;
     } catch (error) {
       invalidate();
+      if (error instanceof SandboxCleanupError) return { ready: false, message: error.message };
       return { ready: false, message: error instanceof DockerHttpError && error.statusCode === 404
         ? 'Run npm run setup:runner in the project, then check again.'
         : 'Start your Docker engine (for example, OrbStack), then check again.' };
@@ -69,19 +79,49 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
     for (let attempt = 0; attempt < 2; attempt++) {
       try {
         await engine().request('DELETE', path + '?force=1', 3000);
-        return;
+        return true;
       } catch (error) {
-        if (error instanceof DockerHttpError && error.statusCode === 404) return;
+        if (error instanceof DockerHttpError && error.statusCode === 404) return true;
         invalidate();
         if (attempt) console.warn('Could not remove Docker sandbox', path);
       }
     }
+    return false;
+  }
+
+  async function stopped(path: string) {
+    try {
+      const { State } = await engine().request<{ State: { Running: boolean } }>('GET', path + '/json', 2000);
+      return State.Running === false;
+    } catch (error) {
+      return error instanceof DockerHttpError && error.statusCode === 404;
+    }
+  }
+
+  // A timeout or lost attachment does not imply that the process exited.
+  // Keep its ID across requests until Docker confirms deletion or exit.
+  async function retire(path: string) {
+    if (await remove(path) || await stopped(path)) {
+      unconfirmed.delete(path);
+      return;
+    }
+    unconfirmed.add(path);
+    throw new SandboxCleanupError();
+  }
+
+  // Readiness checks can overlap a new request or shutdown.
+  let retrying: Promise<void> | undefined;
+  function retryCleanup() {
+    return retrying ??= (async () => {
+      for (const path of unconfirmed) await retire(path);
+    })().finally(() => { retrying = undefined; });
   }
 
   function sandbox() {
     let path: string | undefined;
     let running: Promise<unknown> | undefined;
     let interrupt: (() => void) | undefined;
+    let cleanupFailed = false;
 
     async function shutdown() {
       // Cancel the attachment, keeping the HTTP client alive for force removal.
@@ -104,17 +144,23 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
 
     async function execute(...args: Parameters<typeof run>) {
       if (closing || running) throw new Error('Sandbox unavailable');
+      // Avoid repeating the full Docker retry budget for every remaining example.
+      if (cleanupFailed) throw new SandboxCleanupError();
       sessions.add(shutdown);
       const task = run(...args);
       running = task;
       try {
         return await task;
+      } catch (error) {
+        cleanupFailed = error instanceof SandboxCleanupError;
+        throw error;
       } finally {
         running = undefined;
       }
     }
 
     async function run(job: RunnerJob, input: string, timeout: number, stdoutLimit?: number) {
+      if (unconfirmed.size) await retryCleanup();
       const docker = engine();
       if (!path) {
         // Backpressure if the daemon is slow to remove old containers.
@@ -166,7 +212,7 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
       } finally {
         if (!stopped) {
           path = undefined;
-          await remove(target);
+          await retire(target);
         }
       }
     }
@@ -178,7 +224,11 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
     closing = true;
     await Promise.all(Array.from(sessions, shutdown => shutdown()));
     await Promise.all(pending);
-    client?.close();
+    try {
+      await retryCleanup();
+    } finally {
+      client?.close();
+    }
   }
   return { runnerAvailability, sandbox, invalidate, close };
 }

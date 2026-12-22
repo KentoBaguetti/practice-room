@@ -15,6 +15,7 @@ function fixture() {
   const configs: unknown[] = [];
   let clock = 10;
   const state = {
+    deleteError: 0, running: true,
     missing: false, offline: false, lostCreate: false, oom: false, closed: false,
     failure: undefined as 'timeout' | 'output_limit' | undefined,
     creating: Promise.resolve(), exchanging: Promise.resolve(), removing: Promise.resolve(),
@@ -34,8 +35,11 @@ function fixture() {
         return { Id: String(configs.length).padStart(64, '0') } as T;
       }
       if (path.endsWith('/wait')) return { StatusCode: state.oom ? 137 : 0 } as T;
-      if (path.endsWith('/json')) return { State: { OOMKilled: state.oom } } as T;
-      if (method === 'DELETE') await state.removing;
+      if (path.endsWith('/json')) return { State: { Running: state.running, OOMKilled: state.oom } } as T;
+      if (method === 'DELETE') {
+        await state.removing;
+        if (state.deleteError) throw new DockerHttpError(state.deleteError);
+      }
       return undefined as T;
     },
     async attach(path) {
@@ -178,4 +182,64 @@ test('shutdown drains active and between-case batch sessions before closing Dock
   assert.equal(state.closed, true);
   batch.close();
   assert.equal(calls.filter(call => call.startsWith('DELETE')).length, 2);
+});
+
+test('failed removal blocks the batch and later jobs until Docker confirms exit', async (t) => {
+  const warnings = t.mock.method(console, 'warn', () => {});
+  const { runner, state, calls, configs } = fixture();
+  t.after(runner.close);
+  const batch = runner.openBatch();
+  state.failure = 'timeout';
+  state.deleteError = 500;
+  const first = await batch.run('python', '', '');
+  assert.equal(first.status, 'runner_error');
+  assert.match(first.message!, /previous sandbox stopped/);
+  assert.equal(warnings.mock.callCount(), 1);
+  assert.equal(calls.filter(c => c.startsWith('DELETE')).length, 2);
+  state.failure = undefined;
+  assert.equal((await batch.run('python', '', '')).status, 'runner_error');
+  assert.equal(calls.filter(c => c.startsWith('DELETE')).length, 2);
+  batch.close();
+  assert.equal((await runner.runnerAvailability('python')).ready, false);
+  assert.equal((await runner.runSolution('javascript', '', '')).status, 'runner_error');
+  assert.equal(configs.length, 1);
+  assert.equal(calls.filter(c => c.endsWith('/start')).length, 1);
+
+  state.running = false;
+  assert.equal((await runner.runSolution('javascript', '', '')).status, 'completed');
+  assert.equal(configs.length, 2);
+});
+
+test('an unavailable inspection keeps the runner blocked until removal returns 404', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { runner, state, configs } = fixture();
+  t.after(runner.close);
+  state.failure = 'output_limit';
+  state.deleteError = 503;
+  const deleting = deferred();
+  state.removing = deleting.promise;
+  const result = runner.runSolution('python', '', '');
+  await new Promise(resolve => setImmediate(resolve));
+  state.offline = true;
+  deleting.resolve();
+  assert.equal((await result).status, 'runner_error');
+  assert.equal((await runner.runSolution('python', '', '')).status, 'runner_error');
+  assert.equal(configs.length, 1);
+  state.offline = false;
+  state.failure = undefined;
+  state.deleteError = 404;
+  assert.equal((await runner.runnerAvailability('python')).ready, true);
+  assert.equal((await runner.runSolution('python', '', '')).status, 'completed');
+  assert.equal(configs.length, 2);
+});
+
+test('shutdown makes a final removal attempt and reports any still-running sandbox', async (t) => {
+  t.mock.method(console, 'warn', () => {});
+  const { runner, state, calls } = fixture();
+  state.failure = 'timeout';
+  state.deleteError = 500;
+  await runner.runSolution('python', '', '');
+  await assert.rejects(runner.close(), /previous sandbox stopped/);
+  assert.equal(calls.filter(c => c.startsWith('DELETE')).length, 4);
+  assert.equal(state.closed, true);
 });
