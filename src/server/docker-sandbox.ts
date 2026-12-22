@@ -37,6 +37,8 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
   let client: Engine | undefined;
   const engine = () => client ??= connect();
   const pending = new Set<Promise<void>>();
+  const sessions = new Set<() => Promise<void>>();
+  let closing = false;
   const readyUntil = new Map<Language, number>();
   let revision = 0;
 
@@ -78,10 +80,21 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
 
   function sandbox() {
     let path: string | undefined;
+    let running: Promise<unknown> | undefined;
+    let interrupt: (() => void) | undefined;
+
+    async function shutdown() {
+      // Cancel the attachment, keeping the HTTP client alive for force removal.
+      interrupt?.();
+      // The caller handles execution failures. Wait for its cleanup either way.
+      await running?.catch(() => {});
+      close();
+    }
 
     // Completed jobs are stopped already. Only the deletion of an exited
     // container can safely overlap the next execution.
     function close() {
+      sessions.delete(shutdown);
       if (!path) return;
       const cleanup = remove(path);
       path = undefined;
@@ -89,11 +102,24 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
       void cleanup.then(() => pending.delete(cleanup));
     }
 
-    async function execute(job: RunnerJob, input: string, timeout: number, stdoutLimit?: number) {
+    async function execute(...args: Parameters<typeof run>) {
+      if (closing || running) throw new Error('Sandbox unavailable');
+      sessions.add(shutdown);
+      const task = run(...args);
+      running = task;
+      try {
+        return await task;
+      } finally {
+        running = undefined;
+      }
+    }
+
+    async function run(job: RunnerJob, input: string, timeout: number, stdoutLimit?: number) {
       const docker = engine();
       if (!path) {
         // Backpressure if the daemon is slow to remove old containers.
         if (pending.size >= 4) await Promise.race(pending);
+        if (closing) throw new Error('Runner closing');
         const name = 'practice-room-' + randomUUID();
         try {
           const { Id } = await docker.request<{ Id: string }>('POST', containers + 'create?name=' + name, 6000, containerConfig(job));
@@ -114,9 +140,13 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
       const target = path;
       let stopped = false;
       try {
+        if (closing) throw new Error('Runner closing');
         const stream = await docker.attach(target + '/attach?stream=1&stdin=1&stdout=1&stderr=1', timeout);
         try {
+          if (closing) throw new Error('Runner closing');
+          interrupt = () => stream.destroy();
           await docker.request('POST', target + '/start', timeout);
+          if (closing) throw new Error('Runner closing');
           const output = await stream.exchange(input, stdoutLimit);
           if (output.failure) return { ...output, code: null, outOfMemory: false };
           const { StatusCode: code } = await docker.request<{ StatusCode: number }>('POST', target + '/wait', 2000);
@@ -130,6 +160,7 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
           }
           return { ...output, code, outOfMemory };
         } finally {
+          interrupt = undefined;
           stream.destroy();
         }
       } finally {
@@ -144,6 +175,8 @@ export function createSandboxPool(connect = () => createDockerEngine(dockerSocke
   }
 
   async function close() {
+    closing = true;
+    await Promise.all(Array.from(sessions, shutdown => shutdown()));
     await Promise.all(pending);
     client?.close();
   }

@@ -53,18 +53,19 @@ export function createApp(options: Options) {
   const judge = createJudge(options.run ?? runner.runSolution, options.compile ?? runner.compileCpp,
     options.run ? undefined : runner.openBatch);
   const availability = options.availability ?? runner.runnerAvailability;
-  let busy = false;
+  let activeJob: Promise<unknown> | undefined;
 
   const catalog = createProblemCatalog(store);
   const { findProblem, caseState } = catalog;
 
   async function withRunner<T>(task: () => Promise<T>): Promise<T> {
-    if (busy) throw new ConflictError('A code job is already running.');
-    busy = true;
+    if (activeJob) throw new ConflictError('A code job is already running.');
     try {
-      return await task();
+      const job = task();
+      activeJob = job;
+      return await job;
     } finally {
-      busy = false;
+      activeJob = undefined;
     }
   }
 
@@ -77,8 +78,14 @@ export function createApp(options: Options) {
 
   app.addHook('onRequest', protect);
   app.addHook('onClose', async () => {
-    await runner.close();
-    store.close();
+    try {
+      await runner.close();
+    } finally {
+      // A disconnected client can leave its handler finishing a submission.
+      // Fastify handles the request error, but its database must stay open.
+      await activeJob?.catch(() => {});
+      store.close();
+    }
   });
 
   app.setErrorHandler(sendRouteError);
@@ -106,7 +113,7 @@ export function createApp(options: Options) {
     app, store.interviews, interviewAgent, '/api/problems/:id/codebase/attempts/:attempt/interviewer', codebaseContext.interviewer,
   );
   registerLibraryRoutes(app, store, catalog, options.databasePath, codebaseContext.startAttempt, {
-    runnerPending: () => busy,
+    runnerPending: () => Boolean(activeJob),
     interviewPending: (id) => interviewPending(id) || helperPending(id) || codebaseInterviewerPending(id),
     testGenerationPending,
   });

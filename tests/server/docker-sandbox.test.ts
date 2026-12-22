@@ -17,7 +17,7 @@ function fixture() {
   const state = {
     missing: false, offline: false, lostCreate: false, oom: false, closed: false,
     failure: undefined as 'timeout' | 'output_limit' | undefined,
-    removing: Promise.resolve(),
+    creating: Promise.resolve(), exchanging: Promise.resolve(), removing: Promise.resolve(),
   };
   const pool = createSandboxPool(() => ({
     async request<T>(method: string, path: string, _timeout: number, body?: unknown): Promise<T> {
@@ -29,6 +29,7 @@ function fixture() {
       }
       if (path.includes('/create?')) {
         configs.push(body);
+        await state.creating;
         if (state.lostCreate) throw new Error('connection closed');
         return { Id: String(configs.length).padStart(64, '0') } as T;
       }
@@ -40,7 +41,7 @@ function fixture() {
     async attach(path) {
       calls.push('ATTACH ' + path);
       return {
-        async exchange() { return { stdout: 'ok', stderr: '', failure: state.failure }; },
+        async exchange() { await state.exchanging; return { stdout: 'ok', stderr: '', failure: state.failure }; },
         destroy() {},
       };
     },
@@ -138,4 +139,43 @@ test('cleanup uses the unique name after a lost creation response and invalidate
   await runner.compileCpp('source');
   assert.equal(configs.length, 3);
   await runner.close();
+});
+
+test('shutdown awaits create, skips starting the new container and drains its removal', async () => {
+  const { runner, state, calls } = fixture();
+  const creating = deferred();
+  const deleting = deferred();
+  state.creating = creating.promise;
+  state.removing = deleting.promise;
+  const job = runner.runSolution('python', '', '');
+  const closing = runner.close();
+  creating.resolve();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.deepEqual(calls.map(call => call.split(' ')[0]), ['POST', 'DELETE']);
+  assert.equal(state.closed, false);
+  deleting.resolve();
+  await closing;
+  assert.equal(state.closed, true);
+  assert.equal((await job).status, 'runner_error');
+  assert.equal((await runner.runSolution('python', '', '')).status, 'runner_error');
+  assert.equal(calls.length, 2);
+});
+
+test('shutdown drains active and between-case batch sessions before closing Docker', async () => {
+  const { runner, state, calls } = fixture();
+  const batch = runner.openBatch();
+  await batch.run('python', '', '');
+  const exchanging = deferred();
+  state.exchanging = exchanging.promise;
+  const job = runner.runSolution('python', '', '');
+  await new Promise(resolve => setImmediate(resolve));
+  const closing = runner.close();
+  await new Promise(resolve => setImmediate(resolve));
+  assert.equal(state.closed, false);
+  exchanging.resolve();
+  await job;
+  await closing;
+  assert.equal(state.closed, true);
+  batch.close();
+  assert.equal(calls.filter(call => call.startsWith('DELETE')).length, 2);
 });
