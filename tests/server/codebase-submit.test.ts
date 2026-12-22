@@ -2,7 +2,7 @@ import assert from 'node:assert/strict';
 import { spawnSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { dirname, join } from 'node:path';
 import { DatabaseSync } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
@@ -125,4 +125,54 @@ test('private output, incomplete reports and runner failures stay out of practic
     assert.doesNotMatch(response.body, /private case detail|test_author|AuthorChecks/);
   }
   assert.deepEqual((await app.inject({ headers, url: url + '/test-runs' })).json().runs, []);
+});
+
+async function gradingFixture(t: import('node:test').TestContext, id: string, entryFile: string, files: Record<string, string>) {
+  const root = mkdtempSync(join(tmpdir(), 'practice-grading-'));
+  t.after(() => rmSync(root, { recursive: true, force: true }));
+  const bank = join(root, 'question-bank');
+  for (const [path, source] of Object.entries(files)) {
+    const file = join(bank, 'starter-projects', id, 'v1', path);
+    mkdirSync(dirname(file), { recursive: true });
+    writeFileSync(file, source);
+  }
+  writeFileSync(join(bank, id + '.json'), JSON.stringify({
+    version: 1, id, companies: [], problem: {
+      id, title: id, difficulty: 'Medium', topics: [], statement: '', inputFormat: '', outputFormat: '',
+      constraints: [], examples: [], hidden: [], starters: {},
+      starterProject: { directory: id, revision: 'v1', entryFile, testFramework: 'python-unittest' },
+    },
+  }));
+  const { app } = createApp({ databasePath: join(root, 'practice.sqlite'), provider: null, runProject: fixtureRunner });
+  t.after(() => app.close());
+  const url = '/api/problems/' + id + '/codebase/attempts';
+  const start = await app.inject({ method: 'POST', headers, url });
+  assert.equal(start.statusCode, 201, start.body);
+  const attempt = url + '/' + start.json().id;
+  return async (path: string, source: string) => {
+    const save = await app.inject({ method: 'PUT', url: attempt + '/file?path=' + path, headers, payload: { source } });
+    assert.equal(save.statusCode, 200, save.body);
+    const submit = await app.inject({ method: 'POST', url: attempt + '/submit', headers });
+    assert.equal(submit.statusCode, 200, submit.body);
+    return submit.json().verdict;
+  };
+}
+
+test('Submit requires the original upload receipt after a retry', { skip: missingPython }, async (t) => {
+  const path = 'uploads/client.py';
+  const submit = await gradingFixture(t, 'retry-backoff', path, {
+    [path]: '', 'uploads/errors.py': 'class TemporaryError(Exception): pass\nclass RejectedUpload(Exception): pass',
+  });
+  const repair = `from uploads.errors import TemporaryError
+def upload(send, *, sleep, max_attempts=3, base_delay=1, max_delay=8):
+    for i in range(max_attempts):
+        try:
+            return send()
+        except TemporaryError:
+            if i == max_attempts - 1:
+                raise
+            sleep(min(max_delay, base_delay * 2**i))
+`;
+  assert.equal(await submit(path, repair.replace('return send()', 'return bool(send())')), 'failed');
+  assert.equal(await submit(path, repair), 'passed');
 });

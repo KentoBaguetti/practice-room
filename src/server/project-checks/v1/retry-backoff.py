@@ -13,6 +13,13 @@ class AuthorChecks(unittest.TestCase):
         self.assertEqual(waits, [3, 6, 10, 10])
         self.assertEqual(send.call_count, 5)
 
+        receipt = "upload-73"
+        send = Mock(side_effect=[TemporaryError(), receipt])
+        waits = []
+        self.assertEqual(upload(send, sleep=waits.append), receipt)
+        self.assertEqual(waits, [1])
+        self.assertEqual(send.call_count, 2)
+
     def test_edges(self):
         for last in (RejectedUpload(), TemporaryError()):
             send = Mock(side_effect=[TemporaryError(), last])
