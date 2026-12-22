@@ -117,3 +117,90 @@ test('blocks duplicate turns and remembers a session ID returned with a failed f
   assert.equal((await app.inject({ method: 'DELETE', url: '/api/problems/min-stack', headers })).statusCode, 200);
   assert.equal((await app.inject({ url, headers })).statusCode, 404);
 });
+
+test('saves a timed recap in the same transcript and can reopen it offline', async (t) => {
+  const directory = mkdtempSync(join(tmpdir(), 'practice-recap-'));
+  t.after(() => rmSync(directory, { recursive: true, force: true }));
+  const databasePath = join(directory, 'practice.sqlite');
+  const turns: InterviewTurn[] = [];
+  const recap = JSON.stringify({
+    strength: 'You tracked the minimum in constant time.',
+    missedEdgeCase: 'Popping a repeated minimum must preserve the earlier copy.',
+    practice: 'Trace two equal pushes and one pop.',
+  });
+  const app = createApp({
+    databasePath, provider: null,
+    interviewAgent: {
+      async models() { return []; },
+      async turn(turn) {
+        turns.push(turn);
+        return { sessionId: firstId, text: turns.length === 1 ? 'How do you handle pop?' : recap };
+      },
+    },
+  }).app;
+  let saved: Interview;
+  try {
+    const first = (await post(app, { interviewId: null, model: 'sample', message: 'I track a minimum per entry.' })).json<Interview>();
+    const request = { interviewId: first.id, recapOf: first.messages[1].id, elapsed: '1:02:03' };
+    const response = await post(app, request);
+    assert.equal(response.statusCode, 200, response.body);
+    saved = response.json<Interview>();
+    assert.match(turns[1].instructions ?? '', /transcript/);
+    assert.deepEqual(turns[1], {
+      sessionId: firstId, model: 'sample', message: 'End interview', instructions: turns[1].instructions,
+    });
+    assert.deepEqual(saved.messages.slice(0, 2), first.messages);
+    assert.equal(saved.messages[2].text, 'End interview');
+    assert.equal(saved.messages[2].sharedCode, false);
+    assert.equal(saved.messages[3].text, [
+      '**Interview recap** · 1:02:03 elapsed',
+      '**Strength**\nYou tracked the minimum in constant time.',
+      '**Missed edge case**\nPopping a repeated minimum must preserve the earlier copy.',
+      '**Practice next**\nTrace two equal pushes and one pop.',
+    ].join('\n\n'));
+    assert.equal((await post(app, request)).statusCode, 409);
+    assert.equal((await post(app, { ...request, recapOf: saved.messages[3].id })).statusCode, 409);
+    assert.equal(turns.length, 2);
+  } finally {
+    await app.close();
+  }
+
+  const offline = createApp({ databasePath, provider: null }).app;
+  t.after(() => offline.close());
+  const reopened = (await offline.inject({ url, headers })).json<InterviewWorkspace>();
+  assert.equal(reopened.available, false);
+  assert.deepEqual(reopened.interview, saved);
+});
+
+test('rejects empty or invalid recap requests and retries incomplete feedback without losing the session', async (t) => {
+  const replies = ['Why?', 'not JSON', '{"strength":"Good"}', '{"strength":"Clear","missedEdgeCase":"Duplicates","practice":"Trace it"}', 'Continue.'];
+  const turns: InterviewTurn[] = [];
+  const app = createApp({
+    databasePath: ':memory:', provider: null,
+    interviewAgent: {
+      async models() { return []; },
+      async turn(turn) {
+        turns.push(turn);
+        return { sessionId: firstId, text: replies.shift() };
+      },
+    },
+  }).app;
+  t.after(() => app.close());
+  assert.equal((await post(app, { interviewId: null, recapOf: 1 })).statusCode, 409);
+  const first = (await post(app, { interviewId: null, message: 'I would use a stack.' })).json<Interview>();
+  const request = { interviewId: first.id, recapOf: first.messages[1].id };
+  assert.equal((await post(app, { ...request, elapsed: '10:60' })).statusCode, 400);
+  assert.equal((await post(app, { ...request, code: { language: 'python', source: 'draft' } })).statusCode, 400);
+  assert.equal((await post(app, { ...request, message: 'draft' })).statusCode, 400);
+  assert.equal(turns.length, 1);
+  for (let i = 0; i < 2; i++) {
+    assert.equal((await post(app, request)).statusCode, 502);
+    assert.deepEqual((await app.inject({ url, headers })).json<InterviewWorkspace>().interview, first);
+  }
+  const ended = (await post(app, request)).json<Interview>();
+  assert.equal(ended.messages.length, 4);
+  assert.doesNotMatch(ended.messages[3].text, /elapsed/);
+  const followup = await post(app, { interviewId: first.id, message: 'Can we review that?' });
+  assert.equal(followup.statusCode, 200);
+  assert.deepEqual(turns.at(-1), { sessionId: firstId, model: undefined, message: 'Can we review that?' });
+});

@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from 'react';
 import type { FormEvent, KeyboardEvent } from 'react';
 import { CODEX_MODEL_ID } from '../import-domain.ts';
-import { MAX_INTERVIEW_MESSAGE_BYTES } from '../interview-domain.ts';
+import { END_INTERVIEW, MAX_INTERVIEW_MESSAGE_BYTES, recapTarget } from '../interview-domain.ts';
 import type { HelperContextPreview, HelperMode, Interview, InterviewWorkspace } from '../interview-domain.ts';
 import type { Language } from '../domain.ts';
 import { api, errorText } from './api.ts';
@@ -9,7 +9,8 @@ import { ChatMessageText } from './chat-markdown.tsx';
 
 const DEBRIEF_PROMPT = 'Let’s wrap up this round. Please give me a structured interview debrief covering codebase navigation, correctness and edge cases, code quality in my diff, AI collaboration (if included), top two improvements, and an overall interview signal.';
 
-type ChatProps = { endpoint: string; shown: boolean } & (
+type InterviewAction = 'send' | 'new' | 'end';
+type ChatProps = { endpoint: string; shown: boolean; readElapsed?: () => string | undefined } & (
   | { code: { language: Language; source: string }; project?: never }
   | { code?: never; project: {
     kind: 'helper' | 'interviewer';
@@ -27,7 +28,7 @@ type ChatProps = { endpoint: string; shown: boolean } & (
   } }
 );
 
-export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
+export function InterviewPanel({ endpoint, code, project, shown, readElapsed }: ChatProps) {
   const isCodebase = project !== undefined;
   const isHelper = project?.kind === 'helper';
   const isCodebaseInterviewer = project?.kind === 'interviewer';
@@ -43,10 +44,11 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
   const [contextPreview, setContextPreview] = useState<{
     key: string; info?: HelperContextPreview; error?: string;
   }>();
-  const [pending, setPending] = useState<'send' | 'new' | 'check'>();
+  const [pending, setPending] = useState<InterviewAction | 'check'>();
   const [issue, setIssue] = useState('');
   const log = useRef<HTMLOListElement>(null);
   const active = workspace?.interview;
+  const recapOf = !isCodebase && active ? recapTarget(active) : undefined;
   const fixedModel = workspace?.fixedModel;
   const model = modelChoice === ':custom' ? customModel.trim() : modelChoice;
   const validModel = Boolean(fixedModel) || modelChoice !== ':custom' || CODEX_MODEL_ID.test(model);
@@ -92,8 +94,8 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
     }
   }
 
-  async function changeInterview(action: 'send' | 'new', overrideMessage?: string) {
-    if (!workspace || pending) return;
+  async function changeInterview(action: InterviewAction, overrideMessage?: string) {
+    if (!workspace || pending || (action === 'end' && recapOf === undefined)) return;
     const text = overrideMessage ?? message;
     const sharedProject = shareContext && project ? {
       activeFile, testOutput: project.testOutput || undefined, previewToken: preview?.info?.token,
@@ -107,6 +109,7 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
         body: JSON.stringify({
           interviewId: active?.id ?? null,
           model: !fixedModel && (!active || action === 'new') ? model || undefined : undefined,
+          ...(action === 'end' && { recapOf, elapsed: readElapsed?.() }),
           ...(action === 'send' && {
             message: text,
             ...(isHelper && { mode: helperMode }),
@@ -115,8 +118,10 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
         }),
       });
       setWorkspace({ ...workspace, interview });
-      if (overrideMessage === undefined) setMessage('');
-      if (!isCodebase) setShareContext(false);
+      if (action !== 'end') {
+        if (overrideMessage === undefined) setMessage('');
+        if (!isCodebase) setShareContext(false);
+      }
       if (action === 'send') project?.onReply?.();
     } catch (error) {
       setIssue(errorText(error));
@@ -146,7 +151,8 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
   const contextBlocked = Boolean(project && shareContext && (project.saving || !preview?.info));
   const contextError = shareContext && !project?.saving ? preview?.error : undefined;
   const contextUnsaved = Boolean(shareContext && project?.unsavedChanges);
-  const composerPlaceholder = isHelper ? 'Ask about your code…' : 'Write your answer…';
+  const composerPlaceholder = isHelper ? 'Ask about your code…'
+    : !isCodebase && active?.messages.length && recapOf === undefined ? 'Ask about your recap…' : 'Write your answer…';
   const emptyPrompt = isHelper
     ? helperMode === 'hints' ? 'Where are you stuck?' : 'What would you like to trace or test?'
     : isCodebaseInterviewer ? 'How does this part of the project work?' : 'How would you approach this problem?';
@@ -190,6 +196,10 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
             )}
           </div>
           <div className="interview-settings-actions">
+            {recapOf !== undefined && (
+              <button type="button" disabled={Boolean(pending)} title="Save a recap of the conversation so far"
+                onClick={() => void changeInterview('end')}>{END_INTERVIEW}</button>
+            )}
             {isCodebaseInterviewer && active && active.messages.length > 0 && (
               <button type="button" disabled={Boolean(pending) || contextBlocked}
                 onClick={() => void changeInterview('send', DEBRIEF_PROMPT)}>Request debrief</button>
@@ -263,6 +273,7 @@ export function InterviewPanel({ endpoint, code, project, shown }: ChatProps) {
             </label>}
             <button type="submit" className="primary" disabled={Boolean(pending) || !message.trim()
               || (!active && !validModel) || contextBlocked}>Send</button>
+            {pending === 'end' && <span className="quiet" role="status">Preparing recap…</span>}
             {pending === 'send' && <span className="quiet" role="status">{role} is replying…</span>}
           </div>
         </form>}

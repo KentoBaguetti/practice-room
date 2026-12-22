@@ -10,6 +10,7 @@ const caseFormats = [readPrompt('./function-cases.md'), readPrompt('./class-case
 
 export const agentPrompts = {
   interviewer: readPrompt('./interviewer.md'),
+  interviewRecap: readPrompt('./interview-recap.md'),
   codebaseAssistant: readPrompt('./codebase-assistant.md'),
   codebaseHints: readPrompt('./codebase-hints.md'),
   codebaseInterviewer: readPrompt('./codebase-interviewer.md'),

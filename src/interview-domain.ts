@@ -26,6 +26,17 @@ export interface Interview {
   messages: InterviewMessage[];
 }
 
+export const END_INTERVIEW = 'End interview';
+export const RECAP_HEADING = '**Interview recap**';
+
+// Recaps are ordinary saved turns. A follow-up makes the conversation eligible again.
+export function recapTarget(interview: Interview) {
+  const last = interview.messages.at(-1);
+  if (last?.role !== 'interviewer') return undefined;
+  if (interview.messages.at(-2)?.text === END_INTERVIEW && last.text.startsWith(RECAP_HEADING)) return undefined;
+  return last.id;
+}
+
 export interface InterviewWorkspace {
   interview: Interview | null;
   available: boolean;

@@ -1,8 +1,10 @@
-import { useEffect, useId, useState } from 'react';
-import type { FormEvent } from 'react';
+import { useEffect, useId, useImperativeHandle, useState } from 'react';
+import type { FormEvent, Ref } from 'react';
 import { clockSnapshot, durationFromMinutes, formatClock, initialClock, minuteMs, readClock, toggleClock } from './practice-clock.ts';
 
-export function PracticeTimer({ problemId }: { problemId: string }) {
+export type TimerReader = () => string | undefined;
+
+export function PracticeTimer({ problemId, ref }: { problemId: string; ref?: Ref<TimerReader> }) {
   const panelId = useId();
   const storageKey = 'practice-room.timer.' + problemId;
   const [clock, setClock] = useState(() => {
@@ -39,6 +41,11 @@ export function PracticeTimer({ problemId }: { problemId: string }) {
     try { window.localStorage.setItem(storageKey, JSON.stringify(savedClock)); }
     catch { /* The current page can still keep time with browser storage disabled. */ }
   }, [clock, finished, storageKey]);
+
+  useImperativeHandle(ref, () => () => {
+    const snapshot = clockSnapshot(clock, Date.now());
+    return snapshot.started ? formatClock(Math.floor(snapshot.elapsedMs / 1000)) : undefined;
+  }, [clock]);
 
   function toggle(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();

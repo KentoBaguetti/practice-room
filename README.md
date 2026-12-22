@@ -85,7 +85,7 @@ For a direct run on your Mac, use `npm run codex:start` after building, or `npm 
 
 ## Agent prompts
 
-Edit the Markdown files in `src/server/agent-prompts/`. `problem-draft.md` defines the import response, `codebase-draft.md` defines multi-file codebase generation, and `test-cases.md` defines the optional test generation response. The import prompts share `function-cases.md` and `class-cases.md` for argument encoding. `interviewer.md` and `codebase-interviewer.md` define technical interviewer behavior, while `codebase-assistant.md` (Assistant mode) and `codebase-hints.md` (Hints only mode) define the AI Helper on codebase exercises. The server loads them at startup. Rebuild the app image after editing prompts when using Compose.
+Edit the Markdown files in `src/server/agent-prompts/`. `problem-draft.md` defines the import response, `codebase-draft.md` defines multi-file codebase generation, and `test-cases.md` defines the optional test generation response. The import prompts share `function-cases.md` and `class-cases.md` for argument encoding. `interviewer.md`, `interview-recap.md` and `codebase-interviewer.md` define technical interviewer behavior, while `codebase-assistant.md` (Assistant mode) and `codebase-hints.md` (Hints only mode) define the AI Helper on codebase exercises. The server loads them at startup. Rebuild the app image after editing prompts when using Compose.
 
 ## Development checks
 
@@ -139,12 +139,14 @@ Set `PRACTICE_ROOM_HELPER_MODEL` when starting the app to use a different Codex 
 
 Open **Interviewer** in a problem workspace. Expand **Model settings** to choose the model for a new interview. Start by describing your approach, or use **Include current code** to share an editor snapshot with your next message. Use **New interview** to start a fresh session.
 
+After the first reply in a single-file interview, choose **End interview** to save a recap in the transcript. The interviewer uses the conversation so far to identify a strength, a missed edge case and one thing to practice. Ending the interview sends no new code or unsent draft. If you started the practice timer, the recap records elapsed time without stopping or resetting it. You can ask a follow-up in the same session.
+
 The host bridge uses your signed-in Codex CLI. Practice Room saves the transcript and Codex session ID in its SQLite database. Codex keeps the resumable thread in its local session storage and uses a stable interview directory under the app's data directory. Keep both when backing up interviews. Problem imports and test generation use ephemeral Codex runs.
 
 ## Planned milestones
 
 - More function-signature exercises. TypeScript is on hold.
-- Save an input as a test and add a timer and debrief to text interviews.
+- Save a custom input as a reusable test case.
 
 ## Design documents
 
