@@ -114,8 +114,8 @@ dialog.save-case-dialog { width: min(32rem, calc(100% - 2rem)); }
 .editor-bar .code-action { display: inline-flex; align-items: center; gap: .4rem; justify-content: center; }
 .editor-bar .action-run { background: var(--chrome-control); color: var(--chrome-ink); border-color: var(--line); }
 .editor-bar .action-run:hover:not(:disabled) { background: var(--chrome-control-hover); }
-.single-file .action-submit { color: var(--submit-ink); background: var(--submit-background); border-color: var(--submit-border); }
-.single-file .action-submit:hover:not(:disabled) { background: var(--submit-hover); }
+.editor-bar .action-submit { color: var(--submit-ink); background: var(--submit-background); border-color: var(--submit-border); }
+.editor-bar .action-submit:hover:not(:disabled) { background: var(--submit-hover); }
 .single-file .workbench > .results { padding: 0; }
 .single-file .test-area { padding: .6rem .9rem .85rem; }
 .single-file .case-alert { padding-inline: .9rem; }
