@@ -147,6 +147,101 @@ test('run, run all and custom input give distinct feedback without submitting', 
   assert.equal(await page.inputValue('#custom-input'), '[[2,7,11,15],9]');
 });
 
+test('save a failed custom run privately and rerun it after reload', async (t) => {
+  const { page, url, fixture, button, capture } = await setup(t);
+  const requests = [];
+  page.on('request', (request) => {
+    if (request.method() === 'POST') requests.push({ path: new URL(request.url()).pathname, body: request.postDataJSON() });
+  });
+  await page.goto(url + '/#two-sum/python');
+  await button('Add or manage tests').click();
+  await button('Custom input').click();
+  const input = '[[1, 4, 3], 7]';
+  await page.fill('#custom-input', input);
+  fixture.correct = true;
+  fixture.solve = () => null;
+  await button('Run').click();
+  await page.getByText('Runtime error', { exact: true }).waitFor();
+  await button('Save as test case').click();
+  const dialog = page.getByRole('dialog');
+  const output = dialog.getByLabel('Expected output');
+  assert.equal(await dialog.getByLabel('Input').inputValue(), input);
+  assert.equal(await output.inputValue(), '');
+  assert.ok(await output.evaluate((field) => field === document.activeElement));
+  await capture('save-test-case');
+  await output.fill('false');
+  await button('Save case').click();
+  await dialog.getByRole('alert').waitFor();
+  await output.fill('[1, 2]');
+  await button('Save case').click();
+  await page.getByRole('tab', { name: 'Saved 1', selected: true }).waitFor();
+  assert.equal(requests.length, 1);
+  await page.reload();
+  await page.getByRole('tab', { name: 'Saved 1' }).click();
+  assert.deepEqual(await page.locator('.io-grid pre').allTextContents(), [input, '[1, 2]']);
+  fixture.correct = false;
+  await button('Run').click();
+  await page.getByRole('tab', { name: 'Saved 1, Wrong answer' }).waitFor();
+  assert.equal(await page.locator('.actual-value mark').innerText(), '[]');
+  fixture.correct = true;
+  fixture.solve = undefined;
+  await button('Run').click();
+  await page.getByRole('tab', { name: 'Saved 1, Passed' }).waitFor();
+  await capture('saved-case-result');
+  for (const { path, body } of requests) {
+    assert.equal(path, '/api/problems/two-sum/run');
+    assert.deepEqual(Object.keys(body).sort(), ['input', 'source']);
+    assert.equal(body.input, input);
+  }
+  await button('More run options').click();
+  await button('Run all').click();
+  await page.getByText('2/2 passed').waitFor();
+  await page.getByRole('tab', { name: 'Saved 1' }).click();
+  await button('Add or manage tests').click();
+  page.once('dialog', (confirmation) => confirmation.accept());
+  await button('Remove saved case').click();
+  await page.getByRole('tab', { name: 'Saved 1' }).waitFor({ state: 'detached' });
+  await page.reload();
+  await button('Run').waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Saved 1' }).count(), 0);
+});
+
+test('a saved class case survives a storage retry and stays scoped to the question', async (t) => {
+  const { page, url, fixture, button } = await setup(t);
+  await page.goto(url + '/#min-stack/python');
+  await button('Add or manage tests').click();
+  await button('Custom input').click();
+  await page.fill('#custom-input', '{"constructorArgs":[],"calls":[{"method":"push","args":[7]},{"method":"top","args":[]}]}');
+  await button('Save as test case').click();
+  await page.getByRole('dialog').getByLabel('Expected output').fill('[null,7]');
+  await page.evaluate(() => {
+    const write = Storage.prototype.setItem;
+    Storage.prototype.setItem = function (key, value) {
+      if (key.includes('saved-cases')) {
+        Storage.prototype.setItem = write;
+        throw new DOMException('Full', 'QuotaExceededError');
+      }
+      write.call(this, key, value);
+    };
+  });
+  await button('Save case').click();
+  await page.getByRole('alert').filter({ hasText: 'browser storage' }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: 'Saved 1' }).count(), 0);
+  await button('Save case').click();
+  await page.getByRole('tab', { name: 'Saved 1', selected: true }).waitFor();
+  await page.getByLabel('Language', { exact: true }).selectOption('javascript');
+  await page.waitForURL(/#min-stack\/javascript$/);
+  await page.getByRole('tab', { name: 'Saved 1' }).click();
+  fixture.correct = true;
+  fixture.solve = () => [null, 7];
+  await button('Run').click();
+  await page.getByRole('tab', { name: 'Saved 1, Passed' }).waitFor();
+  assert.deepEqual(await page.locator('.class-case tbody tr:last-child td').allTextContents(), ['7', '7']);
+  await page.goto(url + '/#two-sum/javascript');
+  await page.getByRole('heading', { name: 'Two Sum' }).waitFor();
+  assert.equal(await page.getByRole('tab', { name: /Saved/ }).count(), 0);
+});
+
 test('a phone can recover the runner and resume a saved JavaScript draft after Back', async (t) => {
   const { page, url, fixture, button, capture } = await setup(t, { phone: true, ready: false });
   await page.goto(url);
@@ -388,9 +483,20 @@ test('a file preview and generated cases require explicit approval before submit
   await button('Generate test cases').click();
   await page.getByRole('tab', { name: 'Case 2' }).waitFor();
   await button('Dismiss generation status').click();
+  await button('Add or manage tests').click();
+  await button('Custom input').click();
+  await page.fill('#custom-input', '[9]');
+  await button('Save as test case').click();
+  await page.getByRole('dialog').getByLabel('Expected output').fill('18');
+  await button('Save case').click();
+  await page.getByRole('tab', { name: 'Saved 1', selected: true }).waitFor();
   assert.ok(await button('Submit').isDisabled());
   await button('Add or manage tests').click();
+  const approval = page.waitForResponse('**/approve-examples');
   await button('Use examples for Submit').click();
+  const cases = await (await approval).json();
+  assert.equal(cases.testCount, 2);
+  assert.equal(cases.examples.length, 2);
   await page.waitForSelector('.action-submit:enabled');
   assert.equal(await page.locator('#case-options').isVisible(), false);
 });
