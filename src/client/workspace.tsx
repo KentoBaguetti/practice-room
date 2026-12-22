@@ -10,6 +10,7 @@ import { SubmissionHistory } from './submission-history.tsx';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { ProblemStatement } from './problem-statement.tsx';
+import { ChevronDown, RunIcon } from './workspace-icons.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { useBeforeNavigate } from './navigation.ts';
 import { useGenerationAvailable, useRunner } from './use-runner.ts';
@@ -355,7 +356,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     '--codebase-problem-size': problemWidth === undefined ? 'min(38%, 36rem)' : problemWidth + '%',
     '--codebase-helper-width': interviewWidth === undefined ? undefined : interviewWidth + '%',
     '--codebase-helper-height': interviewHeight === undefined ? undefined : interviewHeight + '%',
-    '--results-height': resultsHeight === undefined ? '41%' : resultsHeight + '%',
+    '--results-height': resultsHeight !== undefined ? resultsHeight + '%' : panel === 'tests' && chosen ? '30%' : '41%',
   } as CSSProperties;
 
   return (
@@ -402,7 +403,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
               <SubmissionHistory submissions={submissions} language={language} structured={Boolean(signature)} classSignature={classSignature} />
             ) : <div className="description">
               <ProblemStatement text={problem.statement} />
-              <h3>{classSignature ? 'Class API' : signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h3>
+              <h2>{classSignature ? 'Class API' : signature ? signature.style === 'solution' ? 'Method' : 'Function' : 'Input'}</h2>
               {classSignature && <>
                 <code className="signature">{classSignature.name}({classSignature.constructorParameters.map(({ name, type }) => name + ': ' + type).join(', ')})</code>
                 {classSignature.methods.map(({ name, parameters, returnType }) => (
@@ -416,9 +417,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
               {supplied.map((type) => <p className="node-guide" key={type}>
                 Practice Room provides <code>{type}</code> with <code>{suppliedParameterGuide[type].fields}</code>.
               </p>)}
-              <h3>{signature || classSignature ? 'Returns' : 'Output'}</h3><p>{problem.outputFormat}</p>
+              <h2>{signature || classSignature ? 'Returns' : 'Output'}</h2><p>{problem.outputFormat}</p>
               {problem.constraints.length > 0 && <>
-                <h3>Constraints</h3>
+                <h2>Constraints</h2>
                 <ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
               </>}
               {data.legacyDraft !== undefined && <details className="legacy-draft">
@@ -451,15 +452,13 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                       <div className="split-run">
                         <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
                           title="Run the selected case or custom input (⌘↵ / Ctrl+Enter)">
-                          <svg aria-hidden="true" width="12" height="12" viewBox="0 0 12 12" fill="currentColor"><path d="M2 1v10l9-5Z" /></svg>
+                          <RunIcon />
                           {job === 'run' ? 'Running…' : job === 'run-all' ? 'Running all…' : 'Run'}
                         </button>
                         {examples.length > 0 && <>
                           <button className="code-action action-run" disabled={cannotRun} aria-label="More run options"
                             popoverTarget="run-options" title="Run all (⌘⇧↵ / Ctrl+Shift+Enter)">
-                            <svg width="12" height="12" viewBox="0 0 12 12" aria-hidden="true">
-                              <path d="M2 4l4 4 4-4" stroke="currentColor" strokeWidth="1.5" fill="none" />
-                            </svg>
+                            <ChevronDown />
                           </button>
                           <div id="run-options" popover="auto" className="workspace-menu">
                             <button className="code-action action-batch" disabled={cannotRun}

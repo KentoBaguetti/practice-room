@@ -108,9 +108,9 @@
 .single-file .editor-bar { background: var(--paper); }
 .code-label { display: flex; align-items: center; gap: .45rem; font-weight: 660; }
 .code-label span { font: 650 .9rem "SFMono-Regular", Consolas, monospace; color: var(--good); }
-.single-file .editor-bar .code-action { display: inline-flex; align-items: center; gap: .4rem; justify-content: center; }
-.single-file .action-run { background: var(--chrome-control); color: var(--chrome-ink); border-color: var(--line); }
-.single-file .action-run:hover:not(:disabled) { background: var(--chrome-control-hover); }
+.editor-bar .code-action { display: inline-flex; align-items: center; gap: .4rem; justify-content: center; }
+.editor-bar .action-run { background: var(--chrome-control); color: var(--chrome-ink); border-color: var(--line); }
+.editor-bar .action-run:hover:not(:disabled) { background: var(--chrome-control-hover); }
 .single-file .action-submit { color: var(--submit-ink); background: var(--submit-background); border-color: var(--submit-border); }
 .single-file .action-submit:hover:not(:disabled) { background: var(--submit-hover); }
 .single-file .workbench > .results { padding: 0; }

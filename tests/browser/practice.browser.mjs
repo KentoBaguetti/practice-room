@@ -22,9 +22,11 @@ async function setup(t, { phone = false, ready = true, importAgent = null } = {}
       const answer = fixture.solve ? fixture.solve(input) : input.includes('11') ? [0, 1] : [1, 2];
       return { status: 'completed', returnValue: fixture.correct ? answer : [], stdout: '', stderr: '', durationMs: 1 };
     },
-    runProject: async () => {
+    runProject: async (_files, testId) => {
       fixture.runs++;
-      return { status: 'runtime_error', stdout: '', stderr: 'FAILED', durationMs: 1 };
+      const tests = testId ? [{ id: testId, status: 'passed' }]
+        : [{ id: 'test_one', status: 'passed' }, { id: 'test_two', status: 'failed' }];
+      return { status: testId ? 'completed' : 'runtime_error', tests, stdout: '', stderr: '', durationMs: 1 };
     },
   });
   const page = await browser.newPage({
@@ -100,6 +102,10 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await page.goto(url + '/#two-sum/python');
   await page.waitForSelector('.monaco-editor');
   await capture('workspace');
+  assert.deepEqual(await page.locator('.description > h2').allTextContents(), ['Function', 'Returns', 'Constraints']);
+  const drawerHeight = () => page.locator('#workspace-results').evaluate((pane) =>
+    pane.clientHeight / pane.parentElement.clientHeight);
+  assert.ok(await drawerHeight() <= 0.31);
   assert.match(await page.locator('.editor-language').innerText(), /solution.py/);
   assert.ok(await page.locator('.editor-language .save-state').isVisible());
   const output = page.locator('.io-grid pre').nth(1);
@@ -109,6 +115,7 @@ test('run, run all and custom input give distinct feedback without submitting', 
   await page.locator('.case-status strong').filter({ hasText: 'Wrong answer' }).waitFor();
   assert.equal(await page.locator('.expected-value mark').innerText(), '0,1');
   assert.equal(await page.locator('.actual-value mark').innerText(), '[]');
+  assert.ok(await drawerHeight() > 0.4);
   await capture('mismatch');
   await button('More run options').click();
   await button('Run all').click();
@@ -204,6 +211,85 @@ test('browsing a project does not count and a failed test resumes the worked att
   await page.locator('.view-lines').getByText(/unsaved_marker/).first().waitFor();
 });
 
+test('the collapsed Tests bar restores only the selected attempt’s last run or rerun', async (t) => {
+  const { page, url, button, fixture, capture } = await setup(t);
+  await page.goto(url);
+  await page.click('#problem-duplicate-notifications');
+  await button('Run tests').click();
+  const summary = page.locator('.codebase-test-summary');
+  await summary.filter({ hasText: '1/2 passed' }).waitFor();
+  await page.reload();
+  await summary.filter({ hasText: 'Last run · 1/2 passed' }).waitFor();
+  await button('Expand tests').waitFor();
+  await page.waitForSelector('.monaco-editor .view-lines');
+  await capture('project-resumed');
+  await button('Expand tests').click();
+  await button('Rerun test_two').click();
+  await summary.filter({ hasText: 'Rerun · 1/1 passed' }).waitFor();
+  await page.route('**/run-tests', (route) => route.fulfill({
+    status: 503, json: { message: 'Test service unavailable' },
+  }), { times: 1 });
+  await button('Run tests').click();
+  await page.getByText('Test service unavailable').waitFor();
+  assert.equal(await summary.innerText(), 'Rerun · 1/1 passed');
+  await page.reload();
+  await summary.filter({ hasText: 'Last rerun · 1/1 passed' }).waitFor();
+  await page.locator('.codebase-attempt-menu summary').click();
+  await button('New attempt').click();
+  await page.locator('.codebase-attempt-menu summary').filter({ hasText: 'Attempt 2' }).waitFor();
+  await page.waitForSelector('.monaco-editor');
+  assert.equal(await summary.count(), 0);
+  assert.equal(fixture.runs, 2);
+});
+
+test('project files protect the starter, unsaved tabs and existing paths', async (t) => {
+  const { page, url, button, capture } = await setup(t);
+  await page.goto(url);
+  await page.click('#problem-duplicate-notifications');
+  await page.waitForSelector('.monaco-editor .view-lines');
+  await button('Run tests').click();
+  await page.getByText('1/2 passed').waitFor();
+  await button('Collapse tests').click();
+  await page.locator('.view-lines').first().click();
+  await page.keyboard.insertText('keep_this_edit');
+  await page.waitForSelector('.dirty-dot');
+  await button('New file').click();
+  const path = page.getByLabel('File path');
+  await page.waitForSelector('.file-dialog input:focus');
+  await path.fill('../worker.py');
+  await path.press('Enter');
+  await page.getByRole('alert').filter({ hasText: 'relative path' }).waitFor();
+  await path.fill('notifications/worker.py');
+  await button('Create file').click();
+  await page.getByRole('alert').filter({ hasText: 'already exists' }).waitFor();
+  await path.fill('utils/helpers.py');
+  await path.press('Enter');
+  const remove = button('Delete utils/helpers.py');
+  await remove.waitFor();
+  await page.locator('.codebase-test-summary').filter({ hasText: 'edited' }).waitFor();
+  assert.equal(await button('Delete notifications/worker.py').count(), 0);
+  assert.equal(await button('Open utils/helpers.py').getAttribute('aria-current'), 'true');
+  await page.waitForSelector('.monaco-editor:focus-within');
+  assert.ok(await remove.evaluate((el) =>
+    el.getBoundingClientRect().bottom <= el.closest('nav').getBoundingClientRect().bottom));
+  await page.keyboard.insertText('temporary');
+  await remove.click();
+  await page.getByText(/Unsaved changes will be lost/).waitFor();
+  await capture('project-delete');
+  await button('Cancel').click();
+  await page.locator('.view-lines').getByText('temporary').waitFor();
+  await remove.click();
+  await button('Delete file').click();
+  await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
+  assert.equal(await button('Reopen file').count(), 0);
+  assert.equal(await button('Open utils/helpers.py').count(), 0);
+  await button('Save files').click();
+  await page.waitForSelector('.dirty-dot', { state: 'detached' });
+  await page.reload();
+  await page.locator('.view-lines').getByText(/keep_this_edit/).first().waitFor();
+  assert.equal(await button('Open utils/helpers.py').count(), 0);
+});
+
 test('manual import retains pasted text across formats and opens with zero approved cases', async (t) => {
   const { page, url, button, capture } = await setup(t, { phone: true });
   await page.goto(url);
@@ -239,6 +325,24 @@ test('manual import retains pasted text across formats and opens with zero appro
   await button('Problem').click();
   assert.equal(await page.locator('.problem-statement p code').innerText(), 'seven');
   assert.equal(await page.locator('.problem-statement pre code').textContent(), '  return 7');
+});
+
+test('Appearance applies the selected theme immediately and remembers it across reloads', async (t) => {
+  const { page, url, button, capture } = await setup(t);
+  await page.goto(url);
+  await button('Settings').click();
+  await page.getByRole('heading', { name: 'Appearance' }).waitFor();
+  assert.equal(await button('System').getAttribute('aria-pressed'), 'true');
+  for (const name of ['Light', 'Dark', 'System']) {
+    await button(name).click();
+    const expected = name === 'System' ? null : name.toLowerCase();
+    assert.equal(await page.locator('html').getAttribute('data-theme'), expected);
+    await page.reload();
+    await page.getByRole('heading', { name: 'Problem library' }).waitFor();
+    assert.equal(await button(name).getAttribute('aria-pressed'), 'true');
+    assert.equal(await page.locator('html').getAttribute('data-theme'), expected);
+    await capture('appearance-' + name);
+  }
 });
 
 test('the page background is plain in both themes', async (t) => {

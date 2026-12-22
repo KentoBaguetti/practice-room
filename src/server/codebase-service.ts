@@ -241,15 +241,20 @@ export function createCodebaseService(
     return join(root, path);
   }
 
-  function saveFile(id: string, attemptId: string, path: unknown, source: unknown) {
+  function saveFile(id: string, attemptId: string, path: unknown, source: unknown, createOnly = false) {
     const { root, project } = requireAttempt(id, attemptId);
-    if (typeof path !== 'string' || !isPortableStarterPath(path)) throw new NotFoundError('Project file not found.');
+    if (typeof path !== 'string' || !isPortableStarterPath(path)) {
+      if (createOnly) throw new ValidationError('Enter a relative path such as utils/helpers.py without hidden folders or parent directories.');
+      throw new NotFoundError('Project file not found.');
+    }
     if (!fitsText(source, MAX_CODEBASE_FILE_BYTES) || !isStarterText(source)) {
       throw new ValidationError('Save a UTF-8 text file up to 64 KiB without NUL bytes.');
     }
     const destination = writableFile(root, path);
     const paths = projectFiles(root);
     const existing = paths.includes(path);
+    const duplicate = () => new RouteError(412, 'A file with this path already exists.');
+    if (createOnly && existing) throw duplicate();
     const framework = project.testFramework ?? PYTHON_UNITTEST;
     const overhead = Buffer.byteLength(JSON.stringify(projectJob(framework, [])));
     const entryBytes = (path: string, source: string) => Buffer.byteLength(JSON.stringify({ path, source }));
@@ -274,7 +279,12 @@ export function createCodebaseService(
       throw new RouteError(413, 'Keep the project under 1 MiB and at most ' + MAX_STARTER_FILES + ' files.');
     }
     mkdirSync(dirname(destination), { recursive: true });
-    writeTextAtomically(destination, source, true);
+    try {
+      writeTextAtomically(destination, source, !createOnly);
+    } catch (error) {
+      if (createOnly && (error as NodeJS.ErrnoException).code === 'EEXIST') throw duplicate();
+      throw error;
+    }
     store.recordCodebaseActivity(id, attemptId);
     return { saved: true };
   }

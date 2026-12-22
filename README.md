@@ -37,7 +37,7 @@ Choose **Quick practice** to open an unsolved question from the current results.
 
 Press `/` to search titles, topics and companies, then Enter to open the first match. **Filters** narrows the list by family, topic, difficulty and progress. Use **Library** or browser Back to return to the same results and scroll position.
 
-- Choose System, Light, or Dark in **Settings**. Your browser remembers the theme and the last language you selected. A saved practice target or explicit language link takes precedence.
+- Choose System, Light, or Dark in **Settings → Appearance**. Your browser remembers the theme and the last language you selected. A saved practice target or explicit language link takes precedence.
 
 - Open **Settings** to see built-in and imported problem counts and storage used by the question bank, private practice database, interview working files, and codebase attempts.
 - Sort the library by problem format or difficulty. The progress badges distinguish saved drafts, attempted submissions, and solved problems. Add or edit a problem’s company tags from the library, or enter them while reviewing a new import.
@@ -118,6 +118,10 @@ Set `PRACTICE_ROOM_DATA_DIR` if you run Compose with a custom data directory. Th
 ## Codebase exercises
 
 Open **Fix Duplicate Notifications** from the library. The first attempt opens automatically. Browse the project tree, switch between open files, and close tabs when you finish. Use **Reopen file** to restore your most recently closed tab. Use **Save files** to persist your changes or **Run tests** to save and check the project’s Python suite in Docker. The result shows whether the project tests passed and includes test output. The library resumes the last worked attempt for unfinished projects. Use the **Attempt** menu to reopen an earlier one or **New attempt** to start from the original files.
+
+Use **+** beside **Project files** to create a file in the current attempt. Enter a relative path such as `utils/helpers.py` to create folders as needed. The editor opens the new file immediately. Added files have an **A** and a delete button. Deletion requires confirmation and discards any unsaved changes to that file. Starter files have no delete button.
+
+When you reopen an attempt, the collapsed **Tests** bar shows the last saved result. **Last rerun** refers to an individual test. Expand the bar to inspect the output. Run the full suite again to check the current files.
 
 Choose **Diff** to compare the active file with the attempt’s starter revision. With unsaved edits, **Save & diff** saves them first. In **Tests**, expand details for failing tests and use **Rerun** to run an individual test.
 

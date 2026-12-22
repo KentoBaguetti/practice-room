@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import type { CSSProperties, ReactNode } from 'react';
-import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
+import type { CodebaseAttempt, CodebaseChange, CodebaseFiles, CodebaseTestRun, CodebaseWorkspace, ProjectTestCaseResult, RunResult } from '../domain.ts';
 import { useBeforeNavigate } from './navigation.ts';
 import { useRunner } from './use-runner.ts';
 import { api, errorText } from './api.ts';
@@ -9,7 +9,9 @@ import type { CelebrationCue } from './celebration-burst.tsx';
 import { projectTestsCleared } from './celebration.ts';
 import { CodebaseReview } from './codebase-review.tsx';
 import { InterviewPanel } from './interview.tsx';
+import { ProjectFiles } from './project-files.tsx';
 import { ProblemStatement } from './problem-statement.tsx';
+import { ChevronDown, RunIcon } from './workspace-icons.tsx';
 import { PaneDivider } from './pane-divider.tsx';
 import { formatProjectTestOutput } from './test-output.ts';
 
@@ -36,53 +38,6 @@ const caseLabels: Record<ProjectTestCaseResult['status'], string> = {
   passed: 'Passed', failed: 'Failed', error: 'Error', skipped: 'Skipped',
 };
 
-function FileTree({ files, path = '', selected, dirtyPaths, changedPaths, open }: {
-  files: string[]; path?: string; selected: string | null; dirtyPaths: Set<string>; changedPaths: Set<string>; open: (file: string) => void;
-}) {
-  const folders = new Map<string, string[]>();
-  const leafFiles: string[] = [];
-  for (const file of files) {
-    const relative = file.slice(path.length);
-    const slash = relative.indexOf('/');
-    if (slash < 0) {
-      leafFiles.push(file);
-    } else {
-      const folder = relative.slice(0, slash);
-      const children = folders.get(folder) ?? [];
-      children.push(file);
-      folders.set(folder, children);
-    }
-  }
-
-  return <ul className="project-tree">
-    {[...folders].map(([folder, children]) => (
-      <li key={folder}>
-        <details open>
-          <summary className="project-tree-row">
-            <span className="project-tree-chevron" aria-hidden="true" />
-            <span className="project-tree-folder" aria-hidden="true" />
-            <span className="project-tree-label">{folder}</span>
-          </summary>
-          <FileTree files={children} path={path + folder + '/'} selected={selected} dirtyPaths={dirtyPaths} changedPaths={changedPaths} open={open} />
-        </details>
-      </li>
-    ))}
-    {leafFiles.map((file) => (
-      <li key={file}>
-        <button className="plain project-tree-row" aria-label={'Open ' + file} aria-current={selected === file || undefined}
-          onClick={() => open(file)}>
-          <span className="project-tree-file" aria-hidden="true" />
-          <span className="project-tree-label">{file.slice(path.length)}</span>
-          {(changedPaths.has(file) || dirtyPaths.has(file)) && <span className="project-tree-indicators">
-            {changedPaths.has(file) && <span className="project-change" aria-label="Changed from starter" title="Changed from starter">M</span>}
-            {dirtyPaths.has(file) && <span className="dirty-dot" title="Unsaved changes" aria-label="Unsaved changes" />}
-          </span>}
-        </button>
-      </li>
-    ))}
-  </ul>;
-}
-
 function tabLabel(path: string, openPaths: string[]): string {
   const base = path.split('/').at(-1) ?? path;
   const duplicates = openPaths.filter((candidate) => (candidate.split('/').at(-1) ?? candidate) === base);
@@ -106,17 +61,19 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   const [closedFiles, setClosedFiles] = useState<string[]>([]);
   const [selected, setSelected] = useState<string | null>(null);
   const [loading, setLoading] = useState(false);
-  const [action, setAction] = useState<'save' | 'run' | 'review' | null>(null);
+  const [action, setAction] = useState<'save' | 'run' | 'review' | 'create' | 'delete' | null>(null);
   const [showReview, setShowReview] = useState(false);
   const [exporting, setExporting] = useState(false);
   const [savedRevision, setSavedRevision] = useState(0);
   const [helperActivity, setHelperActivity] = useState(0);
-  const [testResult, setTestResult] = useState<RunResult | null>(null);
+  const [liveResult, setLiveResult] = useState<RunResult | null>(null);
+  const [rerun, setRerun] = useState(false);
+  const [lastRun, setLastRun] = useState<CodebaseTestRun>();
   const [celebration, setCelebration] = useState<CelebrationCue | null>(null);
   const [testResultStale, setTestResultStale] = useState(false);
   const [showTests, setShowTests] = useState(false);
-  const [testCases, setTestCases] = useState<ProjectTestCaseResult[]>([]);
-  const [changedPaths, setChangedPaths] = useState(new Set<string>());
+  const [liveCases, setLiveCases] = useState<ProjectTestCaseResult[]>([]);
+  const [changedPaths, setChangedPaths] = useState(new Map<string, CodebaseChange['status']>());
   const attemptMenu = useRef<HTMLDetailsElement>(null);
   const autoStarted = useRef(false);
   const [createdId, setCreatedId] = useState<string>();
@@ -137,6 +94,10 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   const openPaths = [...docs.keys()];
   const active = selected ? docs.get(selected) : undefined;
   const testFiles = files.filter((path) => path.startsWith('tests/') && path.endsWith('.py'));
+  // A saved run may predate changes on disk. Keep it separate from live reruns and assistant context.
+  const history = !liveResult && action !== 'run' ? lastRun : undefined;
+  const testResult = action === 'run' ? undefined : liveResult ?? history?.result;
+  const testCases = history ? history.result.tests ?? [] : liveCases;
   const passedTests = testCases.filter((item) => item.status === 'passed').length;
   const totalTests = testCases.length;
   const activeSideTab: 'helper' | 'interviewer' = problem.aiAssisted ? sideTab : 'interviewer';
@@ -144,7 +105,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   const sidePaneOnRight = sideBySide;
   const editorGroupHeight = showTests ? 310 : 200;
   const workbenchMinimum = editorMinimum + (sidePaneOpen && sidePaneOnRight ? helperMinimum + dividerSize : 0);
-  const formattedTestOutput = testResult ? formatProjectTestOutput(testResult, testResultStale) : undefined;
+  const formattedTestOutput = liveResult ? formatProjectTestOutput(liveResult, testResultStale) : undefined;
   const layoutStyle = {
     '--codebase-problem-min': problemMinimum + 'px',
     '--codebase-workbench-min': workbenchMinimum + 'px',
@@ -186,14 +147,14 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   }, [createdId, attempt, attemptId, selectAttempt]);
 
   useEffect(() => {
-    setChangedPaths(new Set());
+    setChangedPaths(new Map());
   }, [attemptUrl]);
 
   useEffect(() => {
     let current = true;
     if (attemptUrl) {
       api<{ changes: CodebaseChange[] }>(attemptUrl + '/changes').then(({ changes }) => {
-        if (current) setChangedPaths(new Set(changes.map(({ path }) => path)));
+        if (current) setChangedPaths(new Map(changes.map(({ path, status }) => [path, status])));
       }, () => { /* The diff view reports unavailable starter revisions when opened. */ });
     }
     return () => { current = false; };
@@ -215,9 +176,16 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
     setFiles([]);
     setDocs(new Map());
     setClosedFiles([]);
-    setTestResult(null);
-    setTestCases([]);
+    setLiveResult(null);
+    setLiveCases([]);
+    setLastRun(undefined);
+    setRerun(false);
     setTestResultStale(false);
+    if (problem.canRunTests) {
+      api<{ runs: CodebaseTestRun[] }>(url + '/test-runs').then(({ runs }) => {
+        if (current) setLastRun(runs[0]);
+      }, () => { /* History is optional. The editor and new runs remain available. */ });
+    }
     setRevealLine(null);
     setSelected(null);
     setShowReview(false);
@@ -242,7 +210,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
     }
     void load();
     return () => { current = false; };
-  }, [attempt, attemptUrl]);
+  }, [attempt, attemptUrl, problem.canRunTests]);
 
   useEffect(() => {
     if (!dirty) return;
@@ -321,25 +289,53 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
     if (!document || loading || action) return;
     if (document.source !== document.saved && !window.confirm('Close this file and discard its unsaved changes?')) return;
 
+    removeTab(path);
+    setClosedFiles((current) => [...current, path]);
+  }
+
+  function removeTab(path: string) {
     const open = [...docs.keys()];
     const index = open.indexOf(path);
     const remaining = new Map(docs);
     remaining.delete(path);
     setDocs(remaining);
-    setClosedFiles((current) => [...current, path]);
     if (selected === path) setSelected(open[index + 1] ?? open[index - 1] ?? null);
+  }
+
+  async function updateFile(operation: 'create' | 'delete', path: string) {
+    if (!attemptUrl || loading || action) return;
+    setAction(operation);
+    setIssue('');
+    try {
+      const url = attemptUrl + fileQuery(path);
+      if (operation === 'create') {
+        if (files.includes(path)) throw new Error('A file with this path already exists.');
+        await api(url, { method: 'PUT', headers: { 'If-None-Match': '*' }, body: JSON.stringify({ source: '' }) });
+        setFiles((current) => [...current, path].sort());
+        setDocs((current) => new Map(current).set(path, { source: '', saved: '' }));
+        setSelected(path);
+        setRevealLine((current) => ({ path, line: 1, token: (current?.token ?? 0) + 1 }));
+        setShowReview(false);
+      } else {
+        if (changedPaths.get(path) !== 'added') throw new Error('Only files added to this attempt can be deleted.');
+        await api(url, { method: 'DELETE' });
+        setFiles((current) => current.filter((file) => file !== path));
+        removeTab(path);
+        if (selected === path) setShowReview(false);
+      }
+      setClosedFiles((current) => current.filter((file) => file !== path));
+      setTestResultStale(true);
+      setSavedRevision((count) => count + 1);
+    } finally {
+      setAction(null);
+    }
   }
 
   async function saveOrRun(next: 'save' | 'run' | 'review', testId?: string) {
     if (!attemptUrl || loading || action || (next === 'run' && !runner?.ready)) return;
     setAction(next);
     setIssue('');
-    if (next === 'run') {
-      setShowTests(true);
-      setTestResult(null);
-      if (!testId || dirty || testResultStale) setTestCases([]);
-      setTestResultStale(false);
-    }
+    if (next === 'run') setShowTests(true);
     try {
       for (const [path, document] of docs) {
         if (document.source === document.saved) continue;
@@ -354,18 +350,19 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
           method: 'POST', ...(testId && { body: JSON.stringify({ testId }) }),
         });
         if (result.status === 'runner_error') void checkRunner();
-        setTestResult(result);
+        setTestResultStale(false);
+        setRerun(Boolean(testId));
+        setLiveResult(result);
         if (!testId) {
-          setTestCases(result.tests ?? []);
+          setLiveCases(result.tests ?? []);
           if (projectTestsCleared(result)) {
             const total = result.tests?.length ?? 0;
             setCelebration({ key: Date.now(), passed: total, total });
           }
-        }
-        else {
-          const rerun = result.tests ?? [];
-          if (rerun.length) setTestCases((current) =>
-            [...new Map([...current, ...rerun].map((item) => [item.id, item])).values()]);
+        } else {
+          const cases = result.tests ?? [];
+          const previous = dirty || testResultStale || !cases.length ? [] : liveCases;
+          setLiveCases([...new Map([...previous, ...cases].map((item) => [item.id, item])).values()]);
         }
       }
       if (next === 'review') setShowReview(true);
@@ -378,7 +375,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
   }
 
   function editFile(path: string, source: string) {
-    if (testResult) setTestResultStale(true);
+    setTestResultStale(true);
     setDocs((current) => {
       const document = current.get(path);
       return document ? new Map(current).set(path, { ...document, source }) : current;
@@ -420,7 +417,7 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
               event.currentTarget.open = false;
               event.currentTarget.querySelector('summary')?.focus();
             }}>
-            <summary>Attempt {attempts.length - attempts.findIndex(({ id }) => id === attempt.id)}</summary>
+            <summary>Attempt {attempts.length - attempts.findIndex(({ id }) => id === attempt.id)} <ChevronDown /></summary>
             <div className="codebase-attempt-options">
               {attempts.map((item, index) => <button key={item.id} type="button" className="plain"
                 aria-current={item.id === attempt.id || undefined} disabled={loading || action !== null || item.id === attempt.id}
@@ -470,13 +467,9 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
               <ul>{problem.constraints.map((item) => <li key={item}>{item}</li>)}</ul>
             </>}
           </div>
-          {files.length > 0 && <nav className="project-files" aria-labelledby="project-files-heading">
-            <div className="project-files-heading">
-              <h3 id="project-files-heading">Project files</h3>
-              <span className="quiet project-file-count">{files.length}</span>
-            </div>
-            <FileTree files={files} selected={selected} dirtyPaths={dirtyPaths} changedPaths={changedPaths} open={(path) => void openFile(path)} />
-          </nav>}
+          {attemptUrl && <ProjectFiles key={attemptUrl} files={files} selected={selected} dirtyPaths={dirtyPaths}
+            changedPaths={changedPaths} open={(path) => void openFile(path)} busy={loading || action !== null}
+            updateFile={updateFile} />}
         </aside>
         {attempt && showProblem && <PaneDivider orientation="vertical" label="problem and files pane" controls="codebase-problem"
           minimum={problemMinimum} otherMinimum={workbenchMinimum} onResize={setProblemSize} collapsed={!showProblem}
@@ -499,7 +492,8 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
                     ))}
                   </nav>
                   <span className="save-state" role="status">
-                    {loading ? 'Opening…' : action === 'save' || action === 'review' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
+                    {loading ? 'Opening…' : action === 'create' ? 'Creating…' : action === 'delete' ? 'Deleting…'
+                      : action === 'save' || action === 'review' ? 'Saving…' : action === 'run' ? 'Running tests…' : dirty ? 'Unsaved changes' : active ? 'Saved' : ''}
                   </span>
                 </div>
                 <div className="codebase-actions">
@@ -511,9 +505,9 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
                     else if (dirty) void saveOrRun('review');
                     else setShowReview(true);
                   }}>{showReview ? 'Code' : dirty ? 'Save & diff' : 'Diff'}</button>
-                  {problem.canRunTests && <button className="primary" title="Run tests (⌘/Ctrl + Enter)"
+                  {problem.canRunTests && <button className="code-action action-run" title="Run tests (⌘/Ctrl + Enter)"
                     disabled={!runner?.ready || loading || action !== null || !files.length}
-                    onClick={() => saveOrRun('run')}>Run tests</button>}
+                    onClick={() => saveOrRun('run')}><RunIcon />Run tests</button>}
                 </div>
               </div>
               {showReview && attemptUrl && selected ? <CodebaseReview key={JSON.stringify([attemptUrl, selected, savedRevision])}
@@ -535,7 +529,9 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
               <div className="codebase-test-toolbar">
                 <div className="codebase-test-toolbar-left">
                   <strong>Tests</strong>
-                  {testResult && (testResult.status !== 'runner_error' || runner?.ready) && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
+                  {testResult && (history || testResult.status !== 'runner_error' || runner?.ready) && <span className={'codebase-test-summary ' + (testResult.status === 'completed' ? 'good' : 'bad')} role="status">
+                    {history && <span className="quiet">{history.testId ? 'Last rerun' : 'Last run'} · </span>}
+                    {liveResult && rerun && <span className="quiet">Rerun · </span>}
                     {totalTests > 0 ? `${passedTests}/${totalTests} passed` : testLabels[testResult.status]}
                     {testResultStale && <span className="quiet"> · edited</span>}
                   </span>}
@@ -550,11 +546,11 @@ export function CodebaseScreen({ data, header, attemptId, selectAttempt }: {
                   </li>)}
                 </ul>}
                 {testResult ? <>
-                  {testResult.status !== 'runner_error' && <div className="result-bar">
+                  {(history || testResult.status !== 'runner_error') && <div className="result-bar">
                     <strong role="status" className={testResult.status === 'completed' ? 'good' : 'bad'}>{testLabels[testResult.status]}</strong>
                     <span className="quiet">{testResult.durationMs} ms{testResultStale ? ' · Edited since run' : ''}</span>
                   </div>}
-                  {testResult.message && (testResult.status !== 'runner_error' || runner?.ready) && <p>{testResult.message}</p>}
+                  {testResult.message && (history || testResult.status !== 'runner_error' || runner?.ready) && <p>{testResult.message}</p>}
                   {testCases.length > 0 && <ul className="codebase-case-results">
                     {testCases.map((item) => <li key={item.id}>
                       <div className="codebase-case-heading">
