@@ -1,7 +1,7 @@
-import { useState } from 'react';
+import { useState, type Ref } from 'react';
 import type { ProblemSummary, RedoTarget } from '../domain.ts';
 import { api, errorText } from './api.ts';
-import { PracticeTimer } from './practice-timer.tsx';
+import { PracticeTimer, type TimerReader } from './practice-timer.tsx';
 
 interface Practice {
   problem: ProblemSummary;
@@ -36,12 +36,13 @@ function RedoToggle({ problem, target }: Practice) {
   </>;
 }
 
-export function Header({ onLibrary, onSettings, activePage, wide, practice }: {
+export function Header({ onLibrary, onSettings, activePage, wide, practice, timerRef }: {
   onLibrary?: () => void;
   onSettings?: () => void;
   activePage?: 'library' | 'settings';
   wide?: boolean;
   practice?: Practice;
+  timerRef?: Ref<TimerReader>;
 }) {
   return (
     <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
@@ -54,7 +55,7 @@ export function Header({ onLibrary, onSettings, activePage, wide, practice }: {
       </nav>}
       {practice && <div className="app-bar-tools">
         <RedoToggle {...practice} />
-        <PracticeTimer problemId={practice.problem.id} />
+        <PracticeTimer problemId={practice.problem.id} ref={timerRef} />
       </div>}
     </header>
   );

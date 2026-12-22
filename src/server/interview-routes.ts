@@ -4,7 +4,8 @@ import { isLanguage } from '../domain.ts';
 import type { ImportModel } from '../import-domain.ts';
 import { CODEX_MODEL_ID } from '../import-domain.ts';
 import {
-  AI_HELPER_MODEL, CODEX_SESSION_ID, isHelperMode, MAX_INTERVIEW_MESSAGE_BYTES, MAX_INTERVIEW_REPLY_BYTES,
+  AI_HELPER_MODEL, CODEX_SESSION_ID, END_INTERVIEW, isHelperMode, MAX_INTERVIEW_MESSAGE_BYTES, MAX_INTERVIEW_REPLY_BYTES,
+  RECAP_HEADING, recapTarget,
 } from '../interview-domain.ts';
 import type { HelperContextPreview, HelperMode, InterviewWorkspace } from '../interview-domain.ts';
 import { agentPrompts } from './agent-prompts/index.ts';
@@ -117,10 +118,10 @@ function formatRecap(text: string, elapsed?: string) {
   const { strength, missedEdgeCase, practice } = recap ?? {};
   if (![strength, missedEdgeCase, practice].every((item) => typeof item === 'string' && item.trim())) throw invalid;
   return [
-    '**Interview recap**' + (elapsed ? ' · ' + elapsed + ' elapsed' : ''),
-    '**Strength** ' + strength.trim(),
-    '**Missed edge case** ' + missedEdgeCase.trim(),
-    '**Practice next** ' + practice.trim(),
+    RECAP_HEADING + (elapsed ? ' · ' + elapsed + ' elapsed' : ''),
+    '**Strength**\n' + strength.trim(),
+    '**Missed edge case**\n' + missedEdgeCase.trim(),
+    '**Practice next**\n' + practice.trim(),
   ].join('\n\n');
 }
 
@@ -223,14 +224,14 @@ export function registerInterviewRoutes(
       if (kind !== 'single' || code !== undefined || project !== undefined || body.message !== undefined) {
         throw new ValidationError('End a single-file interview using only the existing conversation.');
       }
-      if (!active?.sessionId || typeof recapOf !== 'number' || store.view(active).messages.at(-1)?.id !== recapOf) {
+      if (!active?.sessionId || typeof recapOf !== 'number' || recapTarget(store.view(active)) !== recapOf) {
         throw new ConflictError(changed);
       }
     }
     if (elapsed !== undefined && (!ending || typeof elapsed !== 'string' || !/^(?:[1-9]\d{0,9}:)?[0-5]\d:[0-5]\d$/.test(elapsed))) {
       throw new ValidationError('Choose a valid elapsed time.');
     }
-    const message = ending ? 'End interview' : body.message;
+    const message = ending ? END_INTERVIEW : body.message;
     if (typeof message !== 'string' || !message.trim() || Buffer.byteLength(message) > MAX_INTERVIEW_MESSAGE_BYTES) {
       throw new ValidationError('Enter a message up to 8 KiB.');
     }

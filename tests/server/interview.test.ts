@@ -154,11 +154,12 @@ test('saves a timed recap in the same transcript and can reopen it offline', asy
     assert.equal(saved.messages[2].sharedCode, false);
     assert.equal(saved.messages[3].text, [
       '**Interview recap** · 1:02:03 elapsed',
-      '**Strength** You tracked the minimum in constant time.',
-      '**Missed edge case** Popping a repeated minimum must preserve the earlier copy.',
-      '**Practice next** Trace two equal pushes and one pop.',
+      '**Strength**\nYou tracked the minimum in constant time.',
+      '**Missed edge case**\nPopping a repeated minimum must preserve the earlier copy.',
+      '**Practice next**\nTrace two equal pushes and one pop.',
     ].join('\n\n'));
     assert.equal((await post(app, request)).statusCode, 409);
+    assert.equal((await post(app, { ...request, recapOf: saved.messages[3].id })).statusCode, 409);
     assert.equal(turns.length, 2);
   } finally {
     await app.close();

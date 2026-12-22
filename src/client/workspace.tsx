@@ -16,6 +16,7 @@ import { useBeforeNavigate } from './navigation.ts';
 import { useGenerationAvailable, useRunner } from './use-runner.ts';
 import { formatLabels } from './library-filters.ts';
 import { Header } from './header.tsx';
+import type { TimerReader } from './practice-timer.tsx';
 import { MAX_PROBLEM_CASES, functionArgumentExample, isLanguage, languages, suppliedParameterGuide, suppliedTypes } from '../domain.ts';
 import type { Language, ProblemCaseState, ProblemWorkspace, RunBatchResult, RunResult, Submission } from '../domain.ts';
 
@@ -105,6 +106,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const [sideBySide, setSideBySide] = useState(() => window.matchMedia(wideInterview).matches);
   const [interviewWidth, setInterviewWidth] = useState<number>();
   const [interviewHeight, setInterviewHeight] = useState<number>();
+  const timer = useRef<TimerReader>(null);
   const interviewToggle = useRef<HTMLButtonElement>(null);
   const interviewPane = useRef<HTMLElement>(null);
   const problemToggle = useRef<HTMLButtonElement>(null);
@@ -361,7 +363,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
 
   return (
     <>
-      <Header wide practice={{ problem, target: language }} onLibrary={() => void afterSave(leave)} />
+      <Header wide practice={{ problem, target: language }} timerRef={timer} onLibrary={() => void afterSave(leave)} />
       <CelebrationBurst cue={celebration} />
       <main className="workspace-page single-file">
         <div className="workspace-heading codebase-heading">
@@ -610,7 +612,8 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   interviewToggle.current?.focus();
                 }}>×</button>
               </div>
-              <InterviewPanel endpoint={endpoint + '/interview'} code={{ language, source }} shown={interviewOpen} />
+              <InterviewPanel endpoint={endpoint + '/interview'} code={{ language, source }} shown={interviewOpen}
+                readElapsed={() => timer.current?.()} />
             </aside>
           </div>
         </div>

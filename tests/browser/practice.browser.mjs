@@ -10,12 +10,12 @@ let browser;
 before(async () => { browser = await chromium.launch({ channel: 'chrome' }); });
 after(async () => { await browser?.close(); });
 
-async function setup(t, { phone = false, ready = true, importAgent = null } = {}) {
+async function setup(t, { phone = false, ready = true, importAgent = null, interviewAgent = null } = {}) {
   const directory = mkdtempSync(join(tmpdir(), 'practice-browser-'));
   const port = Number(process.env.PRACTICE_BROWSER_PORT ?? 4397);
   const fixture = { ready, correct: false, runs: 0 };
   const { app } = createApp({
-    databasePath: join(directory, 'practice.sqlite'), port, staticRoot: resolve('dist'), provider: null, importAgent,
+    databasePath: join(directory, 'practice.sqlite'), port, staticRoot: resolve('dist'), provider: null, importAgent, interviewAgent,
     availability: async () => ({ ready: fixture.ready, message: fixture.ready ? 'Ready' : 'Start Docker' }),
     run: async (_language, _source, input) => {
       fixture.runs++;
@@ -488,6 +488,61 @@ test('interviewer settings stay compact and changing the model preserves the dra
   assert.ok(await button('Send').isEnabled());
   await settings.click();
   assert.equal(await page.getByLabel('Model ID', { exact: true }).inputValue(), 'sample');
+});
+
+test('End interview saves elapsed practice time and leaves the unsent answer and code private', async (t) => {
+  const turns = [];
+  const interviewAgent = {
+    async models() { return []; },
+    async turn(turn) {
+      turns.push(turn);
+      return {
+        sessionId: '83cffaed-1020-466c-9a44-2ea4557dc9b1',
+        text: turn.message === 'End interview' ? JSON.stringify({
+          strength: 'Your map gives constant-time lookups.',
+          missedEdgeCase: 'Equal values need two distinct indices.',
+          practice: 'Trace [3, 3] with a target of 6.',
+        }) : 'What if both numbers are equal?',
+      };
+    },
+  };
+  const { page, url, button, capture } = await setup(t, { interviewAgent });
+  await page.addInitScript(() => {
+    localStorage.setItem('practice-room.timer.two-sum', JSON.stringify({
+      mode: 'down', durationMs: 1800000, elapsedMs: 125000, startedAt: null,
+    }));
+  });
+  await page.goto(url + '/#two-sum');
+  await button('Interviewer').click();
+  const message = page.getByRole('textbox', { name: 'Message' });
+  await message.fill('I would use a hash map.');
+  assert.equal(await button('End interview').count(), 0);
+  await button('Send').click();
+  await button('End interview').waitFor();
+  await message.fill('Unsent answer');
+  const code = page.getByLabel('Include current code');
+  await code.check();
+  await button('End interview').click();
+  const log = page.getByRole('log', { name: 'Interview transcript' });
+  await log.getByText('Interview recap', { exact: true }).waitFor();
+  assert.match(await log.innerText(), /02:05 elapsed/);
+  assert.equal(turns[1].message, 'End interview');
+  assert.equal(turns[1].code, undefined);
+  assert.equal(await message.inputValue(), 'Unsent answer');
+  assert.ok(await code.isChecked());
+  await capture('interview-recap');
+  await page.reload();
+  await button('Interviewer').click();
+  await log.getByText('Interview recap', { exact: true }).waitFor();
+  assert.match(await log.innerText(), /Trace \[3, 3\]/);
+  assert.equal(await button('End interview').count(), 0);
+  await message.fill('How would I test that?');
+  await button('Send').click();
+  await button('End interview').waitFor();
+  await button('New interview').click();
+  await log.waitFor({ state: 'hidden' });
+  assert.equal(await button('End interview').count(), 0);
+  assert.equal(turns.length, 3);
 });
 
 test('Test Result follows Run and Submit opens separate feedback alongside the editor', async (t) => {
