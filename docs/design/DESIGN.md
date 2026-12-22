@@ -131,6 +131,8 @@ Import starts with a single source form and defaults to pasted text. Place forma
 
 The optional practice timer opens from an icon in the question header. Its popover groups the Stopwatch and Countdown controls. The header shows elapsed or remaining time after the timer starts.
 
+The Redo later toggle sits beside the timer. When questions are queued, a matching filter in the library shows their count. The question title still opens the current work. A separate Redo button asks for confirmation before opening a fresh draft or project attempt.
+
 A click on a divider collapses its pane. The exposed divider restores the previous size on click and supports dragging the pane open.
 
 ## Elevation & Depth

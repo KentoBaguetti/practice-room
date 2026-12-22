@@ -1,11 +1,47 @@
+import { useState } from 'react';
+import type { ProblemSummary, RedoTarget } from '../domain.ts';
+import { api, errorText } from './api.ts';
 import { PracticeTimer } from './practice-timer.tsx';
 
-export function Header({ onLibrary, onSettings, activePage, wide, timerProblemId }: {
+interface Practice {
+  problem: ProblemSummary;
+  target: RedoTarget;
+}
+
+function RedoToggle({ problem, target }: Practice) {
+  const [queued, setQueued] = useState(Boolean(problem.redo));
+  const [saving, setSaving] = useState(false);
+  const [issue, setIssue] = useState('');
+
+  async function toggle() {
+    setSaving(true);
+    setIssue('');
+    try {
+      const result = await api<{ queued: boolean }>('/problems/' + encodeURIComponent(problem.id) + '/redo',
+        queued ? { method: 'DELETE' } : { method: 'PUT', body: JSON.stringify({ target }) });
+      setQueued(result.queued);
+    } catch (error) {
+      setIssue(errorText(error));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return <>
+    {issue && <span role="alert" className="bad">{issue}</span>}
+    <button className="redo-toggle" aria-pressed={queued} disabled={saving} onClick={() => void toggle()}
+      title={queued ? 'Remove from Redo later' : 'Add to Redo later in the library'}>
+      {queued && <span aria-hidden="true">✓ </span>}Redo later
+    </button>
+  </>;
+}
+
+export function Header({ onLibrary, onSettings, activePage, wide, practice }: {
   onLibrary?: () => void;
   onSettings?: () => void;
   activePage?: 'library' | 'settings';
   wide?: boolean;
-  timerProblemId?: string;
+  practice?: Practice;
 }) {
   return (
     <header className={wide ? 'app-bar app-bar-wide' : 'app-bar'}>
@@ -16,7 +52,10 @@ export function Header({ onLibrary, onSettings, activePage, wide, timerProblemId
         {onSettings && <button className="plain" aria-current={activePage === 'settings' ? 'page' : undefined}
           onClick={onSettings}>Settings</button>}
       </nav>}
-      {timerProblemId && <div className="app-bar-tools"><PracticeTimer problemId={timerProblemId} /></div>}
+      {practice && <div className="app-bar-tools">
+        <RedoToggle {...practice} />
+        <PracticeTimer problemId={practice.problem.id} />
+      </div>}
     </header>
   );
 }

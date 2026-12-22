@@ -99,3 +99,12 @@ test('Continue uses the latest unfinished activity with its exact draft or proje
   assert.equal(mostRecentPractice([draft, solved]), draft);
   assert.equal(mostRecentPractice([attempt, draft, solved]), attempt);
 });
+
+test('Redo later includes solved questions and combines with the other library filters', () => {
+  const queued = { ...sample, progress: 'Solved', redo: 'python' } as const;
+  const filters = { ...emptyFilters, redoOnly: true };
+  assert.equal(matchesLibraryFilters(sample, filters), false);
+  assert.equal(matchesLibraryFilters(queued, filters), true);
+  assert.equal(matchesLibraryFilters(queued, { ...filters, query: 'other' }), false);
+  assert.equal(matchesLibraryFilters(queued, { ...filters, progress: 'Attempted' }), false);
+});

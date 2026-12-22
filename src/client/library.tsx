@@ -42,7 +42,7 @@ export function Library({ open, startImport, onSettings, view }: {
   const [filters, setFilters] = useState(previous?.filters ?? emptyFilters);
   const [sort, setSort] = useState<LibraryView['sort']>(previous?.sort ?? 'default');
   const [expanded, setExpanded] = useState(previous?.expanded ?? false);
-  const { query, family, topic, difficulty, progress } = filters;
+  const { query, family, topic, difficulty, progress, redoOnly } = filters;
   const search = useRef<HTMLInputElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
   const [companyProblem, setCompanyProblem] = useState<ProblemSummary | null>(null);
@@ -61,6 +61,10 @@ export function Library({ open, startImport, onSettings, view }: {
   const companyDialog = useRef<HTMLDialogElement>(null);
   const companyTrigger = useRef<HTMLElement | null>(null);
   const libraryTitle = useRef<HTMLHeadingElement>(null);
+  const [pendingRedo, setPendingRedo] = useState<ProblemSummary | null>(null);
+  const [startingRedo, setStartingRedo] = useState(false);
+  const [redoIssue, setRedoIssue] = useState('');
+  const redoDialog = useRef<HTMLDialogElement>(null);
 
   // Capture the list before React removes its rows. Restore only after the API
   // has populated the new list, so the browser can reach the previous offset.
@@ -94,6 +98,23 @@ export function Library({ open, startImport, onSettings, view }: {
   function reset() {
     setFilters(emptyFilters);
     search.current?.focus();
+  }
+
+  async function startRedo() {
+    if (!pendingRedo?.redo || startingRedo) return;
+    const { id, redo: target } = pendingRedo;
+    setStartingRedo(true);
+    setRedoIssue('');
+    try {
+      const { attemptId } = await api<{ attemptId?: string }>('/problems/' + encodeURIComponent(id) + '/redo', {
+        method: 'POST', body: JSON.stringify({ target }),
+      });
+      if (redoDialog.current?.open) open(id, target === 'codebase' ? undefined : target, attemptId);
+    } catch (error) {
+      setRedoIssue(errorText(error));
+    } finally {
+      setStartingRedo(false);
+    }
   }
 
   useEffect(() => {
@@ -189,6 +210,7 @@ export function Library({ open, startImport, onSettings, view }: {
   const topics = normalizeTopics(problems?.flatMap((problem) => problem.topics) ?? [])
     .sort((a, b) => a.localeCompare(b));
   const selectedTopic = topics.find((name) => topicKey(name) === topic);
+  const queued = problems?.filter((item) => item.redo).length ?? 0;
   const filtered = problems?.filter((item) => matchesLibraryFilters(item, filters));
   const activeFilters = [
     { key: 'family', label: 'Question family', value: family ? questionFamilies[family] : '' },
@@ -224,9 +246,30 @@ export function Library({ open, startImport, onSettings, view }: {
               <span> {problems?.length === 1 ? 'problem' : 'problems'}</span>
             </span>}
           </div>
-          <button id="library-import" onClick={startImport}>Import problem</button>
+          <div className="actions">
+            {(queued > 0 || redoOnly) && <button id="library-redo" className="redo-toggle" aria-pressed={redoOnly}
+              onClick={() => setFilters({ ...filters, redoOnly: !redoOnly })}>
+              {redoOnly && <span aria-hidden="true">✓ </span>}Redo later ({queued})
+            </button>}
+            <button id="library-import" onClick={startImport}>Import problem</button>
+          </div>
         </div>
         {libraryStatus && <p className="library-status quiet" role="status">{libraryStatus}</p>}
+        <dialog className="redo-dialog" ref={redoDialog} aria-labelledby="redo-title" aria-describedby="redo-description"
+          onCancel={(event) => { if (startingRedo) event.preventDefault(); }} onClose={() => setPendingRedo(null)}>
+          <h2 id="redo-title">Redo {pendingRedo?.title}?</h2>
+          <p id="redo-description">{pendingRedo?.redo === 'codebase'
+            ? 'Start a new attempt from the original files. You can reopen earlier attempts from the Attempt menu.'
+            : pendingRedo?.redo && 'Start from the ' + languages[pendingRedo.redo].label
+              + ' starter. You can find any saved draft under Description. Your submission history stays intact.'}</p>
+          {redoIssue && <p role="alert" className="bad">{redoIssue}</p>}
+          <div className="actions">
+            <button disabled={startingRedo} onClick={() => redoDialog.current?.close()}>Cancel</button>
+            <button disabled={startingRedo} className="primary" onClick={() => void startRedo()}>
+              {startingRedo ? 'Starting…' : 'Start redo'}
+            </button>
+          </div>
+        </dialog>
         <dialog className="delete-dialog" ref={deleteDialog} aria-labelledby="delete-title" aria-describedby="delete-description"
           onCancel={(event) => { if (deleting) event.preventDefault(); }} onClose={() => {
             setPendingDelete(null);
@@ -369,7 +412,7 @@ export function Library({ open, startImport, onSettings, view }: {
                 </svg>
               </a>}
               <section className="records" aria-label="Problems">
-                {filtered.length > 0 && !quick && <div className="library-exhausted" role="status">
+                {filtered.length > 0 && !quick && !redoOnly && <div className="library-exhausted" role="status">
                   <span>{hasFilters ? 'All matching problems are solved.' : 'All problems solved. Pick one to practice again.'}</span>
                   {hasFilters && <button className="plain" onClick={reset}>Show all problems</button>}
                 </div>}
@@ -380,6 +423,12 @@ export function Library({ open, startImport, onSettings, view }: {
                       <a className="problem-link" id={'problem-' + problem.id} aria-describedby={'progress-' + problem.id}
                         href={problemLink(problem)}
                         onClick={(event) => follow(event, problem)}>{problem.title}</a>
+                      {problem.redo && <button className="record-redo" aria-label={'Redo ' + problem.title}
+                        onClick={() => {
+                          setPendingRedo(problem);
+                          setRedoIssue('');
+                          redoDialog.current?.showModal();
+                        }}>Redo</button>}
                       <p className="record-meta">
                         <span className="difficulty-badge" data-level={problem.difficulty.toLowerCase()}>{problem.difficulty}</span>
                         <span>{problem.format === 'function' ? 'Function' : formatLabels[problem.format]}</span>
@@ -416,7 +465,8 @@ export function Library({ open, startImport, onSettings, view }: {
                   </div>
                 ))}
                 {!filtered.length && <div className="empty">
-                  <p>{problems?.length ? 'No matching problems. Try another search or adjust the filters.' : 'Import a problem to get started.'}</p>
+                  <p>{redoOnly && !queued ? 'Your redo queue is empty.'
+                    : problems?.length ? 'No matching problems. Try another search or adjust the filters.' : 'Import a problem to get started.'}</p>
                   {problems?.length ? <button onClick={reset}>Show all problems</button> : <button onClick={startImport}>Import a problem</button>}
                 </div>}
               </section>

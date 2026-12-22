@@ -19,14 +19,16 @@ export interface LibraryFilters {
   topic: string;
   progress: string;
   difficulty: string;
+  redoOnly: boolean;
 }
 
-export const emptyFilters: LibraryFilters = { query: '', family: '', topic: '', progress: '', difficulty: '' };
+export const emptyFilters: LibraryFilters = { query: '', family: '', topic: '', progress: '', difficulty: '', redoOnly: false };
 
 export function matchesLibraryFilters(
   problem: ProblemSummary,
-  { query, family, topic, progress, difficulty }: LibraryFilters,
+  { query, family, topic, progress, difficulty, redoOnly }: LibraryFilters,
 ): boolean {
+  if (redoOnly && !problem.redo) return false;
   if (topic && !hasTopic(problem.topics, topic)) return false;
   if (progress && problem.progress !== progress) return false;
   if (difficulty && problem.difficulty !== difficulty) return false;
