@@ -41,6 +41,9 @@
 .single-file .case-tabs { min-width: 0; gap: .28rem; scrollbar-width: thin; }
 .single-file .case-tabs button, .case-tools > button { padding: .25rem .54rem; font-size: .82rem; }
 .case-tools { flex: none; }
+.single-file .save-case { flex: none; margin-inline-start: auto; padding: .25rem; font-size: .82rem; }
+dialog.save-case-dialog { width: min(32rem, calc(100% - 2rem)); }
+.save-case-dialog p { font-size: .88rem; }
 .case-tools > button { color: var(--accent); }
 .case-tools .workspace-menu { width: 18rem; font-size: .84rem; }
 .case-tools .workspace-menu > button { text-align: start; border-color: transparent; }

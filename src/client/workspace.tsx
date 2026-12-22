@@ -7,6 +7,8 @@ import { submissionCleared } from './celebration.ts';
 import { caseFeedback, verdicts } from './test-output.ts';
 import { CaseValues } from './case-values.tsx';
 import { SubmissionHistory } from './submission-history.tsx';
+import { SaveCase } from './save-case.tsx';
+import { changeCases, checkSavedCase, loadCases } from './saved-cases.ts';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { ProblemStatement } from './problem-statement.tsx';
@@ -37,10 +39,11 @@ export interface WorkspaceNavigation {
   leave: () => void;
 }
 
-function CaseTools({ cases, disabled, onCustom, onGenerate, onApprove }: {
+function CaseTools({ cases, disabled, onCustom, onRemove, onGenerate, onApprove }: {
   cases: ProblemCaseState;
   disabled: boolean;
   onCustom: () => void;
+  onRemove?: () => void;
   onGenerate: (count: number) => void;
   onApprove: () => void;
 }) {
@@ -54,6 +57,9 @@ function CaseTools({ cases, disabled, onCustom, onGenerate, onApprove }: {
         <button popoverTarget="case-options" popoverTargetAction="hide" disabled={disabled} onClick={onCustom}>
           Custom input
         </button>
+        {onRemove && <button popoverTarget="case-options" popoverTargetAction="hide" disabled={disabled} onClick={onRemove}>
+          Remove saved case
+        </button>}
         {needsApproval && cases.examples.length > 0 &&
           <button disabled={disabled} onClick={(event) => {
             event.currentTarget.parentElement?.hidePopover();
@@ -129,6 +135,11 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const writes = useRef<Promise<void>>(Promise.resolve());
   const [example, setExample] = useState(examples.length ? 0 : -1);
   const [customInput, setCustomInput] = useState('');
+  const [savedCases, setSavedCases] = useState(() => loadCases(problem, language));
+  // Only the leading problem examples have server-side indexes for Run and Run all.
+  const allCases = [...examples, ...savedCases];
+  const chosen = allCases[example];
+  const savedCase = example >= examples.length ? chosen : undefined;
   const [singleRun, setSingleRun] = useState<{ example: number; result: RunResult } | null>(null);
   const [celebration, setCelebration] = useState<CelebrationCue | null>(null);
   const [batch, setBatch] = useState<RunBatchResult | null>(null);
@@ -265,7 +276,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
         setSingleRun(null);
         setBatch(null);
         if (action === 'run-all') {
-          if (example < 0) setExample(0);
+          if (!examples[example]) setExample(0);
           const results = await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
             method: 'POST', body: JSON.stringify({ source }),
           });
@@ -276,12 +287,13 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
           const firstFailure = results.cases.findIndex(({ passed }) => !passed);
           if (firstFailure >= 0) setExample(firstFailure);
         } else {
-          const input = example < 0 ? customInput : examples[example].input;
+          const input = chosen?.input ?? customInput;
           const result = await api<RunResult>(endpoint + '/run' + languageQuery, {
-            method: 'POST', body: JSON.stringify({ source, input, exampleIndex: example < 0 ? undefined : example }),
+            method: 'POST', body: JSON.stringify({ source, input, exampleIndex: examples[example] ? example : undefined }),
           });
           if (result.status === 'runner_error') void checkRunner();
-          setSingleRun({ example, result });
+          setSingleRun({ example, result: savedCase
+            ? checkSavedCase(result, savedCase, Boolean(signature || classSignature)) : result });
         }
       } else {
         const submission = await api<Submission>(endpoint + '/submit' + languageQuery, {
@@ -302,9 +314,28 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     }
   }
 
-  const chosen = examples[example];
-  const testTabs = [...examples.keys()];
+  const testTabs = [...allCases.keys()];
   if (hasCustom) testTabs.push(-1);
+
+  function showSavedCases(cases: typeof savedCases, index: number) {
+    setSavedCases(cases);
+    setSingleRun(null);
+    setBatch(null);
+    setIssue('');
+    setPanel('tests');
+    setExample(index >= 0 ? examples.length + index : examples.length ? 0 : -1);
+    requestAnimationFrame(() => testList.current?.querySelector<HTMLButtonElement>('[aria-selected="true"]')?.focus());
+  }
+
+  function removeSavedCase() {
+    if (!savedCase || !window.confirm('Remove this saved test case from this browser?')) return;
+    try {
+      const { cases } = changeCases(problem, language, savedCase, 'remove');
+      showSavedCases(cases, Math.min(example - examples.length, cases.length - 1));
+    } catch {
+      setIssue('Could not remove this case. Check browser storage and try again.');
+    }
+  }
 
   function selectCase(next: number) {
     if (!batch?.cases[next] && singleRun?.example !== next) setPanel('tests');
@@ -471,7 +502,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                           </button>
                           <div id="run-options" popover="auto" className="workspace-menu">
                             <button className="code-action action-batch" disabled={cannotRun}
-                              title="Run every visible case (⌘⇧↵ / Ctrl+Shift+Enter)"
+                              title="Run all problem examples (⌘⇧↵ / Ctrl+Shift+Enter)"
                               onClick={(event) => {
                                 event.currentTarget.parentElement?.hidePopover();
                                 void run('run-all');
@@ -534,7 +565,8 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                         const item = batch?.cases[value];
                         const outcome = item ? caseFeedback(item.result, item.passed)
                           : singleRun?.example === value ? caseFeedback(singleRun.result) : undefined;
-                        const label = value < 0 ? 'Custom input' : 'Case ' + (value + 1);
+                        const label = value < 0 ? 'Custom input' : value < examples.length
+                          ? 'Case ' + (value + 1) : 'Saved ' + (value - examples.length + 1);
                         return (
                           <button key={value} id={'test-tab-' + index} role="tab" aria-controls="case-details"
                             aria-selected={example === value} tabIndex={example === value ? 0 : -1} disabled={Boolean(job)}
@@ -550,12 +582,15 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                         );
                       })}
                     </div>
-                    <CaseTools cases={caseState} disabled={Boolean(job) || navigating} onCustom={() => {
-                      setPanel('tests');
-                      setHasCustom(true);
-                      setExample(-1);
-                      requestAnimationFrame(() => customField.current?.focus());
-                    }} onGenerate={(count) => void generateTests(count)} onApprove={() => void run('approve-examples')} />
+                    {example < 0 && <SaveCase problem={problem} language={language} input={customInput}
+                      disabled={Boolean(job) || navigating} onSave={showSavedCases} />}
+                    <CaseTools cases={caseState} disabled={Boolean(job) || navigating}
+                      onRemove={savedCase ? removeSavedCase : undefined} onCustom={() => {
+                        setPanel('tests');
+                        setHasCustom(true);
+                        setExample(-1);
+                        requestAnimationFrame(() => customField.current?.focus());
+                      }} onGenerate={(count) => void generateTests(count)} onApprove={() => void run('approve-examples')} />
                   </div>
                   {panel === 'result' && batch?.compileError && <div className="case-diagnostics" role="status">
                     <h3 className="bad">{verdicts[batch.compileError.status]}</h3>

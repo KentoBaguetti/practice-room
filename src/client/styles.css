@@ -205,15 +205,15 @@ pre { overflow-wrap: anywhere; white-space: pre-wrap; font-size: .865rem; }
 .problem-link:hover:not(:disabled) { background: none; text-decoration: underline; text-underline-offset: 2px; }
 .empty { display: grid; justify-items: start; gap: .65rem; padding: 1.2rem 1rem; background: var(--surface); }
 .library-status { margin-bottom: .65rem; }
-:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog) {
+:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog, .save-case-dialog) {
   width: min(27rem, calc(100% - 2rem)); padding: 1.25rem; color: var(--ink);
   background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius-surface);
 }
-:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog)::backdrop { background: light-dark(rgb(24 32 57 / .55), rgb(4 8 16 / .72)); }
-:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog) h2 { overflow-wrap: anywhere; }
-:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog) p { margin-top: .45rem; }
-:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog) .actions { justify-content: flex-end; margin-top: 1rem; }
-:is(.company-dialog, .file-dialog) label { display: grid; gap: .3rem; margin-top: .7rem; font-size: .9rem; }
+:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog, .save-case-dialog)::backdrop { background: light-dark(rgb(24 32 57 / .55), rgb(4 8 16 / .72)); }
+:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog, .save-case-dialog) h2 { overflow-wrap: anywhere; }
+:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog, .save-case-dialog) p { margin-top: .45rem; }
+:is(.delete-dialog, .company-dialog, .file-dialog, .redo-dialog, .save-case-dialog) .actions { justify-content: flex-end; margin-top: 1rem; }
+:is(.company-dialog, .file-dialog, .save-case-dialog) label { display: grid; gap: .3rem; margin-top: .7rem; font-size: .9rem; }
 .company-dialog textarea { width: 100%; }
 button.danger { background: #a42650; border-color: #a42650; color: #fff; }
 button.danger:hover:not(:disabled) { background: #81203e; }
