@@ -159,7 +159,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const [submissions, setSubmissions] = useState(data.submissions);
   const [job, setJob] = useState<'run' | 'run-all' | 'run-saved' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
   const [issue, setIssue] = useState('');
-  const { runner, checking, checkRunner, savedRunActive, setSavedRunActive } = useRunner(language);
+  const { runner, checking, checkRunner, runnerBusy, setRunnerBusy } = useRunner(language);
   const [navigating, setNavigating] = useState(false);
 
   useEffect(() => {
@@ -293,7 +293,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   }
 
   async function run(action: Exclude<NonNullable<typeof job>, 'generate-tests'>) {
-    if (job || savedRun.current || navigating || (action !== 'approve-examples' && !runner?.ready)) return;
+    const usesRunner = action !== 'approve-examples';
+    if (job || savedRun.current || navigating || (usesRunner && !runner?.ready)) return;
+    if (usesRunner) setRunnerBusy(true);
     setJob(action);
     setGenerationStatus('');
     setIssue('');
@@ -307,12 +309,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
         setSingleRun(null);
         setBatch(null);
         if (action === 'run-saved') {
-          setSavedRunActive(true);
-          try {
-            await runPersonalCases();
-          } finally {
-            setSavedRunActive(false);
-          }
+          await runPersonalCases();
         } else if (action === 'run-all') {
           if (!examples[example]) setExample(0);
           const results = await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
@@ -348,6 +345,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
       if (action === 'run' || action === 'run-all') setPanel('tests');
       setIssue(errorText(error));
     } finally {
+      if (usesRunner) setRunnerBusy(false);
       setJob(null);
     }
   }
@@ -578,7 +576,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                     <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Testcase</button>
                     <button aria-pressed={panel === 'result'} onClick={() => setPanel('result')}>Test Result</button>
                   </div>
-                  {savedRunActive && !job && <span className="case-status" role="status">Finishing previous run…</span>}
+                  {runnerBusy && !job && <span className="case-status" role="status">Finishing previous run…</span>}
                   {job === 'run-saved' && batch?.saved && <div className="case-status" role="status">
                     {batch.cancelled ? 'Finishing current case…' : <>
                       <span>Running saved case {batch.cases.length + 1} of {savedCases.length}</span>

@@ -2,7 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import type { CodebaseWorkspace, Language, ProblemWorkspace } from '../domain.ts';
 import { Header } from './header.tsx';
 import { Library } from './library.tsx';
-import { SavedRunContext } from './use-runner.ts';
+import { RunnerBusyContext } from './use-runner.ts';
 import type { LibraryView } from './library.tsx';
 import { Workspace } from './workspace.tsx';
 import { api, errorText } from './api.ts';
@@ -57,7 +57,7 @@ function currentRoute() {
 
 export function App() {
   const [route, setRoute] = useState(currentRoute);
-  const savedRun = useState(false);
+  const runnerBusy = useState(false);
   const libraryView = useRef<LibraryView | null>(null);
   const guard = useRef<(() => boolean | Promise<boolean>) | null>(null);
   const address = useRef(window.location.href);
@@ -109,9 +109,9 @@ export function App() {
   if (route.id === 'import') return <><Header onLibrary={() => navigate(null)} />
     <ImportScreen openProblem={(id) => navigate(id, undefined, undefined, true)} /></>;
   return <NavigationGuard.Provider value={guard}>
-    <SavedRunContext.Provider value={savedRun}>
+    <RunnerBusyContext.Provider value={runnerBusy}>
       <WorkspaceLoader key={route.id + '/' + route.language}
         id={route.id} language={route.language} attemptId={route.attemptId} navigate={navigate} />
-    </SavedRunContext.Provider>
+    </RunnerBusyContext.Provider>
   </NavigationGuard.Provider>;
 }

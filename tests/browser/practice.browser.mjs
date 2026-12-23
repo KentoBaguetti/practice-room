@@ -931,7 +931,17 @@ test('a saved batch ignores late results after leaving the question', { timeout:
   assert.equal(await page.locator('.case-outcome').count(), 0);
 });
 
-test('switching questions waits for the active saved case before allowing another run', { timeout: 15000 }, async t => {
+for (const [action, endpoint] of [
+  ['Run', 'run'], ['Run all', 'run-all'], ['Submit', 'submit'], ['Run saved cases (4)', 'run'],
+]) {
+  test('switching questions waits for ' + action + ' before starting saved cases', { timeout: 15000 },
+    t => checkRunnerAfterSwitch(t, action, endpoint));
+}
+
+test('switching questions releases the runner after a failed request', { timeout: 15000 },
+  t => checkRunnerAfterSwitch(t, 'Run', 'run', true));
+
+async function checkRunnerAfterSwitch(t, action, endpoint, failRequest = false) {
   const { page, button, fixture, cases } = await savedWorkspace(t);
   await page.evaluate(items => localStorage.setItem('practice-room.saved-cases.function.pair-sum', JSON.stringify(items)), cases.slice(0, 2));
   const started = Promise.withResolvers();
@@ -945,17 +955,24 @@ test('switching questions waits for the active saved case before allowing anothe
     await release.promise;
     return input === cases[1].input ? [1, 2] : [0, 1];
   };
+  if (failRequest) {
+    await page.route('**/two-sum/run?*', async route => {
+      started.resolve();
+      await release.promise;
+      await route.abort();
+    });
+  }
   try {
-    await button('More run options').click();
-    await button('Run saved cases (4)').click();
+    if (action === 'Run all' || action.startsWith('Run saved')) await button('More run options').click();
+    await button(action).click();
     await started.promise;
     await button('Library').click();
     await page.click('#problem-pair-sum');
     await page.waitForSelector('.monaco-editor');
-    await page.getByText('Finishing previous run…').waitFor();
     assert.ok(await button('Run').isDisabled());
     assert.ok(await button('More run options').isDisabled());
     assert.ok(await button('Submit').isDisabled());
+    await page.getByText('Finishing previous run…').waitFor();
     await page.locator('.monaco-editor .view-lines').first().click();
     await page.keyboard.press('ControlOrMeta+Enter');
     await page.keyboard.press('ControlOrMeta+Shift+Enter');
@@ -965,8 +982,8 @@ test('switching questions waits for the active saved case before allowing anothe
   await button('More run options').click();
   await button('Run saved cases (2)').click();
   await page.getByText('2/2 passed').waitFor();
-  assert.deepEqual(requests, ['/api/problems/two-sum/run', '/api/problems/pair-sum/run', '/api/problems/pair-sum/run']);
-});
+  assert.deepEqual(requests, ['/api/problems/two-sum/' + endpoint, '/api/problems/pair-sum/run', '/api/problems/pair-sum/run']);
+}
 
 test('topic progress covers the full library and Back restores search, sort and filters', async t => {
   const { page, url, button, capture } = await setup(t);

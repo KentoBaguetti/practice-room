@@ -3,12 +3,12 @@ import type { Language, RunnerAvailability } from '../domain.ts';
 import type { ImportAvailability } from '../import-domain.ts';
 import { api, errorText } from './api.ts';
 
-// The server has one job slot. Leaving a question cancels the queue, but the
-// active saved case still owns the slot until its request settles.
-export const SavedRunContext = createContext<[boolean, (active: boolean) => void]>([false, () => {}]);
+// The server has one job slot. A single-file run or submission can keep it
+// occupied after navigation, so the app owns this state across workspaces.
+export const RunnerBusyContext = createContext<[boolean, (active: boolean) => void]>([false, () => {}]);
 
 export function useRunner(language: Language, enabled = true) {
-  const [savedRunActive, setSavedRunActive] = useContext(SavedRunContext);
+  const [runnerBusy, setRunnerBusy] = useContext(RunnerBusyContext);
   const [runner, setRunner] = useState<RunnerAvailability | null>(null);
   const [checking, setChecking] = useState(enabled);
   const request = useRef(0);
@@ -35,7 +35,7 @@ export function useRunner(language: Language, enabled = true) {
     };
   }, [checkRunner]);
 
-  return { runner: savedRunActive ? null : runner, checking, checkRunner, savedRunActive, setSavedRunActive };
+  return { runner: runnerBusy ? null : runner, checking, checkRunner, runnerBusy, setRunnerBusy };
 }
 
 export function useGenerationAvailable() {
