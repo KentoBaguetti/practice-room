@@ -159,7 +159,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const [submissions, setSubmissions] = useState(data.submissions);
   const [job, setJob] = useState<'run' | 'run-all' | 'run-saved' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
   const [issue, setIssue] = useState('');
-  const { runner, checking, checkRunner } = useRunner(language);
+  const { runner, checking, checkRunner, savedRunActive, setSavedRunActive } = useRunner(language);
   const [navigating, setNavigating] = useState(false);
 
   useEffect(() => {
@@ -307,7 +307,12 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
         setSingleRun(null);
         setBatch(null);
         if (action === 'run-saved') {
-          await runPersonalCases();
+          setSavedRunActive(true);
+          try {
+            await runPersonalCases();
+          } finally {
+            setSavedRunActive(false);
+          }
         } else if (action === 'run-all') {
           if (!examples[example]) setExample(0);
           const results = await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
@@ -573,6 +578,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                     <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Testcase</button>
                     <button aria-pressed={panel === 'result'} onClick={() => setPanel('result')}>Test Result</button>
                   </div>
+                  {savedRunActive && !job && <span className="case-status" role="status">Finishing previous run…</span>}
                   {job === 'run-saved' && batch?.saved && <div className="case-status" role="status">
                     {batch.cancelled ? 'Finishing current case…' : <>
                       <span>Running saved case {batch.cases.length + 1} of {savedCases.length}</span>
