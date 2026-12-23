@@ -31,11 +31,12 @@ function problemLink({ id, resume }: ProblemSummary) {
   return '#' + id + (resume?.language ? '/' + resume.language : '');
 }
 
-export function Library({ open, startImport, onSettings, view }: {
+export function Library({ open, startImport, onSettings, view, runnerBusy }: {
   open: (id: string | null, language?: Language, attemptId?: string) => void;
   startImport: () => void;
   onSettings: () => void;
   view?: RefObject<LibraryView | null>;
+  runnerBusy: boolean;
 }) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
   // Back can remount the library after a reload or a different library visit.
@@ -234,14 +235,27 @@ export function Library({ open, startImport, onSettings, view }: {
     }
   }
 
+  // A job started in the previous workspace may finish while the library or
+  // its topic dialog is open. Keep the current view and any local edits.
   useEffect(() => {
     let active = true;
     api<ProblemSummary[]>('/problems').then(
-      (items) => { if (active) setProblems(items); },
+      (items) => {
+        if (!active) return;
+        setIssue('');
+        setProblems(current => {
+          if (!current) return items;
+          const updates = new Map(items.map(item => [item.id, item]));
+          return current.map(item => {
+            const update = updates.get(item.id);
+            return update ? { ...item, progress: update.progress, resume: update.resume } : item;
+          });
+        });
+      },
       (error) => { if (active) setIssue(errorText(error)); },
     );
     return () => { active = false; };
-  }, [attempt]);
+  }, [attempt, runnerBusy]);
   const summary = useMemo(() => topicProgress(problems ?? []), [problems]);
   const selectedTopic = summary.topics.find(row => row.topic === topic)?.label;
   const queued = problems?.filter((item) => item.redo).length ?? 0;

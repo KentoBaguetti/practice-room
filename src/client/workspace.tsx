@@ -162,6 +162,24 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const { runner, checking, checkRunner, runnerBusy, setRunnerBusy } = useRunner(language);
   const [navigating, setNavigating] = useState(false);
 
+  // Reopening a question mid-submit can load a running row. Refresh only
+  // that history once the runner is free, leaving the current editor intact.
+  const pendingSubmission = submissions.some(item => item.status === 'running');
+  useEffect(() => {
+    if (!pendingSubmission || runnerBusy) return;
+    let active = true;
+    api<ProblemWorkspace>(endpoint + languageQuery).then(
+      data => {
+        if (!active) return;
+        setSubmissions(current => current.map(item => item.status === 'running'
+          ? data.submissions.find(update => update.id === item.id) ?? item
+          : item));
+      },
+      error => { if (active) setIssue(errorText(error)); },
+    );
+    return () => { active = false; };
+  }, [pendingSubmission, runnerBusy, endpoint, languageQuery]);
+
   useEffect(() => {
     const viewport = window.matchMedia(wideInterview);
     const resize = () => setSideBySide(viewport.matches);

@@ -65,6 +65,7 @@ Choose **Python**, **JavaScript**, or **C++** in the editor. Drafts and submissi
 
 - **Submit** checks all approved test cases until the first failure. Only **Submit** creates a submission record.
 - Open the **Submissions** pane beside **Description** to review your verdict, pass count, and runtime.
+- If you return to the library or reopen the question in the same tab during grading, **Topic progress** and **Submissions** update when grading finishes. You can keep editing your draft.
 - When a visible example fails during Submit, the immediate result includes its output. Hidden cases stay private and saved history records only the summary.
 - Data structure and algorithm exercises compare returned values.
 - If you previously saved a standard-input draft for a converted problem, open **Previous standard-input draft** in **Description** to inspect that code. Submission history remains linked to the original problem.

@@ -1108,3 +1108,102 @@ test('separate library visits keep independent searches on Back and Forward', as
   assert.equal(await page.inputValue('#library-search'), 'pair sum');
   assert.equal(await page.locator('.problem-link').count(), 1);
 });
+
+async function startSlowSubmission(t, correct = true) {
+  const setupResult = await setup(t);
+  const { page, button, fixture, url } = setupResult;
+  const started = Promise.withResolvers();
+  const release = Promise.withResolvers();
+  fixture.correct = correct;
+  fixture.solve = async input => {
+    started.resolve();
+    await release.promise;
+    const [nums, target] = JSON.parse(input);
+    const first = nums.findIndex((x, i) => nums.includes(target - x, i + 1));
+    return [first, nums.indexOf(target - nums[first], first + 1)];
+  };
+  await page.goto(url + '/#two-sum/python');
+  await page.waitForSelector('.monaco-editor');
+  await button('Submit').click();
+  await started.promise;
+  return { ...setupResult, finish: release.resolve };
+}
+
+test('an open topic summary refreshes after grading without clearing the library view', { timeout: 15000 }, async t => {
+  const { page, button, finish } = await startSlowSubmission(t);
+  try {
+    await button('Library').click();
+    await page.fill('#library-search', 'two sum');
+    await button('Filters').click();
+    await page.selectOption('#library-topic', 'arrays');
+    await page.selectOption('#library-sort', 'harder');
+    await button('Topic progress').click();
+    await button('Arrays, Unattempted: 2').waitFor();
+  } finally {
+    finish();
+  }
+  await button('Arrays, Solved: 1').waitFor();
+  await button('All questions, Solved: 1').waitFor();
+  await page.keyboard.press('Escape');
+  assert.equal(await page.inputValue('#library-search'), 'two sum');
+  assert.equal(await page.inputValue('#library-topic'), 'arrays');
+  assert.equal(await page.inputValue('#library-sort'), 'harder');
+  assert.equal(await page.locator('#progress-two-sum').textContent(), 'Solved');
+  assert.equal(await page.locator('.problem-link').count(), 1);
+});
+
+for (const [verdict, passed] of [['Accepted', 5], ['Wrong answer', 0]]) {
+  test('reopened submission updates to ' + verdict + ' without replacing edits', { timeout: 15000 }, async t => {
+    const { page, button, finish, url } = await startSlowSubmission(t, passed === 5);
+    const save = Promise.withResolvers();
+    try {
+      await button('Library').click();
+      await page.click('#problem-two-sum');
+      await page.waitForSelector('.monaco-editor');
+      await button('Submissions').click();
+      await page.getByRole('heading', { name: 'Running' }).waitFor();
+      await page.route('**/two-sum/draft?*', async route => {
+        await save.promise;
+        await route.continue();
+      });
+      await page.locator('.monaco-editor .view-lines').first().click();
+      await page.keyboard.press('ControlOrMeta+a');
+      await page.keyboard.insertText('# editing during grading');
+      await page.getByText('Saving draft…').waitFor();
+      finish();
+      await page.waitForSelector('.action-submit:enabled');
+      await page.getByRole('heading', { name: verdict }).waitFor();
+      await page.getByText(passed + ' / 5 test cases passed').waitFor();
+      assert.equal(await page.locator('.submission-history li').count(), 0);
+      assert.match(await page.locator('.monaco-editor .view-lines').first().innerText(), /editing.during.grading/);
+    } finally {
+      finish();
+      save.resolve();
+    }
+    await page.getByText('Draft saved', { exact: true }).waitFor();
+    const detail = await (await page.request.get(url + '/api/problems/two-sum?language=python')).json();
+    assert.equal(detail.draft, '# editing during grading');
+    assert.equal(detail.submissions.length, 1);
+  });
+}
+
+test('a pending history response arriving after grading still shows the final verdict', { timeout: 15000 }, async t => {
+  const { page, button, finish } = await startSlowSubmission(t);
+  const completed = page.waitForResponse('**/two-sum/submit?*');
+  try {
+    await button('Library').click();
+    await page.route('**/api/problems/two-sum?*', async route => {
+      const response = await route.fetch();
+      assert.equal((await response.json()).submissions[0].status, 'running');
+      finish();
+      await completed;
+      await route.fulfill({ response });
+    }, { times: 1 });
+    await page.click('#problem-two-sum');
+    await button('Submissions').click();
+    await page.getByText('5 / 5 test cases passed').waitFor();
+    assert.equal(await page.locator('.submission-verdict h2').innerText(), 'Accepted');
+  } finally {
+    finish();
+  }
+});
