@@ -38,10 +38,15 @@ export function Library({ open, startImport, onSettings, view }: {
   view?: RefObject<LibraryView | null>;
 }) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
-  const [previous] = useState(() => view?.current);
-  const [filters, setFilters] = useState(previous?.filters ?? emptyFilters);
-  const [sort, setSort] = useState<LibraryView['sort']>(previous?.sort ?? 'default');
-  const [expanded, setExpanded] = useState(previous?.expanded ?? false);
+  // Back can remount the library after a reload or a different library visit.
+  // Only a fresh Library link should inherit the most recent filters.
+  const [previous] = useState<Partial<LibraryView>>(() => ({
+    ...view?.current,
+    ...window.history.state?.library,
+  }));
+  const [filters, setFilters] = useState(previous.filters ?? emptyFilters);
+  const [sort, setSort] = useState<LibraryView['sort']>(previous.sort ?? 'default');
+  const [expanded, setExpanded] = useState(previous.expanded ?? false);
   const { query, family, topic, difficulty, progress, redoOnly } = filters;
   const search = useRef<HTMLInputElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -76,19 +81,22 @@ export function Library({ open, startImport, onSettings, view }: {
 
   const loaded = problems !== null;
   useLayoutEffect(() => {
-    if (!loaded || !previous) return;
-    window.scrollTo(0, previous.scrollY);
+    if (!loaded) return;
+    if (previous.scrollY !== undefined) window.scrollTo(0, previous.scrollY);
     if (previous.focusId) {
       const target = document.getElementById(previous.focusId) ?? search.current;
       target?.focus({ preventScroll: true });
     }
   }, [loaded, previous]);
 
-  // A count starts a fresh library search. Give it its own history entry
-  // so Back can restore the previous filters even from the same URL.
+  // Edits belong to the current entry. Only selecting a count starts a new one.
+  useLayoutEffect(() => {
+    const entry = window.history.state?.library;
+    window.history.replaceState({ library: { ...entry, filters, sort, expanded } }, '');
+  }, [filters, sort, expanded]);
+
   function selectProgress(topic: string, progress: ProblemProgress | '') {
     const next = { ...emptyFilters, topic, progress };
-    window.history.replaceState({ library: { filters, sort, expanded } }, '');
     window.history.pushState({ library: { filters: next, sort, expanded: false } }, '');
     setFilters(next);
     setExpanded(false);
@@ -110,6 +118,9 @@ export function Library({ open, startImport, onSettings, view }: {
 
   function practice(problem: ProblemSummary, trigger: HTMLElement) {
     trigger.focus({ preventScroll: true });
+    window.history.replaceState({
+      library: { filters, sort, expanded, scrollY: window.scrollY, focusId: trigger.id },
+    }, '');
     open(problem.id, problem.resume?.language, problem.resume?.attemptId);
   }
 

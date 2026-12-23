@@ -1047,3 +1047,47 @@ test('topic progress reflects a deleted question and handles an empty library', 
   assert.equal(await button('Topic progress').count(), 0);
   assert.equal(await page.locator('.filter-chip').count(), 0);
 });
+
+test('Back after a question reload restores the topic and the earlier search', async t => {
+  const { page, url, button } = await setup(t);
+  await page.goto(url);
+  await page.fill('#library-search', 'stacks');
+  await button('Topic progress').click();
+  await button('Arrays, Total: 2').click();
+  await page.click('#problem-two-sum');
+  await page.waitForSelector('.monaco-editor');
+  await page.reload();
+  await page.waitForSelector('.monaco-editor');
+  await page.goBack();
+  await page.waitForSelector('#problem-two-sum:focus');
+  assert.equal(await page.inputValue('#library-topic'), 'arrays');
+  assert.equal(await page.locator('.problem-link').count(), 2);
+  await page.goBack();
+  await page.waitForSelector('#problem-min-stack');
+  assert.equal(await page.inputValue('#library-search'), 'stacks');
+});
+
+test('separate library visits keep independent searches on Back and Forward', async t => {
+  const { page, url, button } = await setup(t);
+  await page.goto(url);
+  await button('Topic progress').click();
+  await button('Arrays, Total: 2').click();
+  await page.click('#problem-two-sum');
+  await page.waitForSelector('.monaco-editor');
+  await button('Library').click();
+  await page.fill('#library-search', 'pair sum');
+  assert.equal(await page.locator('.problem-link').count(), 1);
+  await page.goBack();
+  await page.waitForSelector('.monaco-editor');
+  await page.goBack();
+  await page.waitForSelector('#problem-two-sum:focus');
+  assert.equal(await page.inputValue('#library-search'), '');
+  assert.equal(await page.inputValue('#library-topic'), 'arrays');
+  assert.equal(await page.locator('.problem-link').count(), 2);
+  await page.goForward();
+  await page.waitForSelector('.monaco-editor');
+  await page.goForward();
+  await page.waitForSelector('#problem-pair-sum');
+  assert.equal(await page.inputValue('#library-search'), 'pair sum');
+  assert.equal(await page.locator('.problem-link').count(), 1);
+});
