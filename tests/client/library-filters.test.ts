@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import { test } from 'node:test';
-import { emptyFilters, matchesLibraryFilters, mostRecentPractice, quickPractice } from '../../src/client/library-filters.ts';
+import { emptyFilters, matchesLibraryFilters, mostRecentPractice, quickPractice, topicProgress } from '../../src/client/library-filters.ts';
 import { normalizeTopics, topicKey } from '../../src/problem-topics.ts';
 import type { ProblemSummary } from '../../src/domain.ts';
 
@@ -107,4 +107,44 @@ test('Redo later includes solved questions and combines with the other library f
   assert.equal(matchesLibraryFilters(queued, filters), true);
   assert.equal(matchesLibraryFilters(queued, { ...filters, query: 'other' }), false);
   assert.equal(matchesLibraryFilters(queued, { ...filters, progress: 'Attempted' }), false);
+});
+
+test('topic progress deduplicates question IDs across aliases, languages and project attempts', () => {
+  const graphs = (['Solved', 'Solved', 'Attempted', 'In progress', 'Unattempted', 'Unattempted'] as const)
+    .map((progress, i): ProblemSummary => ({ ...sample, id: String(i), progress, topics: ['Graph', 'graphs'] }));
+  graphs[0].topics.push('BFS');
+  graphs[0].redo = 'javascript';
+  graphs[2].format = 'codebase';
+  const questions = [
+    ...graphs,
+    { ...graphs[0], resume: { language: 'cpp' as const, updatedAt: '2026-12-01' } },
+    { ...graphs[2], resume: { attemptId: 'another', attemptNumber: 2, updatedAt: '2026-12-02' } },
+    { ...sample, topics: ['   '] },
+  ];
+  const { library, topics } = topicProgress(questions);
+  assert.equal(library.total, 7);
+  assert.equal(library.counts.Solved, 2);
+  assert.deepEqual(topics.map(row => [row.label, row.total]), [
+    ['Breadth-first search', 1], ['Graphs', 6], ['No topic', 1],
+  ]);
+  assert.deepEqual(topics[1].counts, { Solved: 2, Attempted: 1, 'In progress': 1, Unattempted: 2 });
+  for (const { topic, counts } of [library, ...topics]) {
+    for (const [progress, count] of Object.entries(counts)) {
+      const matches = questions.filter(item => matchesLibraryFilters(item, { ...emptyFilters, topic, progress }));
+      assert.equal(new Set(matches.map(item => item.id)).size, count);
+    }
+  }
+});
+
+test('topic progress reflects deletion, no-topic questions and an empty library', () => {
+  const untagged = { ...sample, topics: [] };
+  const labelled = { ...sample, id: 'other', topics: ['No topic'] };
+  const { topics } = topicProgress([labelled, untagged]);
+  assert.deepEqual(topics.map(row => row.label), ['“No topic”', 'No topic']);
+  const filters = { ...emptyFilters, topic: topics[1].topic };
+  assert.ok(matchesLibraryFilters(untagged, filters));
+  assert.ok(!matchesLibraryFilters(labelled, filters));
+  assert.deepEqual(topicProgress([labelled]).topics, [topics[0]]);
+  assert.deepEqual(topicProgress([]).topics, []);
+  assert.equal(topicProgress([]).library.total, 0);
 });

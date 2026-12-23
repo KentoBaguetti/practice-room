@@ -1,8 +1,10 @@
-import type { Example, Language, Problem, RunResult } from '../domain.ts';
+import type { Example, Language, Problem, RunBatchResult, RunResult } from '../domain.ts';
 import { classSequence, invalidClassReturn } from '../server/class-values.ts';
 import { matchesType, validArguments } from '../server/function-values.ts';
+import { errorText } from './api.ts';
 
 type Exercise = Pick<Problem, 'id' | 'format' | 'signature' | 'classSignature'>;
+
 const encoder = new TextEncoder();
 
 export function caseError({ signature, classSignature }: Exercise, language: Language, { input, output }: Example) {
@@ -85,4 +87,27 @@ export function checkSavedCase(result: RunResult, expected: Example, structured:
     ? JSON.stringify(result.returnValue) === JSON.stringify(JSON.parse(expected.output))
     : normalize(result.stdout) === normalize(expected.output);
   return { ...result, passed };
+}
+
+// The server receives only one input at a time. Let an in-flight request
+// finish on cancellation so the next run does not race the runner's job lock.
+export async function runSavedCases(
+  cases: Example[], structured: boolean, signal: AbortSignal,
+  run: (input: string) => Promise<RunResult>,
+  progress: (results: RunBatchResult['cases']) => void,
+) {
+  const results: RunBatchResult['cases'] = [];
+  for (const example of cases) {
+    if (signal.aborted) break;
+    let result: RunResult;
+    try {
+      result = checkSavedCase(await run(example.input), example, structured);
+    } catch (error) {
+      result = { status: 'runner_error', message: errorText(error), durationMs: 0, stdout: '', stderr: '' };
+    }
+    results.push({ result, passed: result.passed === true });
+    progress(results.slice());
+    if (result.status === 'runner_error' || result.status === 'compile_error') break;
+  }
+  return results;
 }

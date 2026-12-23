@@ -1,6 +1,6 @@
 import { problemDifficulties } from '../domain.ts';
-import type { ProblemSummary } from '../domain.ts';
-import { hasTopic } from '../problem-topics.ts';
+import type { ProblemProgress, ProblemSummary } from '../domain.ts';
+import { hasTopic, normalizeTopics, topicKey } from '../problem-topics.ts';
 
 export const questionFamilies = {
   algorithms: 'Data Structures & Algorithms',
@@ -24,12 +24,54 @@ export interface LibraryFilters {
 
 export const emptyFilters: LibraryFilters = { query: '', family: '', topic: '', progress: '', difficulty: '', redoOnly: false };
 
+// The empty string selects all topics. Normalized topic keys cannot be whitespace.
+const noTopic = ' ';
+
+export function matchesTopic(topics: string[], topic: string) {
+  return topic === noTopic ? !topics.some(name => topicKey(name)) : hasTopic(topics, topic);
+}
+
+function progressRow(topic: string, label: string) {
+  const counts: Record<ProblemProgress, number> = { Solved: 0, Attempted: 0, 'In progress': 0, Unattempted: 0 };
+  const ids = new Set<string>();
+  const row = { topic, label, total: 0, counts };
+  return {
+    row,
+    add({ id, progress }: ProblemSummary) {
+      if (ids.has(id)) return;
+      ids.add(id);
+      row.total++;
+      counts[progress]++;
+    },
+  };
+}
+
+export function topicProgress(problems: ProblemSummary[]) {
+  const library = progressRow('', 'All questions');
+  const groups = new Map<string, ReturnType<typeof progressRow>>();
+  for (const problem of problems) {
+    library.add(problem);
+    const names = normalizeTopics(problem.topics);
+    for (const name of names.length ? names : ['']) {
+      const key = topicKey(name) || noTopic;
+      // Imported tags can have the same name as a summary row.
+      const label = key === 'no topic' || key === 'all questions' ? '“' + name + '”' : name;
+      const group = groups.get(key) ?? progressRow(key, label || 'No topic');
+      group.add(problem);
+      groups.set(key, group);
+    }
+  }
+  const topics = Array.from(groups.values(), group => group.row).sort((a, b) =>
+    Number(a.topic === noTopic) - Number(b.topic === noTopic) || a.label.localeCompare(b.label));
+  return { library: library.row, topics };
+}
+
 export function matchesLibraryFilters(
   problem: ProblemSummary,
   { query, family, topic, progress, difficulty, redoOnly }: LibraryFilters,
 ): boolean {
   if (redoOnly && !problem.redo) return false;
-  if (topic && !hasTopic(problem.topics, topic)) return false;
+  if (topic && !matchesTopic(problem.topics, topic)) return false;
   if (progress && problem.progress !== progress) return false;
   if (difficulty && problem.difficulty !== difficulty) return false;
 

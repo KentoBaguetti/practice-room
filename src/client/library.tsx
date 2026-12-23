@@ -1,12 +1,12 @@
-import { useEffect, useLayoutEffect, useRef, useState } from 'react';
+import { useEffect, useLayoutEffect, useMemo, useRef, useState } from 'react';
 import type { FormEvent, MouseEvent, RefObject } from 'react';
 import { languages, problemDifficulties, problemProgressOptions } from '../domain.ts';
-import type { Language, ProblemSummary } from '../domain.ts';
+import type { Language, ProblemProgress, ProblemSummary } from '../domain.ts';
 import { Header } from './header.tsx';
 import { api, errorText } from './api.ts';
-import { emptyFilters, formatLabels, matchesLibraryFilters, mostRecentPractice, questionFamilies, quickPractice } from './library-filters.ts';
+import { emptyFilters, formatLabels, matchesLibraryFilters, matchesTopic, mostRecentPractice, questionFamilies, quickPractice, topicProgress } from './library-filters.ts';
 import type { LibraryFilters, QuestionFamily } from './library-filters.ts';
-import { hasTopic, normalizeTopics, topicKey } from '../problem-topics.ts';
+import { TopicProgress } from './topic-progress.tsx';
 
 import './library.css';
 
@@ -31,17 +31,23 @@ function problemLink({ id, resume }: ProblemSummary) {
   return '#' + id + (resume?.language ? '/' + resume.language : '');
 }
 
-export function Library({ open, startImport, onSettings, view }: {
+export function Library({ open, startImport, onSettings, view, runnerBusy }: {
   open: (id: string | null, language?: Language, attemptId?: string) => void;
   startImport: () => void;
   onSettings: () => void;
   view?: RefObject<LibraryView | null>;
+  runnerBusy: boolean;
 }) {
   const [problems, setProblems] = useState<ProblemSummary[] | null>(null);
-  const [previous] = useState(() => view?.current);
-  const [filters, setFilters] = useState(previous?.filters ?? emptyFilters);
-  const [sort, setSort] = useState<LibraryView['sort']>(previous?.sort ?? 'default');
-  const [expanded, setExpanded] = useState(previous?.expanded ?? false);
+  // Back can remount the library after a reload or a different library visit.
+  // Only a fresh Library link should inherit the most recent filters.
+  const [previous] = useState<Partial<LibraryView>>(() => ({
+    ...view?.current,
+    ...window.history.state?.library,
+  }));
+  const [filters, setFilters] = useState(previous.filters ?? emptyFilters);
+  const [sort, setSort] = useState<LibraryView['sort']>(previous.sort ?? 'default');
+  const [expanded, setExpanded] = useState(previous.expanded ?? false);
   const { query, family, topic, difficulty, progress, redoOnly } = filters;
   const search = useRef<HTMLInputElement>(null);
   const filterButton = useRef<HTMLButtonElement>(null);
@@ -76,16 +82,46 @@ export function Library({ open, startImport, onSettings, view }: {
 
   const loaded = problems !== null;
   useLayoutEffect(() => {
-    if (!loaded || !previous) return;
-    window.scrollTo(0, previous.scrollY);
+    if (!loaded) return;
+    if (previous.scrollY !== undefined) window.scrollTo(0, previous.scrollY);
     if (previous.focusId) {
       const target = document.getElementById(previous.focusId) ?? search.current;
       target?.focus({ preventScroll: true });
     }
   }, [loaded, previous]);
 
+  // Edits belong to the current entry. Only selecting a count starts a new one.
+  useLayoutEffect(() => {
+    const entry = window.history.state?.library;
+    window.history.replaceState({ library: { ...entry, filters, sort, expanded } }, '');
+  }, [filters, sort, expanded]);
+
+  function selectProgress(topic: string, progress: ProblemProgress | '') {
+    const next = { ...emptyFilters, topic, progress };
+    window.history.pushState({ library: { filters: next, sort, expanded: false } }, '');
+    setFilters(next);
+    setExpanded(false);
+    libraryTitle.current?.focus();
+  }
+
+  useEffect(() => {
+    function restore(event: PopStateEvent) {
+      const state = event.state?.library;
+      if (!state || window.location.hash) return;
+      setFilters(state.filters);
+      setSort(state.sort);
+      setExpanded(state.expanded);
+      libraryTitle.current?.focus();
+    }
+    window.addEventListener('popstate', restore);
+    return () => window.removeEventListener('popstate', restore);
+  }, []);
+
   function practice(problem: ProblemSummary, trigger: HTMLElement) {
     trigger.focus({ preventScroll: true });
+    window.history.replaceState({
+      library: { filters, sort, expanded, scrollY: window.scrollY, focusId: trigger.id },
+    }, '');
     open(problem.id, problem.resume?.language, problem.resume?.attemptId);
   }
 
@@ -158,7 +194,7 @@ export function Library({ open, startImport, onSettings, view }: {
       await api('/problems/' + encodeURIComponent(pendingDelete.id), { method: 'DELETE' });
       const remaining = problems?.filter(({ id }) => id !== pendingDelete.id) ?? [];
       setProblems(remaining);
-      if (topic && !remaining.some(({ topics }) => hasTopic(topics, topic))) setFilters({ ...filters, topic: '' });
+      if (topic && !remaining.some(({ topics }) => matchesTopic(topics, topic))) setFilters({ ...filters, topic: '' });
       deleteTrigger.current = null;
       deleteDialog.current?.close();
       libraryTitle.current?.focus();
@@ -199,17 +235,29 @@ export function Library({ open, startImport, onSettings, view }: {
     }
   }
 
+  // A job started in the previous workspace may finish while the library or
+  // its topic dialog is open. Keep the current view and any local edits.
   useEffect(() => {
     let active = true;
     api<ProblemSummary[]>('/problems').then(
-      (items) => { if (active) setProblems(items); },
+      (items) => {
+        if (!active) return;
+        setIssue('');
+        setProblems(current => {
+          if (!current) return items;
+          const updates = new Map(items.map(item => [item.id, item]));
+          return current.map(item => {
+            const update = updates.get(item.id);
+            return update ? { ...item, progress: update.progress, resume: update.resume } : item;
+          });
+        });
+      },
       (error) => { if (active) setIssue(errorText(error)); },
     );
     return () => { active = false; };
-  }, [attempt]);
-  const topics = normalizeTopics(problems?.flatMap((problem) => problem.topics) ?? [])
-    .sort((a, b) => a.localeCompare(b));
-  const selectedTopic = topics.find((name) => topicKey(name) === topic);
+  }, [attempt, runnerBusy]);
+  const summary = useMemo(() => topicProgress(problems ?? []), [problems]);
+  const selectedTopic = summary.topics.find(row => row.topic === topic)?.label;
   const queued = problems?.filter((item) => item.redo).length ?? 0;
   const filtered = problems?.filter((item) => matchesLibraryFilters(item, filters));
   const activeFilters = [
@@ -247,6 +295,7 @@ export function Library({ open, startImport, onSettings, view }: {
             </span>}
           </div>
           <div className="actions">
+            {summary.library.total > 0 && <TopicProgress summary={summary} onSelect={selectProgress} />}
             {(queued > 0 || redoOnly) && <button id="library-redo" className="redo-toggle" aria-pressed={redoOnly}
               onClick={() => setFilters({ ...filters, redoOnly: !redoOnly })}>
               {redoOnly && <span aria-hidden="true">✓ </span>}Redo later ({queued})
@@ -372,7 +421,7 @@ export function Library({ open, startImport, onSettings, view }: {
                   <label>Topic
                     <select id="library-topic" value={topic} onChange={(event) => setFilters({ ...filters, topic: event.target.value })}>
                       <option value="">All topics</option>
-                      {topics.map((name) => <option key={name} value={topicKey(name)}>{name}</option>)}
+                      {summary.topics.map(row => <option key={row.topic} value={row.topic}>{row.label}</option>)}
                     </select>
                   </label>
                   <label>Difficulty

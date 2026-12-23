@@ -6,6 +6,7 @@
 - **Continue** opens the most recent unfinished question in the exact language or project attempt you worked on. Saving changes or running code counts as practice; simply browsing a project leaves your progress unchanged.
 - Press `/` anywhere outside editable fields to search titles, topics, and companies, then press `Enter` to open the first match.
 - **Filters** narrows the library by family, topic, difficulty, and progress. Sort the list by problem format or difficulty. Progress badges distinguish saved drafts, attempted submissions, and solved problems.
+- Open **Topic progress** to see the full library, even during a search. Select a count to see those questions, then use browser Back to restore your search and filters. A question counts once in each of its topics and once in **All questions**. Untagged questions appear under **No topic**.
 - Use **Library** or browser Back to return to the same search results, filters, and scroll position.
 - Add or edit a problem's company tags directly from the library, or while reviewing a new import.
 - Use **Delete** in the library and confirm to remove a problem and its saved practice history (built-in problems can also be removed from your library).
@@ -56,12 +57,15 @@ Choose **Python**, **JavaScript**, or **C++** in the editor. Drafts and submissi
   - For function problems, enter the expected return value as JSON.
   - For class problems, enter a single JSON array of method results, using `null` for void calls and omitting any constructor result.
   - Select a **Saved** tab and choose **Run** to compare against your expected output. Choose **+ Add → Remove saved case** to delete the selected case.
-- Saved cases are stored in your browser's local storage for the current site and question across compatible languages. Clearing site data removes them. Only **Run** sends the selected input to the local runner—expected outputs remain in the browser. Saved cases are excluded from **Run all**, example approval, and **Submit**.
+- Saved cases are stored in your browser's local storage for the current site and question across compatible languages. Clearing site data removes them. The browser sends the code and one input at a time to the local runner. Expected outputs stay in the browser. Saved cases are excluded from **Run all**, example approval, and **Submit**.
+- Choose **Run → Run saved cases** to check every saved case compatible with the current language. **Test Result** opens the first failure after the batch. Wrong answers allow later cases to run. A compile or runner error stops the batch. **Cancel** lets the current case finish and marks the rest **Not run**.
+- If you switch questions in the same tab during a run or submission, you can edit the next solution immediately. **Run** and **Submit** become available when the previous request finishes. Leaving a saved batch cancels its remaining cases.
 
 ## Submitting & history
 
 - **Submit** checks all approved test cases until the first failure. Only **Submit** creates a submission record.
 - Open the **Submissions** pane beside **Description** to review your verdict, pass count, and runtime.
+- If you return to the library or reopen the question in the same tab during grading, **Topic progress** and **Submissions** update when grading finishes. You can keep editing your draft.
 - When a visible example fails during Submit, the immediate result includes its output. Hidden cases stay private and saved history records only the summary.
 - Data structure and algorithm exercises compare returned values.
 - If you previously saved a standard-input draft for a converted problem, open **Previous standard-input draft** in **Description** to inspect that code. Submission history remains linked to the original problem.

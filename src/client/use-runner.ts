@@ -1,9 +1,14 @@
-import { useCallback, useEffect, useRef, useState } from 'react';
+import { createContext, useCallback, useContext, useEffect, useRef, useState } from 'react';
 import type { Language, RunnerAvailability } from '../domain.ts';
 import type { ImportAvailability } from '../import-domain.ts';
 import { api, errorText } from './api.ts';
 
+// The server has one job slot. A single-file run or submission can keep it
+// occupied after navigation, so the app owns this state across workspaces.
+export const RunnerBusyContext = createContext<[boolean, (active: boolean) => void]>([false, () => {}]);
+
 export function useRunner(language: Language, enabled = true) {
+  const [runnerBusy, setRunnerBusy] = useContext(RunnerBusyContext);
   const [runner, setRunner] = useState<RunnerAvailability | null>(null);
   const [checking, setChecking] = useState(enabled);
   const request = useRef(0);
@@ -30,7 +35,7 @@ export function useRunner(language: Language, enabled = true) {
     };
   }, [checkRunner]);
 
-  return { runner, checking, checkRunner };
+  return { runner: runnerBusy ? null : runner, checking, checkRunner, runnerBusy, setRunnerBusy };
 }
 
 export function useGenerationAvailable() {
