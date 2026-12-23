@@ -12,7 +12,7 @@ import { dirname, join } from 'node:path';
 import { MAX_CODEBASE_FILE_BYTES, MAX_CODEBASE_PROJECT_BYTES, PYTHON_UNITTEST } from '../codebase-domain.ts';
 import type { CodebaseAttempt, CodebaseChange, CodebaseSubmission } from '../domain.ts';
 import type { SeedProblem } from './problems.ts';
-import type { runProject as executeProject } from './runner.ts';
+import type { RunProject } from './runner.ts';
 import { isRelativeProjectPath } from './question-bank.ts';
 import { codebaseAttemptsDirectory, isPortableStarterPath, isStarterText, MAX_STARTER_FILES, projectFiles, starterPaths, starterRoot, visibleEntry } from './starter-projects.ts';
 import type { openStore } from './store.ts';
@@ -77,7 +77,7 @@ export function createCodebaseService(
   store: ReturnType<typeof openStore>,
   findProblem: (id: string) => SeedProblem | undefined,
   databasePath: string,
-  runProject: typeof executeProject,
+  runProject: RunProject,
   agent: ImportAgent | null,
 ) {
   const attemptsRoot = codebaseAttemptsDirectory(databasePath);
