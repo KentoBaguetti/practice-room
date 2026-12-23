@@ -930,3 +930,83 @@ test('a saved batch ignores late results after leaving the question', { timeout:
   assert.equal(await button('Testcase').getAttribute('aria-pressed'), 'true');
   assert.equal(await page.locator('.case-outcome').count(), 0);
 });
+
+test('topic progress covers the full library and Back restores search, sort and filters', async t => {
+  const { page, url, button, capture } = await setup(t);
+  const questions = ['Solved', 'Solved', 'Attempted', 'In progress', 'Unattempted', 'Unattempted', 'Solved']
+    .map((progress, i) => ({
+      id: 'exercise-' + i, title: 'Exercise ' + i, difficulty: i === 6 ? 'Hard' : 'Easy',
+      companies: [], format: i === 2 ? 'codebase' : 'function', progress,
+      topics: i === 6 ? [] : i === 0 ? ['Graphs', 'BFS', 'Graph'] : ['Graph'],
+    }));
+  await page.route('**/api/problems', route => route.fulfill({ json: questions }));
+  await page.goto(url);
+  await page.fill('#library-search', 'exercise 6');
+  await button('Filters').click();
+  await page.selectOption('#library-difficulty', 'Hard');
+  await page.selectOption('#library-sort', 'harder');
+  const titles = () => page.locator('.problem-link').allTextContents();
+  assert.deepEqual(await titles(), ['Exercise 6']);
+  await button('Topic progress').click();
+  await button('All questions, Total: 7').waitFor();
+  await button('Graphs, Total: 6').waitFor();
+  await button('Breadth-first search, Solved: 1').waitFor();
+  await capture('topic-summary');
+  await button('Graphs, Attempted: 1').click();
+  assert.deepEqual(await titles(), ['Exercise 2']);
+  assert.equal(await page.inputValue('#library-search'), '');
+  assert.equal(await page.inputValue('#library-topic'), 'graphs');
+  assert.equal(await page.inputValue('#library-progress'), 'Attempted');
+  await capture('topic-list');
+  await page.goBack();
+  await page.waitForSelector('#library-difficulty:visible');
+  assert.equal(await page.inputValue('#library-search'), 'exercise 6');
+  assert.equal(await page.inputValue('#library-sort'), 'harder');
+  assert.equal(await page.inputValue('#library-difficulty'), 'Hard');
+  assert.deepEqual(await titles(), ['Exercise 6']);
+  await page.goForward();
+  await page.waitForSelector('#problem-exercise-2');
+  assert.deepEqual(await titles(), ['Exercise 2']);
+  for (const [name, ids] of [
+    ['Graphs, Solved: 2', [0, 1]], ['Graphs, In progress: 1', [3]], ['Graphs, Unattempted: 2', [4, 5]],
+    ['No topic, Total: 1', [6]], ['All questions, Solved: 3', [6, 0, 1]],
+  ]) {
+    await button('Topic progress').click();
+    await button(name).click();
+    assert.deepEqual(await titles(), ids.map(id => 'Exercise ' + id));
+  }
+});
+
+test('returning from a question preserves the topic results and the previous search', async t => {
+  const { page, url, button } = await setup(t);
+  await page.goto(url);
+  await page.fill('#library-search', 'no matches');
+  await button('Topic progress').click();
+  await page.getByRole('button', { name: /^Arrays, Total:/ }).click();
+  await page.click('#problem-two-sum');
+  await page.waitForSelector('.monaco-editor');
+  await page.goBack();
+  await page.waitForSelector('#problem-two-sum:focus');
+  assert.equal(await page.inputValue('#library-topic'), 'arrays');
+  await page.goBack();
+  await button('Show all problems').waitFor();
+  assert.equal(await page.inputValue('#library-search'), 'no matches');
+  assert.equal(await page.inputValue('#library-topic'), '');
+});
+
+test('topic progress reflects a deleted question and handles an empty library', async t => {
+  const { page, url, button } = await setup(t);
+  const one = { id: 'only', title: 'Only question', difficulty: 'Easy', format: 'function',
+    progress: 'Unattempted', companies: [], topics: ['Graphs'] };
+  await page.route('**/api/problems', route => route.fulfill({ json: [one] }));
+  await page.route('**/api/problems/only', route => route.fulfill({ json: { deleted: true } }));
+  await page.goto(url);
+  await button('Topic progress').click();
+  await button('Graphs, Total: 1').click();
+  await page.click('summary[aria-label="Actions for Only question"]');
+  await button('Delete problem').click();
+  await page.getByRole('dialog').getByRole('button', { name: 'Delete problem' }).click();
+  await page.getByText('Import a problem to get started.').waitFor();
+  assert.equal(await button('Topic progress').count(), 0);
+  assert.equal(await page.locator('.filter-chip').count(), 0);
+});

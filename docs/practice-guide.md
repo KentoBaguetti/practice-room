@@ -6,6 +6,7 @@
 - **Continue** opens the most recent unfinished question in the exact language or project attempt you worked on. Saving changes or running code counts as practice; simply browsing a project leaves your progress unchanged.
 - Press `/` anywhere outside editable fields to search titles, topics, and companies, then press `Enter` to open the first match.
 - **Filters** narrows the library by family, topic, difficulty, and progress. Sort the list by problem format or difficulty. Progress badges distinguish saved drafts, attempted submissions, and solved problems.
+- Open **Topic progress** to see the full library, even during a search. Select a count to see those questions, then use browser Back to restore your search and filters. A question counts once in each of its topics and once in **All questions**. Untagged questions appear under **No topic**.
 - Use **Library** or browser Back to return to the same search results, filters, and scroll position.
 - Add or edit a problem's company tags directly from the library, or while reviewing a new import.
 - Use **Delete** in the library and confirm to remove a problem and its saved practice history (built-in problems can also be removed from your library).
