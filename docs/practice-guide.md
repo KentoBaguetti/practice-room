@@ -56,7 +56,8 @@ Choose **Python**, **JavaScript**, or **C++** in the editor. Drafts and submissi
   - For function problems, enter the expected return value as JSON.
   - For class problems, enter a single JSON array of method results, using `null` for void calls and omitting any constructor result.
   - Select a **Saved** tab and choose **Run** to compare against your expected output. Choose **+ Add → Remove saved case** to delete the selected case.
-- Saved cases are stored in your browser's local storage for the current site and question across compatible languages. Clearing site data removes them. Only **Run** sends the selected input to the local runner—expected outputs remain in the browser. Saved cases are excluded from **Run all**, example approval, and **Submit**.
+- Saved cases are stored in your browser's local storage for the current site and question across compatible languages. Clearing site data removes them. The browser sends the code and one input at a time to the local runner. Expected outputs stay in the browser. Saved cases are excluded from **Run all**, example approval, and **Submit**.
+- Choose **Run → Run saved cases** to check every saved case compatible with the current language. **Test Result** opens the first failure after the batch. Wrong answers allow later cases to run. A compile or runner error stops the batch. **Cancel** lets the current case finish and marks the rest **Not run**.
 
 ## Submitting & history
 

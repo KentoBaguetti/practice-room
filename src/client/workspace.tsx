@@ -8,7 +8,7 @@ import { caseFeedback, verdicts } from './test-output.ts';
 import { CaseValues } from './case-values.tsx';
 import { SubmissionHistory } from './submission-history.tsx';
 import { SaveCase } from './save-case.tsx';
-import { changeCases, checkSavedCase, loadCases } from './saved-cases.ts';
+import { changeCases, checkSavedCase, loadCases, runSavedCases } from './saved-cases.ts';
 import { ClassCase } from './class-case.tsx';
 import { InterviewPanel } from './interview.tsx';
 import { ProblemStatement } from './problem-statement.tsx';
@@ -142,16 +142,22 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   const savedCase = example >= examples.length ? chosen : undefined;
   const [singleRun, setSingleRun] = useState<{ example: number; result: RunResult } | null>(null);
   const [celebration, setCelebration] = useState<CelebrationCue | null>(null);
-  const [batch, setBatch] = useState<RunBatchResult | null>(null);
+  const [batch, setBatch] = useState<(RunBatchResult & { saved?: boolean; cancelled?: boolean }) | null>(null);
+  const savedRun = useRef<AbortController | null>(null);
+  useEffect(() => () => {
+    savedRun.current?.abort();
+    savedRun.current = null;
+  }, []);
   const [panel, setPanel] = useState<'tests' | 'result'>('tests');
   const [historyOpen, setHistoryOpen] = useState(false);
   const brief = useRef<HTMLElement>(null);
-  const selectedResult = panel === 'result' ? batch?.cases[example] : undefined;
+  const batchItem = (index: number) => batch?.cases[batch.saved ? index - examples.length : index];
+  const selectedResult = panel === 'result' ? batchItem(example) : undefined;
   const result = panel === 'result' && singleRun?.example === example ? singleRun.result : selectedResult?.result;
   const feedback = result && caseFeedback(result, selectedResult?.passed);
   const passedCount = batch?.cases.filter(({ passed }) => passed).length ?? 0;
   const [submissions, setSubmissions] = useState(data.submissions);
-  const [job, setJob] = useState<'run' | 'run-all' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
+  const [job, setJob] = useState<'run' | 'run-all' | 'run-saved' | 'submit' | 'approve-examples' | 'generate-tests' | null>(null);
   const [issue, setIssue] = useState('');
   const { runner, checking, checkRunner } = useRunner(language);
   const [navigating, setNavigating] = useState(false);
@@ -261,8 +267,33 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     if (historyOpen) brief.current.scrollIntoView({ block: 'nearest' });
   }, [historyOpen, submissions, showProblem]);
 
+  async function runPersonalCases() {
+    const controller = new AbortController();
+    savedRun.current = controller;
+    const snapshot = latest.current;
+    const offset = examples.length;
+    setExample(offset);
+    setBatch({ saved: true, cases: [] });
+    const results = await runSavedCases(savedCases, Boolean(signature || classSignature), controller.signal,
+      (input) => api<RunResult>(endpoint + '/run' + languageQuery, {
+        method: 'POST', body: JSON.stringify({ source: snapshot, input }),
+      }),
+      (cases) => {
+        if (savedRun.current !== controller) return;
+        setBatch({ saved: true, cases });
+        if (!controller.signal.aborted && cases.length < savedCases.length) setExample(offset + cases.length);
+      });
+    if (savedRun.current !== controller) return;
+    savedRun.current = null;
+    setPanel('result');
+    const firstFailure = results.findIndex(({ passed }) => !passed);
+    setExample(offset + Math.max(0, firstFailure));
+    setBatch({ saved: true, cases: results, cancelled: controller.signal.aborted });
+    if (results.some(({ result }) => result.status === 'runner_error')) void checkRunner();
+  }
+
   async function run(action: Exclude<NonNullable<typeof job>, 'generate-tests'>) {
-    if (job || navigating || (action !== 'approve-examples' && !runner?.ready)) return;
+    if (job || savedRun.current || navigating || (action !== 'approve-examples' && !runner?.ready)) return;
     setJob(action);
     setGenerationStatus('');
     setIssue('');
@@ -271,11 +302,13 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
       if (action === 'approve-examples') {
         const approved = await api<ProblemCaseState>(endpoint + '/approve-examples', { method: 'POST' });
         setCaseState(approved);
-      } else if (action === 'run' || action === 'run-all') {
+      } else if (action === 'run' || action === 'run-all' || action === 'run-saved') {
         setPanel('result');
         setSingleRun(null);
         setBatch(null);
-        if (action === 'run-all') {
+        if (action === 'run-saved') {
+          await runPersonalCases();
+        } else if (action === 'run-all') {
           if (!examples[example]) setExample(0);
           const results = await api<RunBatchResult>(endpoint + '/run-all' + languageQuery, {
             method: 'POST', body: JSON.stringify({ source }),
@@ -338,7 +371,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
   }
 
   function selectCase(next: number) {
-    if (!batch?.cases[next] && singleRun?.example !== next) setPanel('tests');
+    if (!batchItem(next) && !(batch?.saved && next >= examples.length) && singleRun?.example !== next) setPanel('tests');
     setExample(next);
   }
 
@@ -362,7 +395,9 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
     setNavigating(true);
     try {
       await persist(latest.current);
-      return latest.current === saved.current;
+      if (latest.current !== saved.current) return false;
+      savedRun.current?.abort();
+      return true;
     } catch {
       // Keep the current editor with its retry action if the write failed.
       return false;
@@ -493,22 +528,21 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                         <button className="code-action action-run" onClick={() => void run('run')} disabled={cannotRun}
                           title="Run the selected case or custom input (⌘↵ / Ctrl+Enter)">
                           <RunIcon />
-                          {job === 'run' ? 'Running…' : job === 'run-all' ? 'Running all…' : 'Run'}
+                          {job === 'run-all' ? 'Running all…' : job === 'run' || job === 'run-saved' ? 'Running…' : 'Run'}
                         </button>
-                        {examples.length > 0 && <>
-                          <button className="code-action action-run" disabled={cannotRun} aria-label="More run options"
-                            popoverTarget="run-options" title="Run all (⌘⇧↵ / Ctrl+Shift+Enter)">
-                            <ChevronDown />
+                        <button className="code-action action-run" disabled={cannotRun} aria-label="More run options"
+                          popoverTarget="run-options" title="More run options">
+                          <ChevronDown />
+                        </button>
+                        <div id="run-options" popover="auto" className="workspace-menu" onClick={event => event.currentTarget.hidePopover()}>
+                          <button className="code-action action-batch" disabled={cannotRun || !examples.length}
+                            title="Run all problem examples (⌘⇧↵ / Ctrl+Shift+Enter)"
+                            onClick={() => void run('run-all')}>Run all</button>
+                          <button className="code-action" disabled={cannotRun || !savedCases.length}
+                            onClick={() => void run('run-saved')}>
+                            Run saved cases ({savedCases.length})
                           </button>
-                          <div id="run-options" popover="auto" className="workspace-menu">
-                            <button className="code-action action-batch" disabled={cannotRun}
-                              title="Run all problem examples (⌘⇧↵ / Ctrl+Shift+Enter)"
-                              onClick={(event) => {
-                                event.currentTarget.parentElement?.hidePopover();
-                                void run('run-all');
-                              }}>Run all</button>
-                          </div>
-                        </>}
+                        </div>
                       </div>
                       <button className="code-action action-submit" onClick={() => void run('submit')} disabled={cannotRun || !testCount}
                         aria-describedby={!testCount ? 'approval-hint' : undefined}
@@ -539,6 +573,15 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                     <button aria-pressed={panel === 'tests'} onClick={() => setPanel('tests')}>Testcase</button>
                     <button aria-pressed={panel === 'result'} onClick={() => setPanel('result')}>Test Result</button>
                   </div>
+                  {job === 'run-saved' && batch?.saved && <div className="case-status" role="status">
+                    {batch.cancelled ? 'Finishing current case…' : <>
+                      <span>Running saved case {batch.cases.length + 1} of {savedCases.length}</span>
+                      {batch.cases.length + 1 < savedCases.length && <button className="plain" onClick={() => {
+                        savedRun.current?.abort();
+                        setBatch({ ...batch, cancelled: true });
+                      }}>Cancel</button>}
+                    </>}
+                  </div>}
                   {job === 'generate-tests' || job === 'approve-examples' || generationStatus ? (
                     <div className="case-status" role="status">
                       {job === 'generate-tests' ? 'Generating cases…' : job === 'approve-examples' ? 'Approving…' : generationStatus}
@@ -547,12 +590,19 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                     </div>
                   ) : null}
                 </div>
-                {panel === 'result' && <div className="case-status run-verdict" role="status">
+                {panel === 'result' && job !== 'run-saved' && <div className="case-status run-verdict" role="status">
                   {job === 'run' || job === 'run-all' ? 'Running…' : feedback ? <>
                     <strong className={feedback.tone}>{feedback.label}</strong>
-                    {batch && <span>{passedCount}/{batch.cases.length} passed</span>}
+                    {batch && !batch.saved && <span>{passedCount}/{batch.cases.length} passed</span>}
                     <span className="quiet">Runtime {result?.durationMs} ms</span>
-                  </> : !batch?.compileError && <span className="quiet">Run this case to see the result.</span>}
+                  </> : batch?.saved && savedCase ? <strong>Not run</strong>
+                    : !batch?.compileError && <span className="quiet">Run this case to see the result.</span>}
+                  {batch?.saved && savedCase && <>
+                    <span>{passedCount}/{batch.cases.length} passed</span>
+                    {batch.cases.length < savedCases.length && <span className="quiet">
+                      {batch.cancelled ? 'Cancelled · ' : ''}{savedCases.length - batch.cases.length} not run
+                    </span>}
+                  </>}
                 </div>}
                 {issue && <div className="case-alert bad" role="alert">
                   <span>{issue}</span>
@@ -562,7 +612,8 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                   <div className="case-header">
                     <div ref={testList} className="case-tabs" data-overflow="true" role="tablist" aria-label="Test cases">
                       {testTabs.map((value, index) => {
-                        const item = batch?.cases[value];
+                        const item = batchItem(value);
+                        const skipped = batch?.saved && job !== 'run-saved' && value >= examples.length && !item;
                         const outcome = item ? caseFeedback(item.result, item.passed)
                           : singleRun?.example === value ? caseFeedback(singleRun.result) : undefined;
                         const label = value < 0 ? 'Custom input' : value < examples.length
@@ -577,7 +628,7 @@ export function Workspace({ data, language, selectLanguage, leave }: WorkspaceNa
                                 {outcome.tone === 'good' ? '✓' : '×'}
                               </span>
                             )}
-                            {label}
+                            {label}{skipped && <span className="quiet"> · Not run</span>}
                           </button>
                         );
                       })}

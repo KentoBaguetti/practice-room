@@ -17,6 +17,7 @@ async function setup(t, { phone = false, ready = true, importAgent = null, inter
   const { app } = createApp({
     databasePath: join(directory, 'practice.sqlite'), port, staticRoot: resolve('dist'), provider: null, importAgent, interviewAgent,
     availability: async () => ({ ready: fixture.ready, message: fixture.ready ? 'Ready' : 'Start Docker' }),
+    compile: async () => ({ ok: true, executable: 'fixture', stderr: '', durationMs: 1 }),
     run: async (_language, _source, input) => {
       fixture.runs++;
       const answer = fixture.solve ? fixture.solve(input) : input.includes('11') ? [0, 1] : [1, 2];
@@ -119,6 +120,7 @@ test('run, run all and custom input give distinct feedback without submitting', 
   assert.ok(await drawerHeight() > 0.4);
   await capture('mismatch');
   await button('More run options').click();
+  assert.ok(await button('Run saved cases (0)').isDisabled());
   await button('Run all').click();
   await page.getByText('0/2 passed').waitFor();
   assert.equal(await button('Run all').isVisible(), false);
@@ -236,6 +238,10 @@ test('a saved class case survives a storage retry and stays scoped to the questi
   fixture.correct = true;
   fixture.solve = () => [null, 7];
   await button('Run').click();
+  await page.getByRole('tab', { name: 'Saved 1, Passed' }).waitFor();
+  await button('More run options').click();
+  await button('Run saved cases (1)').click();
+  await page.getByText('1/1 passed').waitFor();
   await page.getByRole('tab', { name: 'Saved 1, Passed' }).waitFor();
   assert.deepEqual(await page.locator('.class-case tbody tr:last-child td').allTextContents(), ['7', '7']);
   await page.goto(url + '/#two-sum/javascript');
@@ -817,4 +823,110 @@ test('project redo respects unsaved changes and keeps earlier attempts accessibl
   await page.locator('summary').filter({ hasText: 'Attempt 2' }).click();
   await page.getByRole('button', { name: /^Attempt 1/ }).click();
   await page.locator('.view-lines').getByText(/project_marker/).first().waitFor();
+});
+
+async function savedWorkspace(t, language = 'python') {
+  const setupResult = await setup(t);
+  const { page, url, fixture } = setupResult;
+  const cases = [
+    { input: '[[1,2],3]', output: '[0,1]' },
+    { input: '[[2,3,4],7]', output: '[1,2]' },
+    { input: '[[4,5],9]', output: '[0,1]' },
+    { input: '[[2147483648,1],2147483649]', output: '[0,1]' },
+  ];
+  await page.addInitScript(items => localStorage.setItem('practice-room.saved-cases.function.two-sum', JSON.stringify(items)), cases);
+  fixture.correct = true;
+  fixture.solve = () => [0, 1];
+  await page.goto(url + '/#two-sum/' + language);
+  await page.waitForSelector('.monaco-editor');
+  return { ...setupResult, cases };
+}
+
+test('Run saved cases filters incompatible inputs and selects the first failure without sharing answers', async t => {
+  const { page, button, cases, capture } = await savedWorkspace(t, 'cpp');
+  const sent = [];
+  page.on('request', request => {
+    if (request.method() === 'POST') sent.push([new URL(request.url()).pathname, request.postDataJSON()]);
+  });
+  await button('More run options').click();
+  await button('Run saved cases (3)').click();
+  await page.getByRole('tab', { name: 'Saved 2, Wrong answer', selected: true }).waitFor();
+  await page.getByText('2/3 passed').waitFor();
+  assert.ok(!await button('Run saved cases (3)').isVisible());
+  assert.deepEqual(await page.locator('.io-grid pre').allTextContents(), [cases[1].input, '[1,2]', '[0,1]']);
+  assert.deepEqual(sent, cases.slice(0, 3).map(({ input }) => ['/api/problems/two-sum/run', { input, source: sent[0][1].source }]));
+  await capture('saved-batch');
+  await page.getByRole('tab', { name: 'Saved 3, Passed' }).click();
+  assert.equal(await page.locator('.io-grid pre').first().innerText(), cases[2].input);
+  await button('More run options').click();
+  await button('Run all').click();
+  await page.getByText('1/2 passed').waitFor();
+  assert.equal(await page.getByRole('tab', { name: /Saved .*Passed/ }).count(), 0);
+});
+
+test('cancelling a saved batch preserves the draft, results and history and blocks overlapping work', async t => {
+  const { page, button, url } = await savedWorkspace(t);
+  const detail = async () => (await page.request.get(url + '/api/problems/two-sum?language=python')).json();
+  const before = await detail();
+  const release = Promise.withResolvers();
+  const sent = [];
+  await page.route('**/two-sum/run?*', async route => {
+    sent.push(route.request().postDataJSON());
+    if (sent.length === 2) await release.promise;
+    await route.continue();
+  });
+  try {
+    await button('More run options').click();
+    await button('Run saved cases (4)').click();
+    await page.getByText('Running saved case 2 of 4').waitFor();
+    assert.ok(await button('Submit').isDisabled());
+    assert.ok(await button('More run options').isDisabled());
+    await page.locator('.monaco-editor .view-lines').first().click();
+    await page.keyboard.press('ControlOrMeta+a');
+    await page.keyboard.insertText('# keep my draft');
+    await page.keyboard.press('ControlOrMeta+Enter');
+    await button('Cancel').click();
+  } finally {
+    release.resolve();
+  }
+  await page.getByText('Cancelled · 2 not run').waitFor();
+  assert.equal(sent.length, 2);
+  assert.equal(sent[0].source, sent[1].source);
+  await page.getByRole('tab', { name: 'Saved 3 · Not run' }).click();
+  await page.getByText('Not run', { exact: true }).waitFor();
+  await page.getByRole('tab', { name: 'Saved 1, Passed' }).click();
+  await page.getByText('Draft saved', { exact: true }).waitFor();
+  const after = await detail();
+  assert.equal(after.draft, '# keep my draft');
+  assert.deepEqual(after.submissions, before.submissions);
+});
+
+test('a saved batch ignores late results after leaving the question', { timeout: 15000 }, async t => {
+  const { page, button } = await savedWorkspace(t);
+  const release = Promise.withResolvers();
+  const started = Promise.withResolvers();
+  const finished = Promise.withResolvers();
+  let calls = 0;
+  await page.route('**/two-sum/run?*', async route => {
+    calls++;
+    started.resolve();
+    await release.promise;
+    await route.continue();
+    finished.resolve();
+  });
+  await button('More run options').click();
+  await button('Run saved cases (4)').click();
+  try {
+    await started.promise;
+    await button('Library').click();
+    await page.waitForSelector('#library-search');
+  } finally {
+    release.resolve();
+  }
+  await finished.promise;
+  await page.click('#problem-two-sum');
+  await page.waitForSelector('.monaco-editor');
+  assert.equal(calls, 1);
+  assert.equal(await button('Testcase').getAttribute('aria-pressed'), 'true');
+  assert.equal(await page.locator('.case-outcome').count(), 0);
 });
